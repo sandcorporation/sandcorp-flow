@@ -73,7 +73,7 @@ def test_requires_authentication(client):
 
 
 @pytest.mark.django_db
-def test_member_reads_but_every_write_is_403(client, tenant_with_key, tenant_member_token):
+def test_member_reads_flows_but_writes_and_the_request_list_are_403(client, tenant_with_key, tenant_member_token):
     tenant, _ = tenant_with_key
     flow = make_flow(tenant)
     services.save_version(tenant.id, flow.id)
@@ -82,8 +82,8 @@ def test_member_reads_but_every_write_is_403(client, tenant_with_key, tenant_mem
     assert client.get(BASE, **h(t)).status_code == 200
     assert client.get(f"{BASE}{fid}/", **h(t)).status_code == 200
     assert client.get(f"{BASE}{fid}/versions/1/", **h(t)).status_code == 200
-    assert client.get(REQS, **h(t)).status_code == 200
-    writes = [
+    denied = [
+        (REQS, None, "get"),  # 배포 요청 목록은 승인할 수 있는 사람만(#371)
         (BASE, {"name": "x"}, "post"),
         (f"{BASE}{fid}/", {"name": "y"}, "patch"),
         (f"{BASE}{fid}/draft/", {"graph": {"nodes": [], "edges": []}}, "put"),
@@ -97,9 +97,9 @@ def test_member_reads_but_every_write_is_403(client, tenant_with_key, tenant_mem
         (f"{REQS}00000000-0000-0000-0000-000000000000/approve/", {}, "post"),
         (f"{REQS}00000000-0000-0000-0000-000000000000/reject/", {}, "post"),
     ]
-    for url, body, method in writes:
-        if method == "delete":
-            assert client.delete(url, **h(t)).status_code == 403, (method, url)
+    for url, body, method in denied:
+        if method in ("delete", "get"):
+            assert getattr(client, method)(url, **h(t)).status_code == 403, (method, url)
             continue
         assert jpost(client, url, body, t, method).status_code == 403, (method, url)
     assert services.get_flow(tenant.id, fid).deployed_version is None
