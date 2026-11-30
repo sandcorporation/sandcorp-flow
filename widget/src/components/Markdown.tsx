@@ -26,7 +26,8 @@ const S: Record<string, CSSProperties> = {
   pre: { background: '#00000010', padding: 10, borderRadius: 6, overflowX: 'auto', margin: '6px 0' },
   bq: { borderLeft: '3px solid #cbd5e0', paddingLeft: 8, margin: '6px 0', color: '#4a5568' },
   tableWrap: { overflowX: 'auto', margin: '6px 0' },
-  table: { borderCollapse: 'collapse', fontSize: '0.9em' },
+  // 표는 말풍선의 overflow-wrap 을 물려받지 않는다 — 칸이 글자 단위로 찌그러지는 대신 가로로 스크롤한다.
+  table: { borderCollapse: 'collapse', fontSize: '0.9em', overflowWrap: 'normal' },
   th: { border: '1px solid #cbd5e0', padding: '4px 8px', background: '#0000000a', textAlign: 'left' },
   td: { border: '1px solid #cbd5e0', padding: '4px 8px' },
   hr: { border: 0, borderTop: '1px solid #e2e8f0', margin: '8px 0' },
