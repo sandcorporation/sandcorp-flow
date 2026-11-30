@@ -79,3 +79,36 @@ def test_two_concurrent_first_connections_share_one_session(tenant_with_key, wit
     assert again.status_code == 200
     assert again["X-Session-Id"] == str(sessions.get().id)
 
+
+@pytest.mark.django_db
+def test_migration_closes_existing_duplicates_keeping_the_oldest(tenant_with_key) -> None:
+    """제약 전에 이미 생긴 중복(운영 DB)은 가장 오래된 세션만 열어 두고 닫는다 — 행은 지우지 않는다."""
+    import importlib
+    from datetime import timedelta
+
+    from django.apps import apps as django_apps
+    from django.db import connection
+    from django.utils import timezone
+
+    from apps.chat.models import ChatMessage, ChatSession
+
+    mig = importlib.import_module("apps.chat.migrations.0005_chatsession_one_open_per_visitor_flow")
+    tenant, _ = tenant_with_key
+    (constraint,) = [c for c in ChatSession._meta.constraints if c.name == "chat_session_one_open_per_visitor_flow"]
+    with connection.schema_editor() as editor:  # 시험 트랜잭션 안이라 끝나면 되돌아간다
+        editor.remove_constraint(ChatSession, constraint)
+    old = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-dup")
+    dups = [ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-dup") for _ in range(2)]
+    ChatSession.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(minutes=1))
+    ChatMessage.objects.create(session=dups[0], role=ChatMessage.ROLE_USER, content="남는다")
+    other = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-alone")
+
+    mig.close_duplicate_open_sessions(django_apps, None)
+
+    still_open = set(ChatSession.objects.filter(ended_at__isnull=True).values_list("id", flat=True))
+    assert still_open == {old.id, other.id}
+    assert ChatSession.objects.filter(visitor_id="v-dup").count() == 3
+    assert ChatMessage.objects.filter(session=dups[0]).exists()
+    with connection.schema_editor() as editor:
+        editor.execute("SET CONSTRAINTS ALL IMMEDIATE")  # 마이그레이션과 같은 순서
+        editor.add_constraint(ChatSession, constraint)  # 정리한 뒤라 제약이 걸린다
