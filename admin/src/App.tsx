@@ -9,6 +9,7 @@ import TrySignupPage from './pages/TrySignupPage'
 import TryClaimPage from './pages/TryClaimPage'
 import TryFlowPage, { TryViewRedirect } from './pages/TryFlowPage'
 import PublicFlowPage from './pages/PublicFlowPage'
+import NotFoundPage from './pages/NotFoundPage'
 import TrialBanner from './components/TrialBanner'
 import DashboardLayout, { NavItem } from './components/DashboardLayout'
 import DocumentsTab from './components/DocumentsTab'
@@ -163,6 +164,8 @@ export default function App() {
         <Route path="flows/:id" element={<FlowEditorPage />} />
         <Route path="usage" element={<TenantUsageTab />} />
       </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
 }

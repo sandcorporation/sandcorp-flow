@@ -11,6 +11,7 @@ describe('390폭 넘침 시험의 라우트 목록', () => {
     let role = ''
     for (const m of app.matchAll(/<Route\s+path="([^"]+)"/g)) {
       const p = m[1]
+      if (p === '*') continue // 404 화면(#368): 390폭 넘침은 e2e/tests/not-found.spec.js 가 본다
       if (p === '/operator' || p === '/tenant') { role = p.slice(1); continue }
       if (p.startsWith('/try') || p.startsWith('/flows/')) { found.push(`public/${p.slice(1)}`); continue } // 로그인 없는 공개 화면(#37·#39)
       if (role) found.push(`${role}/${p}`)
