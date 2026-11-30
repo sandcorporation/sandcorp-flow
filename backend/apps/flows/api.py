@@ -131,6 +131,8 @@ class DeployRequestOut(Schema):
     flow_name: str
     version: int
     status: Literal["pending", "approved", "rejected", "superseded"]
+    requested_by_id: str | None = None
+    """요청한 사람(User) id — 화면은 이것으로만 본인 요청을 가린다(#421). TENANT_KEY 요청은 null."""
     requested_by_name: str | None = None
     decided_by_name: str | None = None
     decided_at: datetime | None = None
@@ -243,6 +245,7 @@ def _request_out(req: DeployRequest) -> dict[str, object]:
         "flow_name": req.flow.name,
         "version": req.version.number,
         "status": req.status,
+        "requested_by_id": str(req.requested_by_id) if req.requested_by_id else None,
         "requested_by_name": (req.requested_by.name or req.requested_by.email) if req.requested_by else None,
         "decided_by_name": (req.decided_by.name or req.decided_by.email) if req.decided_by else None,
         "decided_at": req.decided_at,

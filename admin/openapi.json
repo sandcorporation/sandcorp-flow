@@ -444,6 +444,17 @@
             "title": "Id",
             "type": "string"
           },
+          "requested_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Id"
+          },
           "requested_by_name": {
             "anyOf": [
               {
@@ -1243,10 +1254,15 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "user_id",
           "tenant_id",
           "tenant_name",
           "role",

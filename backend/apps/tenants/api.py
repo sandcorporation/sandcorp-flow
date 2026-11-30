@@ -162,7 +162,8 @@ class MemberOut(Schema):
 
 
 class MeOut(Schema):
-    id: str
+    id: str  # 멤버십 id
+    user_id: str  # 사람(User) id — 「본인」 판정에 쓴다(#421)
     tenant_id: str
     tenant_name: str
     role: str
@@ -248,7 +249,7 @@ def member_logout_all(request, response: HttpResponse):
 def member_me(request):
     m = request.auth
     return {
-        "id": str(m.id), "tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name,
+        "id": str(m.id), "user_id": str(m.user_id), "tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name,
         "role": m.role, "name": m.user.name, "email": m.user.email,
     }
 

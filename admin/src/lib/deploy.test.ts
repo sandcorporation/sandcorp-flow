@@ -41,11 +41,17 @@ describe('approveState — 승인 버튼', () => {
 })
 
 describe('isMyRequest', () => {
-  it('요청자 이름이 내 이름 또는 이메일과 같으면 본인', () => {
-    expect(isMyRequest('김관리', { name: '김관리', email: 'a@x.kr' })).toBe(true)
-    expect(isMyRequest('a@x.kr', { name: '', email: 'a@x.kr' })).toBe(true)
-    expect(isMyRequest('박둘째', { name: '김관리', email: 'a@x.kr' })).toBe(false)
-    expect(isMyRequest(null, { name: '김관리', email: 'a@x.kr' })).toBe(false)
+  const me = { user_id: 'u1' }
+  // 실제 응답처럼 표시 이름도 실어 넘긴다 — 판정은 id 만 본다.
+  const req = (requested_by_id: string | null, requested_by_name: string | null) => ({ requested_by_id, requested_by_name })
+  it('요청자 사람 id 가 내 id 와 같으면 본인', () => {
+    expect(isMyRequest(req('u1', '김관리'), me)).toBe(true)
+  })
+  it('표시 이름이 같아도 id 가 다르면 본인이 아니다(#421)', () => {
+    expect(isMyRequest(req('u2', '김관리'), me)).toBe(false)
+  })
+  it('사람이 올린 요청이 아니면(TENANT_KEY) 본인이 아니다', () => {
+    expect(isMyRequest(req(null, null), me)).toBe(false)
   })
 })
 

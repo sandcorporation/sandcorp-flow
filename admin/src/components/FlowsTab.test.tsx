@@ -105,7 +105,7 @@ describe('FlowsTab — 흐름 보관', () => {
   })
 })
 
-const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id: 'f1', flow_name: '기본 흐름', version: 2, status: 'pending', requested_by_name: '박둘째', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T11:00:00Z', ...o })
+const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id: 'f1', flow_name: '기본 흐름', version: 2, status: 'pending', requested_by_id: 'u-other', requested_by_name: '박둘째', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T11:00:00Z', ...o })
 
 describe('FlowsTab — 배포 요청', () => {
   const me = { name: '나', email: 'me@x.kr' }
@@ -121,11 +121,22 @@ describe('FlowsTab — 배포 요청', () => {
   })
 
   it('본인 요청은 승인이 꺼지고 이유가 보인다', async () => {
-    fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ({ requested_by_name: '나' })], me })
+    fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ({ requested_by_id: 'u-me', requested_by_name: '나' })], me })
     renderList()
     const region = within(await screen.findByRole('region', { name: '배포 요청' }))
     expect(await region.findByRole('button', { name: '승인' })).toBeDisabled()
     expect(region.getByText(/다른 관리자가 승인/)).toBeInTheDocument()
+  })
+
+  it('표시 이름이 같은 다른 관리자의 요청은 승인할 수 있다(#421)', async () => {
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ({ requested_by_name: '나' })], me })
+    renderList()
+    const region = within(await screen.findByRole('region', { name: '배포 요청' }))
+    const approve = await region.findByRole('button', { name: '승인' })
+    expect(approve).toBeEnabled()
+    expect(region.queryByText(/다른 관리자가 승인/)).toBeNull()
+    await userEvent.click(approve)
+    await waitFor(() => expect(fake.calls.some((c) => c.path.endsWith('/r1/approve/'))).toBe(true))
   })
 
   it('대기 요청이 없으면 구획을 숨긴다', async () => {

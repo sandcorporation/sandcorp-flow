@@ -4,7 +4,7 @@ import type { FlowGraph, FlowError } from './lib/flowGraph'
 import nodeSchema from './lib/__fixtures__/nodeSchema.json'
 
 export type FakeVersion = { number: number; note: string; created_by_name: string | null; created_at: string; deployed?: boolean; hash?: string }
-export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string }
+export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_id: string | null; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string }
 
 export type Call = { method: string; path: string; body: any; init?: RequestInit }
 
@@ -52,6 +52,7 @@ export function fakeFlowsApi(opts: {
 }) {
   const calls: Call[] = []
   const state = { errors: opts.errors ?? [] }
+  const ME_ID = 'u-me' // 로그인한 사람(User) id
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const versions: FakeVersion[] = [...(opts.versions ?? [])]
@@ -60,7 +61,7 @@ export function fakeFlowsApi(opts: {
   const flowList = () => (listed ??= [...(opts.flows ?? [flowOut()])])
   const flowOut = () => ({ id: 'f1', name: '기본 흐름', is_public: false, embed_key: 'abcd1234', embed_enabled: false, embed_path: '/chatbot/acme/abcd1234/', embed_origins: [], deployed_version: st.deployed, updated_at: '2026-10-01T09:00:00Z', has_pending_request: st.pending !== null })
   const versionOut = (v: FakeVersion) => ({ hash: `h${v.number}`, ...v, deployed: v.number === st.deployed })
-  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z' })
+  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_id: ME_ID, requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z' })
   let turnNo = 0
   let createdGraph: FlowGraph | null = null // POST sessions/ 가 실어 받은 그래프
   let created: { flow_id: string; template: string; turns_remaining: number } | null = null // POST sessions/ 가 만든 세션(쿠키 흉내)
@@ -133,7 +134,7 @@ export function fakeFlowsApi(opts: {
     }
     if (method === 'GET' && path.endsWith('/api/tenant/trial/')) return json(200, (typeof opts.trial === 'function' ? opts.trial() : opts.trial) ?? { state: 'byok', remaining: 0, limit: 20 })
     if (method === 'GET' && path.endsWith('/api/tenant/flows/node-schema/')) return json(200, { kinds: nodeSchema })
-    if (method === 'GET' && path.endsWith('/api/tenant/members/me')) return json(200, { id: 'm1', tenant_id: 't1', tenant_name: '조직', role: 'admin', ...(opts.me ?? { name: '나', email: 'me@x.kr' }) })
+    if (method === 'GET' && path.endsWith('/api/tenant/members/me')) return json(200, { id: 'm1', user_id: ME_ID, tenant_id: 't1', tenant_name: '조직', role: 'admin', ...(opts.me ?? { name: '나', email: 'me@x.kr' }) })
     if (method === 'GET' && path.endsWith('/api/tenant/config/')) return json(200, { deploy_requires_approval: !!opts.requiresApproval })
     let m = path.match(/\/flows\/[^/]+\/versions\/(\d+)\/$/)
     if (m && method === 'GET') {
@@ -173,7 +174,7 @@ export function fakeFlowsApi(opts: {
       const r = st.requests.find((x) => x.id === m![1])
       if (!r) return json(404, { detail: '없는 요청' })
       if (r.status !== 'pending') return json(409, { detail: '이미 처리된 요청입니다.', code: 'request_not_pending' })
-      if (m[2] === 'approve' && r.requested_by_name === (opts.me?.name ?? '나')) return json(403, { detail: '자기가 올린 배포 요청은 승인할 수 없습니다.', code: 'self_approval' })
+      if (m[2] === 'approve' && r.requested_by_id === ME_ID) return json(403, { detail: '자기가 올린 배포 요청은 승인할 수 없습니다.', code: 'self_approval' })
       r.status = m[2] === 'approve' ? 'approved' : 'rejected'
       r.decided_by_name = '다른 관리자'
       if (m[2] === 'approve') st.deployed = r.version

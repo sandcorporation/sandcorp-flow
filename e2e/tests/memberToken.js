@@ -38,14 +38,15 @@ async function takeOnboardingTicket(timeoutMs = 15000) {
 /**
  * 스펙 전용 새 조직과 그 Admin 멤버 토큰을 받는다(#65). 조직 이름을 요청 파일로 떨구면 시드(--serve-tenants-from)가
  * 조직+Admin 멤버십을 만들고 토큰을 쓴다. 반환: { name, token, secondToken, embedKey }.
+ * `sameAdminNames`면 두 Admin 의 표시 이름이 같다(#421).
  * `embedFlow`면 기본 흐름에 더해 임베드를 켠 배포 흐름을 두고 그 키를 `embedKey`로 준다(#246 — 켬 API는 E2 몫).
  */
-async function provisionTenant(name, timeoutMs = 15000, { defaultFlow = false, embedFlow = false } = {}) {
+async function provisionTenant(name, timeoutMs = 15000, { defaultFlow = false, embedFlow = false, sameAdminNames = false } = {}) {
   const dir = path.join(DIR, 'tenant_requests')
   fs.mkdirSync(dir, { recursive: true })
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const flag = embedFlow ? '\nembed-flow' : defaultFlow ? '\ndefault-flow' : ''
-  fs.writeFileSync(path.join(dir, `${id}.req.tmp`), `${name}${flag}`)
+  fs.writeFileSync(path.join(dir, `${id}.req.tmp`), `${name}${flag}${sameAdminNames ? '\nsame-admin-names' : ''}`)
   fs.renameSync(path.join(dir, `${id}.req.tmp`), path.join(dir, `${id}.req`))
   const tokenFile = path.join(dir, `${id}.token`)
   const until = Date.now() + timeoutMs

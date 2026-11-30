@@ -210,3 +210,45 @@ def test_deploy_request_list_is_judged_the_same_over_http_and_mcp(client, signer
     else:
         assert http.status_code == 403
         assert mcp["result"]["isError"] and "admin_required" in tool_text(mcp)
+
+
+# ── 본인 판정은 사람 id 로(#421) ─────────────────────────────────────────────
+
+
+@pytest.mark.django_db
+def test_request_carries_the_requester_person_id_so_same_named_admins_stay_distinct(client, signer: Signer) -> None:  # noqa: F811
+    from tests.utils import member_token
+
+    tenant = make_tenant("acme")
+    requester, other = member_of(tenant, "admin"), member_of(tenant, "admin", sub="sub-other")
+    for m in (requester, other):
+        m.user.name = "김관리"
+        m.user.save(update_fields=["name"])
+    flow = versioned(tenant)
+    require_approval(tenant)
+
+    def auth(m: Membership) -> dict[str, str]:
+        return {"HTTP_AUTHORIZATION": f"Bearer {member_token(m)}"}
+
+    submitted = client.post(
+        f"/api/tenant/flows/{flow.id}/deploy/", {"version": 1}, content_type="application/json", **auth(requester)
+    ).json()["request"]
+    detail = client.get(f"/api/tenant/flows/{flow.id}/", **auth(other)).json()["pending_request"]
+    listed = client.get("/api/tenant/deploy-requests/", **auth(other)).json()[0]
+    mcp = ok(call(mcp_token(signer, scope="flow.read"), "list_deploy_requests"))["deploy_requests"][0]
+    my_ids = {m.pk: client.get("/api/tenant/members/me", **auth(m)).json()["user_id"] for m in (requester, other)}
+
+    assert {r["requested_by_id"] for r in (submitted, detail, listed, mcp)} == {my_ids[requester.pk]}
+    assert my_ids[other.pk] != my_ids[requester.pk]
+
+
+@pytest.mark.django_db
+def test_request_without_a_person_has_no_requester_id(client, tenant_with_key) -> None:
+    tenant, key = tenant_with_key
+    flow = versioned(tenant)
+    require_approval(tenant)
+    services.submit_deploy(tenant.id, flow.id, 1)
+
+    listed = client.get("/api/tenant/deploy-requests/", HTTP_AUTHORIZATION=f"Bearer {key}").json()
+
+    assert listed[0]["requested_by_id"] is None
