@@ -43,7 +43,7 @@ export default function FlowsTab() {
   useEffect(() => { loadRequests() }, [canEdit]) // 역할은 늦게 알려진다(처음엔 null)
   useEffect(() => {
     loadFlows()
-    appsTenantsApiMemberMe().then((r) => { const m = r.data as unknown as { name: string; email: string }; setMe({ name: m.name ?? '', email: m.email ?? '' }) }).catch(() => {})
+    appsTenantsApiMemberMe().then((r) => setMe({ user_id: r.data.user_id })).catch(() => {})
   }, [])
 
   const create = async (e: React.FormEvent) => {

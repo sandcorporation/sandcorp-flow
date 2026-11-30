@@ -14,4 +14,5 @@ export interface MeOut {
   role: string;
   tenant_id: string;
   tenant_name: string;
+  user_id: string;
 }

@@ -24,10 +24,12 @@ export function approveState(i: { canApprove: boolean; isMine: boolean }): Butto
   return { disabled: false, reason: '' }
 }
 
-/** 요청 응답은 요청자의 표시 이름(이름 없으면 이메일)만 준다. 같으면 본인 요청으로 본다 — 서버가 다시 막는다(self_approval). */
-export function isMyRequest(requestedByName: string | null | undefined, me: { name: string; email: string }): boolean {
-  if (!requestedByName) return false
-  return requestedByName === (me.name || me.email)
+/** 화면이 「나」를 아는 전부. 표시 이름·이메일은 겹칠 수 있어 일부러 담지 않는다(#421). */
+export type Viewer = { user_id: string }
+
+/** 본인 요청인지는 사람 id 로만 가린다 — 서버가 다시 막는다(self_approval). */
+export function isMyRequest(request: { requested_by_id?: string | null }, me: Viewer): boolean {
+  return request.requested_by_id === me.user_id
 }
 
 /** 시험 대화를 한 번도 하지 않고 배포하려 하면 한 번 더 확인한다. */

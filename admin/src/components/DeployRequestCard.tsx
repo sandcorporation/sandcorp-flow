@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { appsFlowsApiDeployRequestsApprove, appsFlowsApiDeployRequestsReject } from '../generated/endpoints/flows/flows'
 import type { DeployRequestOut } from '../generated/model'
 import { HttpError } from '../mutator'
-import { approveState, isMyRequest } from '@/lib/deploy'
+import { approveState, isMyRequest, type Viewer } from '@/lib/deploy'
 import { Button } from './ui/button'
 
 export const fmtTime = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-export type Me = { name: string; email: string } | null
+export type Me = Viewer | null
 
 /** 승인 대기 요청 한 건. 승인·거절은 flow.approve(Admin) 만, 본인 요청은 승인할 수 없다(이유를 글로 보인다). */
 export default function DeployRequestCard({ request, canApprove, me, onDecided, showFlow = false }: {
@@ -19,7 +19,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request.requested_by_name, me) })
+  const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me) })
 
   const decide = async (kind: 'approve' | 'reject') => {
     setBusy(true)

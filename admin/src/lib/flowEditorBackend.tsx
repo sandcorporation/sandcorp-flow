@@ -4,6 +4,7 @@
 import { createContext, useContext } from 'react'
 import { appsFlowsApiFlowsGet, appsFlowsApiFlowsGetVersion, appsFlowsApiFlowsNodeSchema, appsFlowsApiFlowsPatchDraft } from '../generated/endpoints/flows/flows'
 import { appsTenantsApiGetConfig } from '../generated/endpoints/tenant/tenant'
+import type { Viewer } from './deploy'
 import { appsTenantsApiMemberMe } from '../generated/endpoints/tenant-members/tenant-members'
 import type { PublicFlowOut } from '../generated/model'
 import { appsTenantsTryApiTryFlowGet, appsTenantsTryApiTryNodeSchema, appsTenantsTryApiTryPatchDraft, appsTenantsTryApiTryPutDraft, appsTenantsTryApiTrySessionGet, appsTenantsTryApiTryStart, appsTenantsTryApiTryTemplateDetail } from '../generated/endpoints/try/try'
@@ -26,7 +27,7 @@ export interface FlowEditorBackend {
   nodeSchemas(): Promise<NodeSchemas>
   streamTest(flowId: string, message: string, sessionId: string | null, onEvent: (e: SseEvent) => void): Promise<void>
   /** 내 정보·승인 설정(배포 UI 용). 없으면 읽지 않는다. */
-  loadAccount?(): Promise<{ me: { name: string; email: string } | null; requiresApproval: boolean }>
+  loadAccount?(): Promise<{ me: Viewer | null; requiresApproval: boolean }>
   /** 편집·시험 권한(훅 — 백엔드마다 모듈 상수라 호출 순서가 바뀌지 않는다). */
   useCanEdit(): boolean
   /** 버전 이력·배포 패널을 그리는가. false 면 `versionsNote` 한 줄로 대신한다. */
@@ -65,7 +66,7 @@ const tenantBackend: FlowEditorBackend = {
   streamTest: (flowId, message, sessionId, onEvent) => streamTestTurn(flowId, message, sessionId, onEvent),
   loadAccount: async () => {
     const [me, cfg] = await Promise.all([
-      appsTenantsApiMemberMe().then((r) => { const m = r.data as unknown as { name?: string; email?: string }; return { name: m.name ?? '', email: m.email ?? '' } }).catch(() => null),
+      appsTenantsApiMemberMe().then((r) => ({ user_id: r.data.user_id })).catch(() => null),
       appsTenantsApiGetConfig().then((r) => !!(r.data as unknown as { deploy_requires_approval?: boolean }).deploy_requires_approval).catch(() => false),
     ])
     return { me, requiresApproval: cfg }

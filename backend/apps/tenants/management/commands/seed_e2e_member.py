@@ -93,7 +93,8 @@ class Command(BaseCommand):
                 with_embed = "embed-flow" in flags
                 with_flow = with_embed or "default-flow" in flags  # 온보딩처럼 공개·배포 중 기본 흐름을 둔다(#31)
                 sub = f"m_E2E{uuid.uuid4().hex[:22].upper()}"
-                identity = IdentityClaims(sub=sub, name=f"{name} 관리자", email=f"{sub.lower()}@example.com")
+                admin_name = f"{name} 관리자"
+                identity = IdentityClaims(sub=sub, name=admin_name, email=f"{sub.lower()}@example.com")
                 user = member_user(settings.AUTH_ISSUER, sub, identity)
                 tenant = Tenant.objects.create_with_key(name=name, raw_key=secrets.token_urlsafe(32))
                 membership = Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
@@ -107,7 +108,9 @@ class Command(BaseCommand):
                     self._embedded_flow(tenant, directory / f"{req.stem}.embed")
                 # 배포 승인(#31)은 요청자와 다른 Admin 이 해야 하므로 같은 조직의 두 번째 Admin 도 만든다.
                 sub2 = f"m_E2E{uuid.uuid4().hex[:22].upper()}"
-                user2 = member_user(settings.AUTH_ISSUER, sub2, IdentityClaims(sub=sub2, name=f"{name} 둘째 관리자", email=f"{sub2.lower()}@example.com"))
+                # same-admin-names: 두 Admin 의 표시 이름이 같다 — 본인 판정이 이름이 아니라 id 인지 본다(#421).
+                second_name = admin_name if "same-admin-names" in flags else f"{name} 둘째 관리자"
+                user2 = member_user(settings.AUTH_ISSUER, sub2, IdentityClaims(sub=sub2, name=second_name, email=f"{sub2.lower()}@example.com"))
                 membership2 = Membership.objects.create(user=user2, tenant=tenant, role=Membership.ROLE_ADMIN)
                 for suffix, m in (("admin2.token", membership2), ("token", membership)):  # 첫 Admin 토큰이 마지막 — 이것이 보이면 둘 다 준비된 것
                     tmp = directory / f"{req.stem}.{suffix}.tmp"
