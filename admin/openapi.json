@@ -4901,6 +4901,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/message": {
       "post": {
+        "description": "맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).",
         "operationId": "apps_escalation_api_send_message",
         "parameters": [
           {
@@ -4934,6 +4935,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4943,6 +4954,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -5009,6 +5030,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/resolve": {
       "post": {
+        "description": "진행 중 넘김을 맡은 사람(또는 Admin)이 AI에게 돌려준다(#370 — transitions.decide).",
         "operationId": "apps_escalation_api_resolve_escalation",
         "parameters": [
           {
@@ -5032,6 +5054,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5041,6 +5073,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

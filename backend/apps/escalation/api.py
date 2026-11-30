@@ -7,6 +7,7 @@ from apps.tenants.auth import member_auth
 from apps.chat.sse import publish_hitl_message
 from apps.events.store import record_event
 from apps.events.types import ESCALATION_CLAIMED, ESCALATION_RESOLVED
+from apps.escalation.transitions import Action, decide
 
 escalation_router = Router(tags=["escalations"], auth=member_auth)
 
@@ -39,6 +40,28 @@ class ActionOut(Schema):
 
 class DetailOut(Schema):
     detail: str
+
+
+def _is_admin(membership) -> bool:
+    from apps.tenants.models import Membership
+    return membership.role == Membership.ROLE_ADMIN
+
+
+def _locked_for(request, escalation_id: str, action: Action):
+    """테넌트의 넘김을 잠가 읽고 전이 판정을 붙인다 → (esc|None, Denied|None). 없으면 (None, None)."""
+    from apps.escalation.models import Escalation, EscalationClaim
+
+    tenant = request.auth.tenant
+    try:
+        esc = (
+            Escalation.objects.select_for_update(of=("self",)).select_related("session")
+            .get(id=escalation_id, session__tenant_id=tenant.id)
+        )
+    except Escalation.DoesNotExist:
+        return None, None
+    claim = EscalationClaim.objects.filter(escalation=esc).first()
+    is_assignee = claim is not None and claim.claimed_by_id is not None and claim.claimed_by_id == request.auth.id
+    return esc, decide(action, esc.status, is_assignee=is_assignee, is_admin=_is_admin(request.auth))
 
 
 @escalation_router.get("/", response=List[EscalationOut])
@@ -87,6 +110,10 @@ def claim_escalation(request, escalation_id: str):
     except Escalation.DoesNotExist:
         return 404, {"detail": "Not found"}
 
+    denied = decide("claim", esc.status, is_assignee=False, is_admin=_is_admin(request.auth))
+    if denied is not None:
+        return denied.code, {"detail": denied.detail}
+
     try:
         with transaction.atomic():
             EscalationClaim.objects.create(escalation=esc, claimed_by=request.auth)
@@ -103,27 +130,27 @@ def claim_escalation(request, escalation_id: str):
     return {"status": "claimed"}
 
 
-@escalation_router.post("/{escalation_id}/message", response={200: ActionOut, 404: DetailOut})
+@escalation_router.post(
+    "/{escalation_id}/message", response={200: ActionOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
+)
 def send_message(request, escalation_id: str, body: MessageIn):
-    from apps.escalation.models import Escalation
+    """맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide)."""
+    from django.db import transaction
     from apps.chat.models import ChatMessage
-
-    tenant = request.auth.tenant
-    try:
-        esc = Escalation.objects.select_related("session").get(
-            id=escalation_id, session__tenant_id=tenant.id
-        )
-    except Escalation.DoesNotExist:
-        return 404, {"detail": "Not found"}
-
     from apps.tenants.models import TenantConfig
-    config = TenantConfig.objects.get(tenant_id=esc.session.tenant_id)
 
-    ChatMessage.objects.create(
-        session=esc.session,
-        role=ChatMessage.ROLE_HUMAN_AGENT,
-        content=body.content,
-    )
+    with transaction.atomic():
+        esc, denied = _locked_for(request, escalation_id, "message")
+        if esc is None:
+            return 404, {"detail": "Not found"}
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
+        config = TenantConfig.objects.get(tenant_id=esc.session.tenant_id)
+        ChatMessage.objects.create(
+            session=esc.session,
+            role=ChatMessage.ROLE_HUMAN_AGENT,
+            content=body.content,
+        )
     publish_hitl_message(str(esc.session_id), body.content, config.agent_display_name)
 
     return {"status": "sent"}
@@ -176,20 +203,21 @@ def send_typing_indicator(request, escalation_id: str):
     return 200, {"status": "ok"}
 
 
-@escalation_router.post("/{escalation_id}/resolve", response={200: ActionOut, 404: DetailOut})
+@escalation_router.post(
+    "/{escalation_id}/resolve", response={200: ActionOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
+)
 def resolve_escalation(request, escalation_id: str):
+    """진행 중 넘김을 맡은 사람(또는 Admin)이 AI에게 돌려준다(#370 — transitions.decide)."""
     from apps.escalation.models import Escalation
     from django.db import transaction
 
     tenant = request.auth.tenant
-    try:
-        esc = Escalation.objects.select_related("session").get(
-            id=escalation_id, session__tenant_id=tenant.id
-        )
-    except Escalation.DoesNotExist:
-        return 404, {"detail": "Not found"}
-
     with transaction.atomic():
+        esc, denied = _locked_for(request, escalation_id, "resolve")
+        if esc is None:
+            return 404, {"detail": "Not found"}
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
         esc.status = Escalation.STATUS_RESOLVED
         esc.resolved_at = timezone.now()
         esc.save(update_fields=["status", "resolved_at"])

@@ -80,6 +80,7 @@ def takeover_session(request, session_id: str):
     from django.db import transaction
     from apps.chat.models import ChatSession
     from apps.escalation.models import Escalation, EscalationClaim
+    from apps.escalation.transitions import decide
     from apps.events.store import record_event
     from apps.events.types import SESSION_TAKEN_OVER
 
@@ -99,13 +100,15 @@ def takeover_session(request, session_id: str):
         )
         if active is not None:
             claim = EscalationClaim.objects.filter(escalation=active).first()
+            is_assignee = claim is not None and claim.claimed_by_id == agent.id
+            denied = decide("takeover", active.status, is_assignee=is_assignee, is_admin=False)
+            if denied is not None:
+                return denied.code, {"detail": denied.detail}
             if claim is None:
                 # 미claim(AI pending) → 이 상담원이 이어받는다
                 EscalationClaim.objects.create(escalation=active, claimed_by=agent)
                 active.status = Escalation.STATUS_CLAIMED
                 active.save(update_fields=["status"])
-            elif claim.claimed_by_id != agent.id:
-                return 409, {"detail": "Already claimed by another agent"}
             esc = active  # 같은 상담원 재진입은 멱등
         else:
             esc = Escalation.objects.create(
