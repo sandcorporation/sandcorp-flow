@@ -1,4 +1,6 @@
 """가드레일 노드(#26). 개인정보·금지어는 결정적 코드, 가격 약속·다시 쓰기는 LLM(결정적 Fake). DB·실행기·체크포인터는 실제 객체."""
+import uuid
+
 import pytest
 from asgiref.sync import sync_to_async
 
@@ -106,7 +108,7 @@ async def _turn(tenant, flow, message="안녕하세요"):
     from apps.chat.models import ChatMessage, ChatSession
     from apps.flows.executor import run_flow_turn_async
 
-    session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-guard")
+    session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id=f"v-guard-{uuid.uuid4().hex[:8]}")  # 턴마다 새 대화(열린 세션은 방문자마다 하나, #416)
     result = await run_flow_turn_async(session, message, flow)
     saved = await adb(lambda: [m.content for m in ChatMessage.objects.filter(session=session, role="assistant")])()
     return result, saved
