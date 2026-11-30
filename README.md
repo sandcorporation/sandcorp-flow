@@ -117,7 +117,7 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 
 - **실행 격리**: 런타임은 전면 async입니다([ADR-0022](./docs/adr/0022-full-async-uvicorn-taskiq.md)) — 웹은 **uvicorn ASGI**, chat 1턴은 **전용 taskiq `worker-chat`**에서 async로 실행되어 블로킹이 SSE 서빙을 얼리지 않습니다(gevent 블로킹-허브 병 원천 제거). 노드가 async라 한 이벤트루프가 동시 다수 chat을 IO 대기 중 yield하며 처리합니다. 노드의 sync 단계(DB)는 워커 프로세스의 thread-sensitive 스레드 하나를 나눠 쓰므로, 지식 검색의 임베딩 HTTP와 HTTP 도구의 외부 요청은 그 스레드 밖에서 기다려 다른 대화를 줄 세우지 않습니다(#262, #268). DB 단계 자체의 줄 섬은 턴당 20~30ms라 보류했습니다(ADR-0035). 동일 세션 동시 실행은 Redis 락으로 직렬화하며, 공개 URL 남용은 (tenant, visitor)당 레이트리밋으로 막습니다(at-most-once — taskiq `ListQueueBroker`는 pop=소비라 재배달 없음). 무거운 배치(인제스션·OCR·메모리)는 별도 **Celery prefork worker**로 공존합니다([ADR-0024](./docs/adr/0024-taskiq-chat-celery-batch-coexist.md)).
 - **Conversation Memory**: 단일 ChatSession 내 히스토리는 **LangGraph Checkpoint**(PostgreSQL)로 관리됩니다. `thread_id = session_id`라 수동 로드 없이 이전 state가 자동 복원됩니다. 턴마다 새로 조립되는 검색 산출물(RAG 청크·원문 폴백)·휘발성 컨텍스트는 종단 노드에서 비워, 체크포인트엔 **대화만** 남고 비대해지지 않습니다.
-- **Visitor Memory**: ChatSession을 넘어 축적되는 장기 기억. 대화 중 LLM이 자동 추출하며 어드민에서 조회·수정·삭제할 수 있습니다.
+- **Visitor Memory**: ChatSession을 넘어 축적되는 장기 기억. 대화 중 LLM이 자동 추출하며 어드민에서 조회·수정·삭제할 수 있습니다. 수정으로 key를 같은 방문자의 다른 항목과 겹치게 바꾸면 409 `memory_key_exists`이고 기존 행은 그대로이며, 어드민은 그 문구를 alert로 보여 줍니다(#372).
 - **프롬프트 하드닝**(인젝션 방어): 비신뢰 입력(RAG·메모리·Visitor 메시지)을 `UNTRUSTED_DATA` 구역으로 격리·라벨링하고, 플랫폼이 anti-disclosure 지침을 항상 주입합니다. 테넌트 스코프 RAG와 무도구 에이전트가 크로스테넌트·행동 위험을 이미 차단합니다.
 - **주제범위 제어**(opt-in): Tenant가 어드민에서 토글을 켜고 **응대 범위**를 한 줄 적으면, 봇이 범위 밖 질문(예: 일반 상식 "파란색 설명")을 정중히 거절합니다. 구조화 출력의 `in_scope` 신호를 프롬프트로 유도하고 **코드 백스톱**이 거절을 강제해(모델이 무시해도 누출 차단), 인사·메타 턴은 통과시키고 범위 밖만 거절합니다. 토글 OFF(기본)면 현행 개방. 거절 문구는 표준(범위 인용) 또는 테넌트 커스텀.
 - **프롬프트 캐싱 친화 구조**: 테넌트-불변 prefix(구조화 출력 tool 스키마 + Base System Prompt + 보안 지침)를 안정 prefix로 고정하고, 매 턴 바뀌는 휘발성(RAG·메모리·운영 안내)은 마지막 사용자 턴으로 내려 모든 세션·턴에서 prefix가 재사용되게 합니다. Anthropic provider는 안정 블록에 `cache_control` 분기점 1개를 주입(boundary에서 provider-aware), OpenAI·OpenRouter는 자동 prefix 캐싱을 탑니다.
@@ -400,7 +400,8 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 | `GET /api/tenant/trial/` | 멤버 | 체험 상태 `byok`·`trial`·`exhausted`·`unavailable`·`platform_default` + 남은 턴 |
 | `POST /api/auth/webhook` | HMAC 서명(`X-Sandcorp-Signature`) | sandcorp-auth 웹훅 — `user.deleted`: 사용자·멤버십·세션 삭제(ADR-0028 「탈퇴」), `user.merged {from_sub, to_sub}`: from 사용자의 멤버십·작성 기록을 to로 옮기고 from 행 삭제(「계정 합치기」, 손으로는 `manage.py merge_auth_user --from-sub X --to-sub Y [--dry-run]`) |
 | `POST /api/operator/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / Operator | Flow 세션 회전·폐기 |
-| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크) |
+| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 대소문자 무시 유일 — 겹치면 409 `name_taken`(온보딩과 같은 문구) |
+| `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·Admin 초대·삭제. 넷 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
 | `GET /.well-known/oauth-protected-resource` | 없음 | 보호 리소스 메타데이터(RFC 9728) |
 | `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기 |
 | `GET /api/tenant/members/` · `PATCH …/{id}/role` · `PATCH …/{id}/deactivate` · `GET …/me` | 멤버(관리는 Admin) / TENANT_KEY | 팀원 목록·역할·비활성화(마지막 Admin 보호) |
@@ -413,7 +414,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 | `GET·POST /api/tenant/flows/{id}/versions/` · `GET …/versions/{n}/` | 멤버 / 저장은 Admin | 버전 목록·조회(`note` 포함)·저장(`{note?}`, 검증 실패 422 `errors`, 같은 해시면 200 `created=false`) |
 | `DELETE /api/tenant/flows/{id}/` · `POST …/restore/` | Admin / TENANT_KEY (`flow.edit`) | **보관**(soft delete, `archived_at`, #126) → **204**. 목록·조회·MCP `list_flows`/`get_flow`·편집은 404가 되고, 버전·세션·판단 기록은 남아 `decision-traces` 조회는 계속 된다. 위젯이 쓰는 공개 흐름(`is_public`)은 **409 `flow_in_use`**(먼저 다른 흐름을 배포). 같은 이름을 새 흐름이 쓸 수 있다(이름 유일은 보관 안 한 흐름끼리). `restore`는 되돌린다(API만, 화면 없음 — 그 사이 같은 이름이 생겼으면 409 `duplicate_name`). 기다리던 배포 요청은 `superseded` |
 | `POST /api/tenant/flows/{id}/deploy/` · `…/rollback/` | Admin / TENANT_KEY | 배포 `{version}` — 승인 필요 테넌트면 배포 대신 배포 요청을 만들어 **202**. 되돌리기는 승인 제외 |
-| `GET /api/tenant/deploy-requests/?status=` · `POST …/{id}/approve\|reject/` | 멤버(목록) / Admin 승인·거절 | 배포 요청 목록·승인(그 버전 배포)·거절. 요청자 본인 승인은 403 `self_approval`, 이미 처리됐으면 409 |
+| `GET /api/tenant/deploy-requests/?status=` · `POST …/{id}/approve\|reject/` | Admin(`flow.approve`) — 목록·승인·거절 모두. Member 목록은 403(흐름의 `has_pending_request`로 본다, #371) | 배포 요청 목록·승인(그 버전 배포)·거절. 요청자 본인 승인은 403 `self_approval`, 이미 처리됐으면 409 |
 | `POST /api/tenant/flows/{id}/test/` | Admin / TENANT_KEY | **시험 대화(SSE, POST)** — 초안으로 한 턴. 이벤트 `start`→(`node_start`→`node_end`\|`node_error`)×N(턴 도중 실시간, #239)→`trace`×N→`reply`→`done`{ran·handoff·note·code·errors·session_id}. 노드 예외면 `node_error` 뒤 `done`(code `turn_error`). 연결이 끊겨도 턴은 끝까지 돌고 판단 기록이 남는다. 노드 이벤트 가림은 턴 전에 만든 가림 함수로 루프에서 해, 턴이 sync 스레드를 쥔 지식 검색 중에도 `node_start`가 검색 전에 나간다(#256). 사람 넘김 알림 없음(`is_test` 세션), 체험 턴 1 사용. 판단 기록은 `session_id`로 `GET …/sessions/{id}/decision-traces` |
 | `PATCH /api/tenant/slug/` | 멤버 세션 | Tenant Slug 설정 |
 | `PATCH /api/tenant/config/` | 멤버 세션 | 설정(Provider·HITL·brand·신원검증·**`deploy_requires_approval`(Admin만, #28)** 등). 임베딩 Provider 변경 시 재임베딩 트리거 |

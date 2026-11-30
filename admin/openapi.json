@@ -1384,6 +1384,24 @@
         "title": "MemberTicketOut",
         "type": "object"
       },
+      "MemoryErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "MemoryErrorOut",
+        "type": "object"
+      },
       "MemoryIn": {
         "properties": {
           "key": {
@@ -3730,6 +3748,18 @@
               }
             },
             "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -4180,6 +4210,7 @@
     },
     "/api/tenant/deploy-requests/": {
       "get": {
+        "description": "배포 요청 목록(최신순). 승인 권한(flow.approve)이 없으면 403 — Member는 흐름 행의 ``has_pending_request``로 본다.",
         "operationId": "apps_flows_api_deploy_requests_list",
         "parameters": [
           {
@@ -7078,6 +7109,16 @@
               }
             },
             "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
