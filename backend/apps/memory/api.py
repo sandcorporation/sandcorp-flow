@@ -1,4 +1,5 @@
 from typing import List, Optional
+from django.db import IntegrityError, transaction
 from ninja import Router, Schema
 from django.shortcuts import get_object_or_404
 from apps.tenants.auth import member_auth
@@ -246,6 +247,10 @@ class MemoryOut(Schema):
     value: str
 
 
+class MemoryErrorOut(DetailOut):
+    code: str
+
+
 class MemoryIn(Schema):
     key: str
     value: str
@@ -282,13 +287,18 @@ def list_memories(request, visitor_id: str):
     return services.visitor_memories(request.auth.tenant.id, visitor_id)
 
 
-@memory_router.patch("/{visitor_id}/memory/{memory_id}", response=MemoryOut)
+@memory_router.patch("/{visitor_id}/memory/{memory_id}", response={200: MemoryOut, 409: MemoryErrorOut})
 def update_memory(request, visitor_id: str, memory_id: str, body: MemoryIn):
     tenant = request.auth.tenant
     memory = get_object_or_404(VisitorMemory, id=memory_id, tenant_id=tenant.id, visitor_id=visitor_id)
     memory.key = body.key
     memory.value = body.value
-    memory.save()
+    try:
+        with transaction.atomic():
+            memory.save()
+    except IntegrityError:
+        # (tenant, visitor, key) 유일 제약 — 다른 행이 이미 그 key 를 쓴다.
+        return 409, {"detail": "같은 key의 Memory가 이미 있습니다.", "code": "memory_key_exists"}
     return {"id": str(memory.id), "key": memory.key, "value": memory.value}
 
 

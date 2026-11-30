@@ -75,6 +75,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
 function MemoryEditor({ visitorId }: { visitorId: string }) {
   const [memories, setMemories] = useState<MemoryOut[]>([])
   const [editing, setEditing] = useState<MemoryOut | null>(null)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     listMemories(visitorId).then(data => setMemories(Array.isArray(data) ? data : []))
@@ -85,45 +86,58 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
     setMemories(m => m.filter(x => x.id !== memId))
   }
 
+  const startEditing = (next: MemoryOut | null) => {
+    setError('')
+    setEditing(next)
+  }
+
   const handleUpdate = async (mem: MemoryOut) => {
-    const updated = await updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value })
-    setMemories(m => m.map(x => x.id === mem.id ? updated : x))
-    setEditing(null)
+    setError('')
+    try {
+      const updated = await updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value })
+      setMemories(m => m.map(x => x.id === mem.id ? updated : x))
+      setEditing(null)
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
   if (memories.length === 0) return <p className="text-xs text-muted-foreground">Memory 없음</p>
 
   return (
-    <Table>
-      <TableHeader>
-        <TableRow><TableHead>Key</TableHead><TableHead>Value</TableHead><TableHead>작업</TableHead></TableRow>
-      </TableHeader>
-      <TableBody>
-        {memories.map(m => (
-          <TableRow key={m.id}>
-            <TableCell>{editing?.id === m.id
-              ? <Input className="h-8" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
-              : m.key}</TableCell>
-            <TableCell>{editing?.id === m.id
-              ? <Input className="h-8" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
-              : m.value}</TableCell>
-            <TableCell>
-              {editing?.id === m.id ? (
-                <>
-                  <Button size="sm" onClick={() => handleUpdate(editing!)}>저장</Button>
-                  <Button size="sm" variant="ghost" className="ml-1" onClick={() => setEditing(null)}>취소</Button>
-                </>
-              ) : (
-                <>
-                  <Button size="sm" variant="outline" onClick={() => setEditing({ ...m })}>수정</Button>
-                  <Button size="sm" variant="destructive" className="ml-1" onClick={() => handleDelete(m.id)}>삭제</Button>
-                </>
-              )}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <>
+      {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
+      <Table>
+        <TableHeader>
+          <TableRow><TableHead>Key</TableHead><TableHead>Value</TableHead><TableHead>작업</TableHead></TableRow>
+        </TableHeader>
+        <TableBody>
+          {memories.map(m => (
+            <TableRow key={m.id}>
+              <TableCell>{editing?.id === m.id
+                ? <Input className="h-8" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
+                : m.key}</TableCell>
+              <TableCell>{editing?.id === m.id
+                ? <Input className="h-8" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
+                : m.value}</TableCell>
+              <TableCell>
+                {editing?.id === m.id ? (
+                  <>
+                    <Button size="sm" onClick={() => handleUpdate(editing!)}>저장</Button>
+                    <Button size="sm" variant="ghost" className="ml-1" onClick={() => startEditing(null)}>취소</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => startEditing({ ...m })}>수정</Button>
+                    <Button size="sm" variant="destructive" className="ml-1" onClick={() => handleDelete(m.id)}>삭제</Button>
+                  </>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
   )
 }
 
