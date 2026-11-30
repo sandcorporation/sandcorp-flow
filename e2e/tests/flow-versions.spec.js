@@ -54,7 +54,7 @@ async function prepare(name, { sameAdminNames = false } = {}) {
   const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true, sameAdminNames })
   expect(tenant.secondToken).toBeTruthy()
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `fv-${Date.now()}`
+  const slug = `fv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` // 워커들이 같은 밀리초에 시작해도 겹치지 않게
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const flows = await (await api.get('/api/tenant/flows/')).json()
   const flow = flows.find((f) => f.is_public)
