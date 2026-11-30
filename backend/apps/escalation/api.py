@@ -25,6 +25,7 @@ class EscalationOut(Schema):
     created_at: str
     flow_id: str | None = None    # session.flow — 옛 세션은 null
     flow_name: str | None = None
+    claimed_by_me: bool = False   # 내가 맡은 진행 중 상담 — 화면이 입력·입력 중 알림을 이것으로 연다(#382)
 
 
 class EscalationMessageOut(Schema):
@@ -48,20 +49,24 @@ def _is_admin(membership) -> bool:
 
 
 def _locked_for(request, escalation_id: str, action: Action):
-    """테넌트의 넘김을 잠가 읽고 전이 판정을 붙인다 → (esc|None, Denied|None). 없으면 (None, None)."""
-    from apps.escalation.models import Escalation, EscalationClaim
+    """세션 → 넘김 순서로 잠가 다시 읽고 전이 판정을 붙인다(#382) → (esc|None, Denied|None)."""
+    from apps.escalation.locks import assignee_id, lock_escalation
 
-    tenant = request.auth.tenant
-    try:
-        esc = (
-            Escalation.objects.select_for_update(of=("self",)).select_related("session")
-            .get(id=escalation_id, session__tenant_id=tenant.id)
-        )
-    except Escalation.DoesNotExist:
+    esc = lock_escalation(escalation_id, tenant_id=request.auth.tenant.id)
+    if esc is None:
         return None, None
-    claim = EscalationClaim.objects.filter(escalation=esc).first()
-    is_assignee = claim is not None and claim.claimed_by_id is not None and claim.claimed_by_id == request.auth.id
+    mine = assignee_id(esc)
+    is_assignee = mine is not None and mine == request.auth.id
     return esc, decide(action, esc.status, is_assignee=is_assignee, is_admin=_is_admin(request.auth))
+
+
+def _claimed_by(esc):
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        return esc.claim.claimed_by_id
+    except ObjectDoesNotExist:  # 아직 수락 전
+        return None
 
 
 @escalation_router.get("/", response=List[EscalationOut])
@@ -75,7 +80,7 @@ def list_escalations(request, flow_id: str | None = None):
             session__tenant_id=tenant.id,
             status__in=[Escalation.STATUS_PENDING, Escalation.STATUS_CLAIMED],
         )
-        .select_related("session__flow")
+        .select_related("session__flow", "claim")
         .order_by("-created_at")
     )
     if flow_id:
@@ -94,6 +99,7 @@ def list_escalations(request, flow_id: str | None = None):
             "created_at": e.created_at.isoformat(),
             "flow_id": str(e.session.flow_id) if e.session.flow_id else None,
             "flow_name": e.session.flow.name if e.session.flow else None,
+            "claimed_by_me": _claimed_by(e) == request.auth.id,
         }
         for e in escalations
     ]
@@ -101,31 +107,25 @@ def list_escalations(request, flow_id: str | None = None):
 
 @escalation_router.post("/{escalation_id}/claim", response={200: ActionOut, 404: DetailOut, 409: DetailOut})
 def claim_escalation(request, escalation_id: str):
+    """대기 넘김을 수락한다 — 세션 → 넘김 순서로 잠가 takeover·AI 넘김과 직렬화한다(#382)."""
     from apps.escalation.models import Escalation, EscalationClaim
-    from django.db import IntegrityError, transaction
+    from django.db import transaction
 
     tenant = request.auth.tenant
-    try:
-        esc = Escalation.objects.get(id=escalation_id, session__tenant_id=tenant.id)
-    except Escalation.DoesNotExist:
-        return 404, {"detail": "Not found"}
-
-    denied = decide("claim", esc.status, is_assignee=False, is_admin=_is_admin(request.auth))
-    if denied is not None:
-        return denied.code, {"detail": denied.detail}
-
-    try:
-        with transaction.atomic():
-            EscalationClaim.objects.create(escalation=esc, claimed_by=request.auth)
-            esc.status = Escalation.STATUS_CLAIMED
-            esc.save(update_fields=["status"])
-            # 콘솔 델타는 EscalationClaimed 이벤트의 console-bridge 소비자가 발행한다(issue 151).
-            record_event(
-                ESCALATION_CLAIMED, aggregate_id=str(esc.session_id), tenant_id=str(tenant.id),
-                payload={"escalation_id": str(esc.id), "claimed_by": str(request.auth.id)},
-            )
-    except IntegrityError:
-        return 409, {"detail": "Already claimed"}
+    with transaction.atomic():
+        esc, denied = _locked_for(request, escalation_id, "claim")
+        if esc is None:
+            return 404, {"detail": "Not found"}
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
+        EscalationClaim.objects.create(escalation=esc, claimed_by=request.auth)
+        esc.status = Escalation.STATUS_CLAIMED
+        esc.save(update_fields=["status"])
+        # 콘솔 델타는 EscalationClaimed 이벤트의 console-bridge 소비자가 발행한다(issue 151).
+        record_event(
+            ESCALATION_CLAIMED, aggregate_id=str(esc.session_id), tenant_id=str(tenant.id),
+            payload={"escalation_id": str(esc.id), "claimed_by": str(request.auth.id)},
+        )
 
     return {"status": "claimed"}
 
@@ -181,19 +181,21 @@ def get_escalation_messages(request, escalation_id: str):
     ]
 
 
-@escalation_router.post("/{escalation_id}/typing", response={200: ActionOut, 404: DetailOut})
+@escalation_router.post(
+    "/{escalation_id}/typing", response={200: ActionOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
+)
 def send_typing_indicator(request, escalation_id: str):
-    from apps.escalation.models import Escalation
+    """「상담원 입력 중」 — message 와 같은 판정(claimed + 맡은 사람, #382). 거절이면 방문자에게 안 간다."""
+    from django.db import transaction
     from apps.chat.sse import get_redis_client
     import json
 
-    tenant = request.auth.tenant
-    try:
-        esc = Escalation.objects.select_related("session").get(
-            id=escalation_id, session__tenant_id=tenant.id
-        )
-    except Escalation.DoesNotExist:
-        return 404, {"detail": "Not found"}
+    with transaction.atomic():
+        esc, denied = _locked_for(request, escalation_id, "typing")
+        if esc is None:
+            return 404, {"detail": "Not found"}
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
 
     r = get_redis_client()
     r.publish(
