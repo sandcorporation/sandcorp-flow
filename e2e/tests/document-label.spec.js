@@ -33,13 +33,19 @@ test.describe('Document Label', () => {
   test('파일 선택 시 Document Label 입력이 파일명으로 미리 채워진다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
 
-    await page.setInputFiles('#file-upload', {
+    // 키보드 진입(#396): 버튼에 초점을 두고 Enter 로 파일 고르기 창을 연다
+    await page.locator('a:has-text("문서")').click()
+    const uploadButton = page.getByRole('button', { name: /문서 업로드/ })
+    await uploadButton.focus()
+    await expect(uploadButton).toBeFocused()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
+    await chooser.setFiles({
       name: 'ZX900PRO-manual.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('The unit offers ten assignable footswitches.'),
     })
 
-    const labelInput = page.locator('[data-testid="upload-label-input"]')
+    const labelInput = page.getByRole('textbox', { name: /문서 레이블/ })
     await expect(labelInput).toBeVisible({ timeout: 5000 })
     await expect(labelInput).toHaveValue('ZX900PRO-manual.txt')
   })
@@ -90,7 +96,7 @@ test.describe('Document Label', () => {
     await loginAsTenantAgent(page, tenant)
     const docRow = page.locator('tr', { has: page.locator(`text=editme-${ts}.txt`) })
     await expect(docRow).toBeVisible({ timeout: 10000 })
-    await expect(docRow.locator('text=ready')).toBeVisible()
+    await expect(docRow.getByText('사용 가능', { exact: true })).toBeVisible()
 
     await docRow.locator('[data-testid="edit-label"]').click()
     // 편집 모드에서는 셀의 파일명 텍스트가 input으로 대체되므로 페이지 레벨로 찾는다

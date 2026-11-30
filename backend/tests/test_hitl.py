@@ -181,6 +181,10 @@ async def test_ai_resumes_after_hitl_resolved(tenant_with_key, tenant_admin_toke
 
     esc = await adb(Escalation.objects.get)(session=session)
     aclient = AsyncClient()
+    await aclient.post(
+        f"/api/tenant/escalations/{esc.id}/claim",
+        headers={"Authorization": f"Bearer {tenant_admin_token}"},
+    )
     resp = await aclient.post(
         f"/api/tenant/escalations/{esc.id}/resolve",
         headers={"Authorization": f"Bearer {tenant_admin_token}"},

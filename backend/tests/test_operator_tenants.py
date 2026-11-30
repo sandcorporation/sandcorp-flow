@@ -1,0 +1,173 @@
+"""Operator 테넌트 API(#369): 대화 있는 테넌트 삭제(D1)·같은 이름 허용(#402)·숨은 체험 테넌트(D12)."""
+import pytest
+
+
+def _auth(operator_token):
+    return {"HTTP_AUTHORIZATION": f"Bearer {operator_token}"}
+
+
+def _create_tenant(client, operator_token, name):
+    return client.post("/api/operator/tenants/", {"name": name}, content_type="application/json",
+                       **_auth(operator_token))
+
+
+def _rows_left(tenant_id) -> dict[str, int]:
+    """이 테넌트 id를 가리키는 행 수(0이 아닌 것만). Django 모델은 ``tenant_id`` 칸(FK 포함)을 가진 것 전부,
+    지식 그래프는 ``tenant_id`` 칸을 가진 ``kg_`` 표 전부(차원별 vec 표 포함). 감사용 event_store는 남긴다."""
+    from django.apps import apps
+    from django.db import connection
+
+    from apps.events.models import EventStore
+    from apps.tenants.models import Tenant
+
+    left = {}
+    if Tenant.objects.filter(pk=tenant_id).exists():
+        left["tenants"] = 1
+    for model in apps.get_models():
+        if model is EventStore or "tenant_id" not in {f.attname for f in model._meta.concrete_fields}:
+            continue
+        n = model._default_manager.filter(tenant_id=tenant_id).count()
+        if n:
+            left[model._meta.db_table] = n
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT table_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND column_name = 'tenant_id' AND table_name LIKE 'kg\\_%%'"
+        )
+        for (table,) in cur.fetchall():
+            cur.execute(f"SELECT count(*) FROM {table} WHERE tenant_id = %s", [str(tenant_id)])
+            n = cur.fetchone()[0]
+            if n:
+                left[table] = n
+    return left
+
+
+def _fill(tenant):
+    """대화(메시지·Escalation·판단 기록)·배포 흐름·기억·문서·사용량·지식 그래프·멤버를 가진 테넌트로 만든다."""
+    from apps.chat.models import ChatMessage, ChatSession
+    from apps.escalation.models import Escalation
+    from apps.flows.defaults import ensure_default_flow
+    from apps.flows.models import DecisionTrace
+    from apps.memory.models import VisitorMemory
+    from apps.rag.graph_store import GraphStore
+    from apps.rag.models import Document
+    from apps.usage.recording import record_usage
+    from tests.utils import make_membership
+
+    flow = ensure_default_flow(tenant.id)
+    assert flow.deployed_version is not None
+    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-1", flow=flow,
+                                         flow_version=flow.deployed_version)
+    ChatMessage.objects.create(session=session, role=ChatMessage.ROLE_USER, content="상담원 연결해 주세요")
+    Escalation.objects.create(session=session, trigger_type=Escalation.TRIGGER_VISITOR)
+    DecisionTrace.objects.create(tenant_id=tenant.id, session=session, flow_version=flow.deployed_version)
+    VisitorMemory.objects.create(tenant_id=tenant.id, visitor_id="v-1", key="이름", value="모래")
+    doc = Document.objects.create(tenant_id=tenant.id, name="안내.txt", mime_type="text/plain")
+    record_usage(tenant.id, "chat", "m", input_tokens=3, output_tokens=2)
+    graph = GraphStore(str(tenant.id))
+    graph.ensure_vector_index(dimensions=4)
+    graph.upsert_text_unit("u1", "영업시간 안내", [0.1, 0.2, 0.3, 0.4], source_document_id=str(doc.id))
+    make_membership(tenant, "admin", name="관리자")
+    return flow, session
+
+
+@pytest.mark.django_db
+def test_operator_deletes_a_tenant_with_conversations_and_a_deployed_flow_leaving_no_rows(
+    client, operator_token, tenant_with_key
+):
+    from apps.chat.models import ChatMessage
+    from apps.escalation.models import Escalation
+    from apps.flows.models import FlowVersion
+
+    tenant, _ = tenant_with_key
+    flow, session = _fill(tenant)
+    filled = _rows_left(tenant.id)  # 채운 것이 실제로 세어지는지(아래 0 검사가 빈 검사가 아니게)
+    assert {"tenants", "flows", "memberships", "kg_text_unit", "kg_text_unit_vec_d4"} <= filled.keys(), filled
+    assert len(filled) >= 10, filled
+
+    response = client.delete(f"/api/operator/tenants/{tenant.id}", **_auth(operator_token))
+
+    assert response.status_code == 204
+    assert _rows_left(tenant.id) == {}
+    assert not ChatMessage.objects.filter(session_id=session.id).exists()
+    assert not Escalation.objects.filter(session_id=session.id).exists()
+    assert not FlowVersion.objects.filter(flow_id=flow.id).exists()
+
+
+@pytest.mark.django_db
+def test_deleting_one_tenant_leaves_another_tenants_rows(client, operator_token, tenant_with_key):
+    from apps.tenants.models import Tenant
+
+    tenant, _ = tenant_with_key
+    other = Tenant.objects.create_with_key(name="다른 가게", raw_key="other-key")
+    _fill(tenant)
+    _fill(other)
+    before = _rows_left(other.id)
+
+    assert client.delete(f"/api/operator/tenants/{tenant.id}", **_auth(operator_token)).status_code == 204
+
+    assert _rows_left(other.id) == before
+
+
+@pytest.mark.django_db
+def test_try_tenant_delete_uses_the_same_cleanup():
+    """체험 삭제도 같은 정리 함수를 거쳐 고아가 남지 않는다."""
+    from apps.chat.models import ChatSession
+    from apps.tenants import try_tenant
+    from apps.usage.recording import record_usage
+
+    created = try_tenant.create_try_tenant("shop_support")
+    ChatSession.objects.create(tenant_id=created.tenant_id, visitor_id="v", flow_id=created.flow_id)
+    record_usage(created.tenant_id, "chat", "m", input_tokens=1)
+
+    try_tenant.delete_try_tenant(created.tenant_id)
+
+    assert _rows_left(created.tenant_id) == {}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("second", ["RV-테넌트A", "rv-테넌트A"])
+def test_creating_a_tenant_with_an_existing_name_succeeds(client, operator_token, second):
+    """조직 이름은 겹쳐도 된다(대소문자만 다른 것 포함) — 서비스 전체 유일은 slug 만이다(#402)."""
+    from apps.tenants.models import Tenant
+
+    assert _create_tenant(client, operator_token, "rv-테넌트A").status_code == 201
+
+    response = _create_tenant(client, operator_token, second)
+
+    assert response.status_code == 201
+    assert response.json()["name"] == second
+    assert Tenant.objects.filter(name__iexact="rv-테넌트A").count() == 2
+
+
+@pytest.mark.django_db
+def test_operator_list_shows_slug_to_tell_same_named_tenants_apart(client, operator_token):
+    from apps.tenants.models import Tenant
+
+    first = _create_tenant(client, operator_token, "같은 이름").json()["id"]
+    second = _create_tenant(client, operator_token, "같은 이름").json()["id"]
+    Tenant.objects.filter(id=first).update(slug="same-a")
+
+    listed = {t["id"]: t["slug"] for t in client.get("/api/operator/tenants/", **_auth(operator_token)).json()}
+
+    assert (listed[first], listed[second]) == ("same-a", None)
+
+
+def _hidden_ids():
+    from apps.tenants import try_tenant
+
+    return [try_tenant.create_try_tenant("shop_support").tenant_id, try_tenant.ensure_library()]
+
+
+@pytest.mark.django_db
+def test_operator_cannot_suspend_delete_or_invite_into_hidden_try_tenants(client, operator_token):
+    from apps.tenants.models import Tenant, TenantInvite
+
+    auth = _auth(operator_token)
+    for tenant_id in _hidden_ids():
+        assert client.patch(f"/api/operator/tenants/{tenant_id}/suspend", **auth).status_code == 404
+        assert client.post(f"/api/operator/tenants/{tenant_id}/admin-invite", **auth).status_code == 404
+        assert client.delete(f"/api/operator/tenants/{tenant_id}", **auth).status_code == 404
+        tenant = Tenant.objects.get(pk=tenant_id)
+        assert tenant.is_active
+        assert not TenantInvite.objects.filter(tenant=tenant).exists()

@@ -1,6 +1,7 @@
 import { useState, useEffect, FormEvent } from 'react'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
+import { tenantMark } from '@/lib/tenantMark'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -27,11 +28,14 @@ export default function OperatorTenants() {
     e.preventDefault()
     if (!newName.trim()) return
     setLoading(true)
-    const data = await createTenant(newName.trim())
-    setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
-    setNewName('')
-    await load()
-    setLoading(false)
+    try {
+      const data = await createTenant(newName.trim())
+      setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
+      setNewName('')
+      await load()
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleInvite = async (t: TenantOut) => {
@@ -42,10 +46,15 @@ export default function OperatorTenants() {
   const ownerlessCount = tenants.filter(ownerless).length
   const shown = ownerlessOnly ? tenants.filter(ownerless) : tenants
 
-  const handleSuspend = async (id: string) => { await suspendTenant(id); await load() }
-  const handleDelete = async (id: string) => {
-    if (!confirm('삭제하시겠습니까?')) return
-    await deleteTenant(id)
+  const label = (t: TenantOut) => `「${t.name}」(${tenantMark(t.id, t.slug)}) 조직`
+  const handleSuspend = async (t: TenantOut) => {
+    if (!confirm(`${label(t)}을 정지할까요?`)) return
+    await suspendTenant(t.id)
+    await load()
+  }
+  const handleDelete = async (t: TenantOut) => {
+    if (!confirm(`${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`)) return
+    await deleteTenant(t.id)
     await load()
   }
 
@@ -75,7 +84,7 @@ export default function OperatorTenants() {
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">새 Tenant 추가</h2>
         <form onSubmit={handleCreate} className="flex gap-2">
-          <Input className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
+          <Input aria-label="고객사 이름" className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
         </form>
       </div>
@@ -94,15 +103,18 @@ export default function OperatorTenants() {
           <TableBody>
             {shown.map(t => (
               <TableRow key={t.id}>
-                <TableCell className="max-w-[9rem] break-words whitespace-normal sm:max-w-none">{t.name}</TableCell>
+                <TableCell className="max-w-[9rem] break-words whitespace-normal sm:max-w-none">
+                  {t.name}
+                  <span className="block text-xs text-muted-foreground">{tenantMark(t.id, t.slug)}</span>
+                </TableCell>
                 <TableCell><Badge className="whitespace-nowrap" variant={t.is_active ? 'success' : 'destructive'}>{t.is_active ? '활성' : '정지'}</Badge>
                   {ownerless(t) && <Badge variant="warning" className="mt-1 whitespace-nowrap sm:ml-1 sm:mt-0">주인 없음</Badge>}
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{t.created_at ? new Date(t.created_at).toLocaleDateString('ko') : '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
                   {t.is_active && <Button size="sm" variant="outline" onClick={() => handleInvite(t)}>Admin 초대 링크 만들기</Button>}
-                  {t.is_active && <Button size="sm" variant="destructive" onClick={() => handleSuspend(t.id)}>정지</Button>}
-                  <Button size="sm" variant="destructive" onClick={() => handleDelete(t.id)}>삭제</Button>
+                  {t.is_active && <Button size="sm" variant="destructive" onClick={() => handleSuspend(t)}>정지</Button>}
+                  <Button size="sm" variant="destructive" onClick={() => handleDelete(t)}>삭제</Button>
                 </TableCell>
               </TableRow>
             ))}

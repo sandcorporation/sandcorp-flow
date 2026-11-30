@@ -38,11 +38,26 @@ function ChatHistory({ messages }: { messages: ChatMsg[] }) {
   )
 }
 
+const SEND_FAILED = '보내지 못했습니다. 연결을 확인하고 다시 보내 주세요.'
+
+/** 맡은 사람이 아니거나(403) 상담 상태가 어긋난(409) 거절 — 다시 시도해도 같다. */
+const isStateRefusal = (status: number) => status === 403 || status === 409
+
+/** 상담 동작(메시지·AI에게 넘기기)이 거절됐을 때의 문구(#370). */
+export function escalationActionError(status: number): string {
+  if (status === 403) return '다른 상담원이 맡은 상담입니다.'
+  if (status === 409) return '이미 끝났거나 아직 수락하지 않은 상담입니다.'
+  return '요청을 처리하지 못했습니다.'
+}
+
 function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null }) {
   const [msg, setMsg] = useState('')
   const [sending, setSending] = useState(false)
+  const [sendFailed, setSendFailed] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const typingDebounceRef = useRef<number | undefined>(undefined)
+  const [typingDenied, setTypingDenied] = useState(false)
+  useEffect(() => { setTypingDenied(false) }, [esc.status, esc.claimed_by_me])
 
   useEffect(() => {
     getEscalationMessages(esc.id).then(data => { if (Array.isArray(data)) setMessages(data) })
@@ -61,24 +76,42 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   const handleMsgChange = (e: ChangeEvent<HTMLInputElement>) => {
     setMsg(e.target.value)
     clearTimeout(typingDebounceRef.current)
-    typingDebounceRef.current = window.setTimeout(() => sendTypingIndicator(esc.id), 500)
+    if (!canSend || typingDenied) return
+    typingDebounceRef.current = window.setTimeout(async () => {
+      const res = await sendTypingIndicator(esc.id)
+      // 403·409 는 상태가 바뀐 것(남이 맡음·끝남) — 목록 갱신 전까지 더 보내지 않는다. 일시 오류는 다음 입력에서 다시 보낸다(#398).
+      if (isStateRefusal(res.status)) setTypingDenied(true)
+    }, 500)
   }
 
   const handleSend = async () => {
     if (!msg.trim()) return
     clearTimeout(typingDebounceRef.current)
     setSending(true)
+    setSendFailed(false)
     const content = msg.trim()
     setMsg('')
-    await sendEscalationMessage(esc.id, content)
-    setMessages(prev => [...prev, { role: 'human_agent', content, created_at: new Date().toISOString() }])
+    const res = await sendEscalationMessage(esc.id, content)
     setSending(false)
+    if (!res.ok) {
+      setMsg(content)
+      if (!isStateRefusal(res.status)) { setSendFailed(true); return }
+      alert(escalationActionError(res.status))
+      onUpdate()
+      return
+    }
+    setMessages(prev => [...prev, { role: 'human_agent', content, created_at: new Date().toISOString() }])
   }
 
-  const handleResolve = async () => { await resolveEscalation(esc.id); onUpdate() }
+  const handleResolve = async () => {
+    const res = await resolveEscalation(esc.id)
+    if (!res.ok) alert(escalationActionError(res.status))
+    onUpdate()
+  }
 
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
+  const canSend = isClaimed && !!esc.claimed_by_me
 
   return (
     <Card className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5')}>
@@ -98,11 +131,13 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
 
         {isClaimed && (
           <div className="space-y-2">
-            <div className="flex gap-2">
-              <Input className="flex-1" value={msg} onChange={handleMsgChange}
+            {!canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
+            {canSend && <div className="flex gap-2">
+              <Input aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
                 placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
-            </div>
+            </div>}
+            {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
             <Button size="sm" variant="outline" onClick={handleResolve}>AI에게 넘기기</Button>
           </div>
         )}

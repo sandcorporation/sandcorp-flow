@@ -22,14 +22,23 @@ _BATCH = dict(
 def ingest_document(self, document_id: str, tenant_id: str, mime_type: str):
     import os
     from django.conf import settings
+    from django.db import transaction
+    from django.utils import timezone
     from apps.rag.ingesters import get_ingester
     from apps.rag.models import Document
     from apps.rag.graph_ingester import ingest_to_graph
 
     # GraphRAG 단일 인제스션: 텍스트 추출 → Knowledge Graph 구축 (벡터 청크 없음)
+    # 처리 중에 사용자가 레이블을 바꾸므로 시작 때 읽은 객체는 자기가 쓰는 칸만 저장한다(#399).
     doc = Document.objects.get(id=document_id)
     doc.status = Document.STATUS_PROCESSING
-    doc.save()
+    doc.save(update_fields=["status", "updated_at"])
+
+    def latest_label() -> str:
+        # 그래프 쓰기 트랜잭션 안에서 부르면 행 잠금이 커밋까지 남아, 그 사이의 레이블 수정은 그래프 쓰기 뒤에 재시드한다.
+        with transaction.atomic():
+            return Document.objects.select_for_update().values_list("name", flat=True).get(id=document_id)
+
     try:
         if doc.source_type == Document.SOURCE_URL:
             from apps.rag.web import fetch_html, extract_main_content, extract_title
@@ -39,7 +48,10 @@ def ingest_document(self, document_id: str, tenant_id: str, mime_type: str):
             if doc.name == doc.source_url:
                 title = extract_title(html)
                 if title:
-                    doc.name = title
+                    # 가져오는 동안 사용자가 레이블을 바꿨으면(이름이 더는 URL이 아니면) 덮지 않는다.
+                    Document.objects.filter(id=document_id, name=doc.source_url).update(
+                        name=title, updated_at=timezone.now()
+                    )
         else:
             from apps.rag.ocr import get_ocr_backend
             from apps.tenants.models import TenantConfig
@@ -51,13 +63,15 @@ def ingest_document(self, document_id: str, tenant_id: str, mime_type: str):
             config = TenantConfig.objects.filter(tenant_id=tenant_id).first()
             ocr = get_ocr_backend(config)
             text = get_ingester(mime_type).extract_text(file_bytes, ocr)
-        ingest_to_graph(text, tenant_id, document_id, doc.name)
+        ingest_to_graph(text, tenant_id, document_id, latest_label(), latest_label=latest_label)
         doc.status = Document.STATUS_READY
-        doc.save()
+        doc.save(update_fields=["status", "updated_at"])
     except Exception as e:
+        if not Document.objects.filter(id=document_id).exists():
+            return  # 처리 중에 지운 문서 — 남길 상태가 없다
         doc.status = Document.STATUS_FAILED
         doc.error_message = str(e)
-        doc.save()
+        doc.save(update_fields=["status", "error_message", "updated_at"])
         raise
 
 

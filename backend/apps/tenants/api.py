@@ -50,6 +50,8 @@ class TenantIn(Schema):
 class TenantOut(Schema):
     id: str
     name: str
+    # 공개 주소. 이름은 겹칠 수 있어(#402) 같은 이름의 조직을 이것으로 구분한다. Operator가 만든 조직은 비어 있다.
+    slug: str | None = None
     is_active: bool
     created_at: str
     # 활성 Admin 수. 0이면 「주인 없음」 — 마지막 Admin이 탈퇴한 Tenant(#55). Operator가 초대로 복구한다.
@@ -485,6 +487,8 @@ def auth_webhook(request):
 class MemberTenantOut(Schema):
     tenant_id: str
     tenant_name: str
+    # 이름이 같은 조직을 고르기 목록에서 구분한다(#402).
+    tenant_slug: str | None = None
     role: str
 
 
@@ -508,7 +512,7 @@ def member_tenants(request):
         "name": user.name,
         "email": user.email,
         "tenants": [
-            {"tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name, "role": m.role}
+            {"tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name, "tenant_slug": m.tenant.slug, "role": m.role}
             for m in active_memberships(user)
         ],
     }
@@ -554,7 +558,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     try:
         membership = onboarding.create_tenant_for(user, body.name, body.slug)
     except onboarding.OnboardingRejected as exc:
-        status = 409 if exc.reason in ("name_taken", "slug_taken", "limit_reached") else 400
+        status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
@@ -600,6 +604,7 @@ def operator_logout_all(request, response: HttpResponse):
 def create_tenant(request, body: TenantIn):
     from apps.flows.defaults import ensure_default_flow
 
+    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다.
     raw_key = secrets.token_urlsafe(32)
     with transaction.atomic():
         tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
@@ -617,7 +622,7 @@ def create_tenant(request, body: TenantIn):
 
 def _tenant_out(t: Tenant, active_admin_count: int) -> dict:
     return {
-        "id": str(t.id), "name": t.name, "is_active": t.is_active,
+        "id": str(t.id), "name": t.name, "slug": t.slug, "is_active": t.is_active,
         "created_at": t.created_at.isoformat(), "active_admin_count": active_admin_count,
     }
 
@@ -626,9 +631,9 @@ def _tenant_out(t: Tenant, active_admin_count: int) -> dict:
 def list_tenants(request):
     # 활성 Admin 수는 한 쿼리로 센다(N+1 금지).
     # 체험·도서관 테넌트(#134)는 운영자 목록에 나오지 않는다.
-    from apps.tenants.try_tenant import HIDDEN_KINDS
+    from apps.tenants.try_tenant import operator_tenants
 
-    tenants = Tenant.objects.exclude(kind__in=HIDDEN_KINDS).annotate(
+    tenants = operator_tenants().annotate(
         _admins=Count(
             "memberships",
             filter=Q(memberships__role=Membership.ROLE_ADMIN, memberships__is_active=True),
@@ -637,9 +642,16 @@ def list_tenants(request):
     return [_tenant_out(t, t._admins) for t in tenants]  # type: ignore[attr-defined]  # annotate 필드
 
 
+def _operator_tenant_or_404(tenant_id: str) -> Tenant:
+    """목록과 같은 조회 조건 — 숨은 종류(체험·도서관)는 id를 알아도 404다(#369)."""
+    from apps.tenants.try_tenant import operator_tenants
+
+    return get_object_or_404(operator_tenants(), id=tenant_id)
+
+
 @operator_router.patch("/tenants/{tenant_id}/suspend", response={200: TenantOut}, auth=operator_auth)
 def suspend_tenant(request, tenant_id: str):
-    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant = _operator_tenant_or_404(tenant_id)
     tenant.is_active = False
     tenant.save()
     admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
@@ -656,7 +668,7 @@ class AdminInviteOut(Schema):
 )
 def operator_admin_invite(request, tenant_id: str):
     """주인 없는 Tenant(또는 추가 Admin)를 위한 Admin 초대 링크(7일·1회용). 테넌트 생성 때와 같은 경로."""
-    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant = _operator_tenant_or_404(tenant_id)
     if not tenant.is_active:
         return 400, {"detail": "정지된 Tenant에는 초대를 만들 수 없습니다"}
     invite, raw = create_invite(tenant, Membership.ROLE_ADMIN)
@@ -665,8 +677,9 @@ def operator_admin_invite(request, tenant_id: str):
 
 @operator_router.delete("/tenants/{tenant_id}", response={204: None}, auth=operator_auth)
 def delete_tenant(request, tenant_id: str):
-    tenant = get_object_or_404(Tenant, id=tenant_id)
-    tenant.delete()
+    from apps.tenants.purge import purge_tenant
+
+    purge_tenant(_operator_tenant_or_404(tenant_id).id)
     return 204, None
 
 

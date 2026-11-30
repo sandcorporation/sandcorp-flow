@@ -717,6 +717,11 @@
       },
       "EscalationOut": {
         "properties": {
+          "claimed_by_me": {
+            "default": false,
+            "title": "Claimed By Me",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -1334,6 +1339,17 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "tenant_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Slug"
           }
         },
         "required": [
@@ -1382,6 +1398,24 @@
           "tenants"
         ],
         "title": "MemberTicketOut",
+        "type": "object"
+      },
+      "MemoryErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "MemoryErrorOut",
         "type": "object"
       },
       "MemoryIn": {
@@ -2513,6 +2547,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
           }
         },
         "required": [
@@ -4180,6 +4225,7 @@
     },
     "/api/tenant/deploy-requests/": {
       "get": {
+        "description": "배포 요청 목록(최신순). 승인 권한(flow.approve)이 없으면 403 — Member는 흐름 행의 ``has_pending_request``로 본다.",
         "operationId": "apps_flows_api_deploy_requests_list",
         "parameters": [
           {
@@ -4813,6 +4859,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/claim": {
       "post": {
+        "description": "대기 넘김을 수락한다 — 세션 → 넘김 순서로 잠가 takeover·AI 넘김과 직렬화한다(#382).",
         "operationId": "apps_escalation_api_claim_escalation",
         "parameters": [
           {
@@ -4870,6 +4917,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/message": {
       "post": {
+        "description": "맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).",
         "operationId": "apps_escalation_api_send_message",
         "parameters": [
           {
@@ -4903,6 +4951,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4912,6 +4970,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -4978,6 +5046,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/resolve": {
       "post": {
+        "description": "진행 중 넘김을 맡은 사람(또는 Admin)이 AI에게 돌려준다(#370 — transitions.decide).",
         "operationId": "apps_escalation_api_resolve_escalation",
         "parameters": [
           {
@@ -5001,6 +5070,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5010,6 +5089,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -5025,6 +5114,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/typing": {
       "post": {
+        "description": "「상담원 입력 중」 — message 와 같은 판정(claimed + 맡은 사람, #382). 거절이면 방문자에게 안 간다.",
         "operationId": "apps_escalation_api_send_typing_indicator",
         "parameters": [
           {
@@ -5048,6 +5138,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5057,6 +5157,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -7036,6 +7146,16 @@
               }
             },
             "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

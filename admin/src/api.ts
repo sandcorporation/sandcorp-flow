@@ -57,7 +57,7 @@ import {
   appsUsageApiTenantUsage,
   appsUsageApiOperatorUsage,
 } from './generated/endpoints/usage/usage'
-import type { TenantUsageOut, OperatorUsageOut } from './generated/model'
+import type { TenantUsageOut, OperatorUsageOut, TenantCreatedOut, MemoryOut } from './generated/model'
 import {
   appsRagApiListDocuments,
   appsRagApiUploadDocument,
@@ -115,7 +115,7 @@ export async function listTenants() {
   return (await appsTenantsApiListTenants()).data
 }
 export async function createTenant(name: string) {
-  return (await appsTenantsApiCreateTenant({ name })).data
+  return (await appsTenantsApiCreateTenant({ name })).data as TenantCreatedOut
 }
 export async function operatorAdminInvite(id: string) {
   // 백엔드가 응답 스키마를 선언하지 않아 생성 타입이 unknown이다 — 실제 응답은 {url}.
@@ -162,7 +162,7 @@ export async function claimTryFlow() {
 }
 export async function memberTenants() {
   return (await appsTenantsApiMemberTenants()).data as {
-    name: string | null; email: string | null; tenants: { tenant_id: string; tenant_name: string; role: string }[]
+    name: string | null; email: string | null; tenants: { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }[]
   }
 }
 export async function selectTenant(tenantId: string) {
@@ -365,7 +365,8 @@ export async function listMemories(visitorId: string) {
   return (await appsMemoryApiListMemories(visitorId)).data
 }
 export async function updateMemory(visitorId: string, memoryId: string, data: { key: string; value: string }) {
-  return (await appsMemoryApiUpdateMemory(visitorId, memoryId, data)).data
+  try { return (await appsMemoryApiUpdateMemory(visitorId, memoryId, data)).data as MemoryOut }
+  catch (e) { throw secretsError(e, 'Memory를 저장하지 못했습니다.') }
 }
 export async function deleteMemory(visitorId: string, memoryId: string) {
   await appsMemoryApiDeleteMemoryEntry(visitorId, memoryId)
@@ -391,14 +392,22 @@ export async function claimEscalation(escalationId: string): Promise<{ status: n
     throw e
   }
 }
+/** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398). */
+async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
+  try {
+    return { status: (await call()).status, ok: true }
+  } catch (e) {
+    return { status: e instanceof HttpError ? e.status : 0, ok: false }
+  }
+}
 export async function sendEscalationMessage(escalationId: string, content: string) {
-  return (await appsEscalationApiSendMessage(escalationId, { content })).data
+  return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))
 }
 export async function resolveEscalation(escalationId: string) {
-  return (await appsEscalationApiResolveEscalation(escalationId)).data
+  return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
 }
 export async function sendTypingIndicator(escalationId: string) {
-  await appsEscalationApiSendTypingIndicator(escalationId)
+  return escalationAction(() => appsEscalationApiSendTypingIndicator(escalationId))
 }
 export async function getEscalationMessages(escalationId: string) {
   return (await appsEscalationApiGetEscalationMessages(escalationId)).data

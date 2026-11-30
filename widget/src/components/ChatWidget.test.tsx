@@ -1,9 +1,13 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef } from 'react'
-import { render, act } from '@testing-library/react'
+import { render, act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import ChatWidget from './ChatWidget'
 import type { ChatWidgetHandle } from './ChatWidget'
+import { realTransport } from '../transport'
 import type { ChatTransport, EventSourceLike } from '../transport'
+
+afterEach(() => vi.unstubAllGlobals())
 
 // 결정적 mock 트랜스포트 — 전역 EventSource 덮어쓰기 대신 주입한다(175: 트랜스포트 주입).
 class MockEventSource implements EventSourceLike {
@@ -12,9 +16,20 @@ class MockEventSource implements EventSourceLike {
   addEventListener(type: string, fn: (e: { data: string }) => void) {
     (this.listeners[type] ||= []).push(fn)
   }
-  close() {}
+  closed = false
+  close() { this.closed = true }
   emit(type: string, data: unknown) {
-    (this.listeners[type] || []).forEach(fn => fn({ data: JSON.stringify(data) }))
+    this.dispatch(type, { data: JSON.stringify(data) })
+  }
+  /** 연결 끊김 — 브라우저는 data 없는 error 이벤트를 낸다. */
+  disconnect() {
+    this.dispatch('error', {} as { data: string })
+  }
+  // 브라우저처럼 `error` 타입은 서버가 이름 붙여 보낸 것이든 연결 오류든 onerror 도 함께 부른다.
+  private dispatch(type: string, event: { data: string }) {
+    if (this.closed) return
+    ;(this.listeners[type] || []).forEach(fn => fn(event))
+    if (type === 'error') this.onerror?.(event)
   }
 }
 
@@ -48,6 +63,23 @@ describe('ChatWidget (주입 트랜스포트)', () => {
     const userBubble = container.querySelector('[data-role="user"]')!
     expect(userBubble.querySelector('strong')).toBeNull()
     expect(userBubble).toHaveTextContent('**평문** 질문')
+  })
+
+  it('모든 말풍선(방문자·AI·상담원·시스템·흘러오는 답)은 긴 낱말을 말풍선 안에서 접는다', () => {
+    const { es, transport } = makeTransport()
+    const { container } = render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => {
+      es.emit('connected', {
+        session_id: 's1',
+        history: ['user', 'assistant', 'human_agent', 'system'].map(role => ({ role, content: 'A'.repeat(200) })),
+      })
+      es.emit('token', { content: 'B'.repeat(200) })
+    })
+
+    for (const role of ['user', 'assistant', 'human_agent', 'system']) {
+      expect(container.querySelector<HTMLElement>(`[data-role="${role}"]`)!.style.overflowWrap).toBe('anywhere')
+    }
+    expect(screen.getByText('B'.repeat(200)).parentElement!.style.overflowWrap).toBe('anywhere')
   })
 
   it('스트리밍 토큰이 누적되며 라이브로 마크다운 렌더된다(닫히면 서식)', () => {
@@ -101,5 +133,126 @@ describe('ChatWidget — 흐름 키(#246)', () => {
     await act(async () => { ref.current!.send('안녕') })
     expect(await findByText('지금 열려 있지 않은 상담입니다.')).toBeTruthy()
     expect((getByPlaceholderText('메시지를 입력하세요...') as HTMLTextAreaElement).disabled).toBe(true)
+  })
+})
+
+const FAILED_SEND = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
+const FAILED_TURN = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
+
+function renderConnected(transport: ChatTransport, es: MockEventSource) {
+  const ref = createRef<ChatWidgetHandle>()
+  render(<ChatWidget ref={ref} slug="t" visitorId="v" transport={transport} />)
+  act(() => { es.emit('connected', { session_id: 's1' }) })
+  return ref
+}
+const textbox = () => screen.getByRole('textbox', { name: '메시지' }) as HTMLTextAreaElement
+
+describe('ChatWidget — 전송 실패·턴 실패(#384)', () => {
+  it.each([429, 500])('전송이 %i 면 문구를 알리고, 쓰던 글을 돌려줘 다시 보낼 수 있다', async (httpStatus) => {
+    // 실제 기본 transport 의 postMessage 를 그대로 쓰고 HTTP 경계(fetch)만 바꾼다.
+    const fetchMock = vi.fn(async () => new Response('{}', { status: httpStatus }))
+    vi.stubGlobal('fetch', fetchMock)
+    const es = new MockEventSource()
+    renderConnected({ createEventSource: () => es, postMessage: realTransport.postMessage }, es)
+
+    await userEvent.type(textbox(), '안녕{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILED_SEND)
+    expect(screen.queryByText(/AI가 응답 중/)).toBeNull()
+    expect(textbox()).toBeEnabled()
+    expect(textbox()).toHaveValue('안녕')
+    await userEvent.type(textbox(), '{Enter}')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('네트워크 오류도 같고, 다시 보내 성공하면 문구가 사라진다', async () => {
+    const es = new MockEventSource()
+    let fail = true
+    const ref = renderConnected({
+      createEventSource: () => es,
+      postMessage: async () => { if (fail) throw new TypeError('Failed to fetch') },
+    }, es)
+
+    await act(async () => { ref.current!.send('안녕') })
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILED_SEND)
+
+    fail = false
+    await act(async () => { ref.current!.send('안녕') })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('서버 error 이벤트(턴 실패)는 문구를 알리고 연결을 둔 채 입력을 다시 연다', async () => {
+    const { es, sent, transport } = makeTransport()
+    const ref = renderConnected(transport, es)
+    await act(async () => { ref.current!.send('안녕') })
+    act(() => { es.emit('token', { content: '반쯤 온 답' }) })
+
+    act(() => { es.emit('error', { type: 'error', message: FAILED_TURN }) })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILED_TURN)
+    expect(screen.queryByText(/AI가 응답 중|반쯤 온 답/)).toBeNull()
+    expect(textbox()).toBeEnabled()
+    expect(es.closed).toBe(false)
+    await act(async () => { ref.current!.send('다시') })
+    expect(sent.map(m => m.content)).toEqual(['안녕', '다시'])
+  })
+
+  it('error 이벤트가 전송 응답보다 먼저 와도 「AI가 응답 중」이 남지 않는다', async () => {
+    const es = new MockEventSource()
+    let accept!: () => void
+    const ref = renderConnected({
+      createEventSource: () => es,
+      postMessage: () => new Promise<void>(resolve => { accept = resolve }),
+    }, es)
+    act(() => { ref.current!.send('안녕') })
+
+    act(() => { es.emit('error', { type: 'error', message: FAILED_TURN }) })
+    await act(async () => { accept() })
+
+    expect(screen.queryByText(/AI가 응답 중/)).toBeNull()
+  })
+
+  it('연결이 끊기면(data 없는 error) 연결 문구를 알리고 입력을 막는다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+
+    act(() => { es.disconnect() })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+    expect(textbox()).toBeDisabled()
+    expect(es.closed).toBe(true)
+  })
+})
+
+describe('ChatWidget — 화면 낭독기(#384)', () => {
+  it('메시지 목록은 log live 영역이라 새 답과 상태 문구가 그 안에 붙고, 입력 이름은 「메시지」다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    const log = screen.getByRole('log')
+
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_message', { content: '상담원입니다' }) })
+
+    expect(log).toHaveTextContent('상담원과 연결 중입니다')
+    expect(log).toHaveTextContent('상담원입니다')
+    expect(textbox()).toBeEnabled()
+  })
+
+  it('토큰이 흘러오는 중에는 log 를 busy 로 두고, 끝나면 푼다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+
+    act(() => { es.emit('token', { content: '답' }) })
+    expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'true')
+
+    act(() => { es.emit('done', {}) })
+    expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false')
+  })
+
+  it('닫힌 상담 안내는 status 로 알린다', async () => {
+    const es = new MockEventSource()
+    const ref = renderConnected({ createEventSource: () => es, postMessage: async () => 'closed' }, es)
+    await act(async () => { ref.current!.send('안녕') })
+    expect(screen.getByRole('status')).toHaveTextContent('지금 열려 있지 않은 상담입니다.')
   })
 })

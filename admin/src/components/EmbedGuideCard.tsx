@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import type { FlowOut } from '../generated/model'
 import { Button } from '@/components/ui/button'
 import EmbedOriginsField from './EmbedOriginsField'
+import CopyFailed from './CopyFailed'
+import { copyText, selectContents } from '../lib/clipboard'
 
 // 운영에서 쓰는 방식(docs/deployment.md portfolio 표)과 같은 iframe 문자열. 비밀은 없다.
 export function buildIframeCode(origin: string, slug: string): string {
@@ -40,13 +42,35 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
   const publicUrl = slug ? `${origin}/chatbot/${slug}/` : ''
   const code = slug ? buildIframeCode(origin, slug) : ''
 
+  // 실패한 복사. 임베드 코드는 이미 보이는 칸을, URL·흐름 코드는 알림 아래에 꺼낸 칸을 선택한다.
+  const [failed, setFailed] = useState<{ which: string; text: string } | null>(null)
+  const codeRef = useRef<HTMLPreElement>(null)
+  const fallbackRef = useRef<HTMLPreElement>(null)
+
+  useEffect(() => {
+    if (failed) selectContents(failed.which === 'iframe' ? codeRef.current : fallbackRef.current)
+  }, [failed])
+
   const copy = async (text: string, which: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(which)
-      setTimeout(() => setCopied(''), 2000)
-    } catch { /* clipboard 거부 시 무시 */ }
+    setFailed(null)
+    if (!(await copyText(text))) {
+      setCopied('')
+      setFailed({ which, text })
+      return
+    }
+    setCopied(which)
+    setTimeout(() => setCopied(''), 2000)
   }
+
+  const failure = failed && (
+    <div className="space-y-1">
+      <CopyFailed />
+      {failed.which !== 'iframe' && (
+        <pre ref={fallbackRef} tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-3 text-xs leading-relaxed">{failed.text}</pre>
+      )}
+    </div>
+  )
+  const topFailed = failed?.which === 'iframe' || failed?.which === 'url'
 
   return (
     <section aria-label="내 사이트에 붙이기" className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-4">
@@ -56,7 +80,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
       </div>
       {slug ? (
         <>
-          <pre data-testid="embed-code" tabIndex={0}
+          <pre ref={codeRef} data-testid="embed-code" tabIndex={0}
             className="max-w-full overflow-x-auto rounded bg-muted p-3 text-xs leading-relaxed">{code}</pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="button" onClick={() => copy(code, 'iframe')}>
@@ -68,6 +92,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
             <a href={publicUrl} target="_blank" rel="noopener noreferrer"
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
+          {topFailed && failure}
           <p className={hint}>위 코드는 기본 흐름입니다. 기본 흐름은 「흐름」 화면에서 바꿀 수 있어요.</p>
           <p className={hint}>입력창의 slug 기준입니다. 바꿨다면 먼저 Slug를 저장하세요. 저장 뒤 slug가 바뀌면 이미 붙여 둔 코드가 끊깁니다.</p>
           <p className={hint}>이 코드에는 비밀 키가 들어 있지 않습니다. 방문자 신원검증(HMAC)을 쓴다면 해시는 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</p>
@@ -95,6 +120,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
               ))}
             </ul>
           )}
+          {!topFailed && failure}
           {inRouter
             ? <Link to="/tenant/flows" className="text-sm text-primary underline-offset-4 hover:underline">흐름 목록으로 ›</Link>
             : <a href="/tenant/flows" className="text-sm text-primary underline-offset-4 hover:underline">흐름 목록으로 ›</a>}

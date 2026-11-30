@@ -1,4 +1,5 @@
 from typing import List, Optional
+from django.db import IntegrityError, transaction
 from ninja import Router, Schema
 from django.shortcuts import get_object_or_404
 from apps.tenants.auth import member_auth
@@ -77,8 +78,9 @@ def takeover_session(request, session_id: str):
     select_for_update로 세션을 잠가 동시 takeover 경쟁을 직렬화한다(영업시간과 무관).
     """
     from django.db import transaction
-    from apps.chat.models import ChatSession
+    from apps.escalation.locks import active_escalation, assignee_id, lock_session
     from apps.escalation.models import Escalation, EscalationClaim
+    from apps.escalation.transitions import decide
     from apps.events.store import record_event
     from apps.events.types import SESSION_TAKEN_OVER
 
@@ -86,33 +88,31 @@ def takeover_session(request, session_id: str):
     agent = request.auth
 
     with transaction.atomic():
-        try:
-            session = ChatSession.objects.select_for_update().get(id=session_id, tenant_id=tenant.id)
-        except ChatSession.DoesNotExist:
+        # 잠금 순서(#382): 세션 먼저 — 수락·AI 넘김·끝내기와 직렬화된다.
+        session = lock_session(session_id, tenant_id=tenant.id)
+        if session is None:
             return 404, {"detail": "Not found"}
 
-        active = (
-            Escalation.objects
-            .filter(session=session, status__in=[Escalation.STATUS_PENDING, Escalation.STATUS_CLAIMED])
-            .first()
-        )
-        if active is not None:
-            claim = EscalationClaim.objects.filter(escalation=active).first()
-            if claim is None:
-                # 미claim(AI pending) → 이 상담원이 이어받는다
-                EscalationClaim.objects.create(escalation=active, claimed_by=agent)
-                active.status = Escalation.STATUS_CLAIMED
-                active.save(update_fields=["status"])
-            elif claim.claimed_by_id != agent.id:
-                return 409, {"detail": "Already claimed by another agent"}
-            esc = active  # 같은 상담원 재진입은 멱등
-        else:
+        active = active_escalation(session)
+        mine = assignee_id(active) if active is not None else None
+        is_assignee = mine is not None and mine == agent.id
+        denied = decide("takeover", active.status if active else None, is_assignee=is_assignee, is_admin=False)
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
+        if active is None:
             esc = Escalation.objects.create(
                 session=session,
                 trigger_type=Escalation.TRIGGER_AGENT,
                 status=Escalation.STATUS_CLAIMED,
             )
             EscalationClaim.objects.create(escalation=esc, claimed_by=agent)
+        else:
+            if active.status == Escalation.STATUS_PENDING:
+                # 미claim(AI pending) → 이 상담원이 이어받는다
+                EscalationClaim.objects.create(escalation=active, claimed_by=agent)
+                active.status = Escalation.STATUS_CLAIMED
+                active.save(update_fields=["status"])
+            esc = active  # 같은 상담원 재진입은 멱등
 
         session.is_hitl = True
         session.save(update_fields=["is_hitl"])
@@ -246,6 +246,10 @@ class MemoryOut(Schema):
     value: str
 
 
+class MemoryErrorOut(DetailOut):
+    code: str
+
+
 class MemoryIn(Schema):
     key: str
     value: str
@@ -282,13 +286,18 @@ def list_memories(request, visitor_id: str):
     return services.visitor_memories(request.auth.tenant.id, visitor_id)
 
 
-@memory_router.patch("/{visitor_id}/memory/{memory_id}", response=MemoryOut)
+@memory_router.patch("/{visitor_id}/memory/{memory_id}", response={200: MemoryOut, 409: MemoryErrorOut})
 def update_memory(request, visitor_id: str, memory_id: str, body: MemoryIn):
     tenant = request.auth.tenant
     memory = get_object_or_404(VisitorMemory, id=memory_id, tenant_id=tenant.id, visitor_id=visitor_id)
     memory.key = body.key
     memory.value = body.value
-    memory.save()
+    try:
+        with transaction.atomic():
+            memory.save()
+    except IntegrityError:
+        # (tenant, visitor, key) 유일 제약 — 다른 행이 이미 그 key 를 쓴다.
+        return 409, {"detail": "같은 key의 Memory가 이미 있습니다.", "code": "memory_key_exists"}
     return {"id": str(memory.id), "key": memory.key, "value": memory.value}
 
 

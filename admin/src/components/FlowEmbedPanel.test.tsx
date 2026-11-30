@@ -103,3 +103,14 @@ describe('FlowEmbedPanel — 임베드 메뉴', () => {
     expect(screen.queryByRole('button', { name: '허용 사이트 저장' })).toBeNull()
   })
 })
+
+describe('FlowEmbedPanel — 복사 실패', () => {
+  it('클립보드가 거부하면 실패 문구를 보이고 코드 칸을 선택해 둔다', async () => {
+    writeText.mockRejectedValue(new Error('NotAllowedError'))
+    render(<FlowEmbedPanel flow={flow({ embed_enabled: true })} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: '코드 복사' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
+    expect(window.getSelection()?.toString()).toBe(CODE)
+    expect(screen.queryByRole('button', { name: '✓ 복사됨' })).not.toBeInTheDocument()
+  })
+})

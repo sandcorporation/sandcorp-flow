@@ -141,7 +141,7 @@ def cpu_at(run: Run, t: float, window: float = 3.0) -> str:
     near = [(n, c) for (ts, n, c) in run.stats if abs(ts - t) <= window and c >= 50]
     best: dict[str, float] = {}
     for n, c in near:
-        short = n.replace("sandcorp-flow-test-", "").rsplit("-", 1)[0]
+        short = re.sub(r"^sandcorp-flow-test(-\d+)?-", "", n).rsplit("-", 1)[0]
         best[short] = max(best.get(short, 0), c)
     return ",".join(f"{k}:{v:.0f}%" for k, v in sorted(best.items(), key=lambda kv: -kv[1])[:4]) or "-"
 

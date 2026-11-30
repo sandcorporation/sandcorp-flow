@@ -153,3 +153,43 @@ def test_memory_extraction_upserts_facts_from_llm(tenant_with_key, fake_text_llm
 
     mem = VisitorMemory.objects.get(tenant_id=tenant.id, visitor_id="v-mem-task", key="name")
     assert mem.value == "홍길동"
+
+
+@pytest.mark.django_db
+def test_update_memory_to_existing_key_returns_409_and_keeps_both_rows(client, tenant_admin_token, tenant_with_key):
+    from apps.memory.manager import upsert_memory
+    from apps.memory.models import VisitorMemory
+
+    tenant, _ = tenant_with_key
+    mem_a = upsert_memory(str(tenant.id), "v-dup", "a", "1")
+    upsert_memory(str(tenant.id), "v-dup", "b", "2")
+
+    response = client.patch(
+        f"/api/tenant/visitors/v-dup/memory/{mem_a.id}",
+        {"key": "b", "value": "3"},
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}",
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "같은 key의 Memory가 이미 있습니다.", "code": "memory_key_exists"}
+    rows = VisitorMemory.objects.filter(tenant_id=tenant.id, visitor_id="v-dup")
+    assert sorted(rows.values_list("key", "value")) == [("a", "1"), ("b", "2")]
+
+
+@pytest.mark.django_db
+def test_update_memory_value_with_same_key_returns_200(client, tenant_admin_token, tenant_with_key):
+    from apps.memory.manager import upsert_memory
+
+    tenant, _ = tenant_with_key
+    mem = upsert_memory(str(tenant.id), "v-same-key", "a", "1")
+
+    response = client.patch(
+        f"/api/tenant/visitors/v-same-key/memory/{mem.id}",
+        {"key": "a", "value": "new"},
+        content_type="application/json",
+        HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}",
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"id": str(mem.id), "key": "a", "value": "new"}

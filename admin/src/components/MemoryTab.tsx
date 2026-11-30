@@ -31,6 +31,7 @@ export default function MemoryTab() {
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
         <input
+          aria-label="방문자 ID 검색"
           style={{ ...s.input, flex: 1 }}
           placeholder="Visitor ID 검색"
           value={visitorId}
@@ -57,12 +58,12 @@ export default function MemoryTab() {
                   <tr key={m.id}>
                     <td style={s.td}>
                       {editing?.id === m.id
-                        ? <input style={s.input} value={editing.key} onChange={e => setEditing(x => x ? {...x, key: e.target.value} : x)} />
+                        ? <input aria-label="기억 키" style={s.input} value={editing.key} onChange={e => setEditing(x => x ? {...x, key: e.target.value} : x)} />
                         : m.key}
                     </td>
                     <td style={s.td}>
                       {editing?.id === m.id
-                        ? <input style={s.input} value={editing.value} onChange={e => setEditing(x => x ? {...x, value: e.target.value} : x)} />
+                        ? <input aria-label="기억 값" style={s.input} value={editing.value} onChange={e => setEditing(x => x ? {...x, value: e.target.value} : x)} />
                         : m.value}
                     </td>
                     <td style={s.td}>

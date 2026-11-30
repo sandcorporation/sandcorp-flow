@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from 'react'
+import { useState, useEffect, useRef, FormEvent } from 'react'
 import { listMembers, listInvites, createInvite, revokeInvite, changeMemberRole, deactivateMember, memberMe } from '../api'
 import { HttpError } from '../mutator'
 import type { MemberOut } from '../generated/model'
@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { copyText } from '../lib/clipboard'
+import CopyFailed from './CopyFailed'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
 
@@ -24,15 +26,6 @@ function memberLabel(m: MemberOut): string {
   return m.name || m.email || `계정 …${m.sub_tail}`
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
-}
-
 // 팀원(멤버십) 관리 + 초대 링크(#40, #56). 비밀번호 계정은 없다 — 초대 링크로 sandcorp 계정 로그인하면 팀원이 된다.
 export default function AgentsTab() {
   const isAdmin = useIsAdmin()
@@ -42,6 +35,8 @@ export default function AgentsTab() {
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const linkRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -60,6 +55,7 @@ export default function AgentsTab() {
     setLoading(true)
     setError('')
     setCopied(false)
+    setCopyFailed(false)
     try {
       const data = await createInvite(newRole)
       setCreated({ id: data.id, url: data.url, role: data.role, expires_at: data.expires_at, created_at: data.created_at })
@@ -71,7 +67,14 @@ export default function AgentsTab() {
   }
 
   const handleCopy = async () => {
-    if (created && (await copyText(created.url))) setCopied(true)
+    if (!created) return
+    const ok = await copyText(created.url)
+    setCopied(ok)
+    setCopyFailed(!ok)
+    if (!ok) {
+      linkRef.current?.focus()
+      linkRef.current?.select()
+    }
   }
 
   const handleRevoke = async (id: string) => {
@@ -129,10 +132,11 @@ export default function AgentsTab() {
                   이 링크는 지금 한 번만 보입니다 — 직접 전달하세요.
                 </p>
                 <div className="flex gap-2">
-                  <Input readOnly aria-label="초대 링크" value={created.url} onFocus={e => e.target.select()} />
+                  <Input ref={linkRef} readOnly aria-label="초대 링크" value={created.url} onFocus={e => e.target.select()} />
                   <Button type="button" variant="outline" onClick={handleCopy}>{copied ? '복사됨' : '복사'}</Button>
                   <Button type="button" variant="ghost" onClick={() => setCreated(null)} aria-label="닫기">✕</Button>
                 </div>
+                {copyFailed && <CopyFailed />}
               </CardContent>
             </Card>
           )}

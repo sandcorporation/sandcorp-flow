@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { appsFlowsApiFlowsSetDefault, appsFlowsApiFlowsSetEmbed, appsFlowsApiFlowsSetEmbedOrigins } from '../generated/endpoints/flows/flows'
 import type { FlowOut } from '../generated/model'
 import { HttpError } from '../mutator'
 import { buildKeyIframeCode } from './EmbedGuideCard'
 import EmbedOriginsField from './EmbedOriginsField'
+import CopyFailed from './CopyFailed'
+import { copyText, selectContents } from '../lib/clipboard'
 import { Button } from './ui/button'
 
 const hint = 'text-xs text-muted-foreground'
@@ -26,6 +28,8 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const codeRef = useRef<HTMLPreElement>(null)
   const open = flow.embed_enabled || flow.is_public // 기본 흐름은 꺼도 자기 키 주소로 열려 있다
   const code = flow.embed_path ? buildKeyIframeCode(origin, flow.embed_path) : ''
   const toggleDisabled = !canManage || busy || (!deployed && !flow.embed_enabled)
@@ -44,11 +48,15 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
   }
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch { /* clipboard 거부 시 무시 */ }
+    setCopyFailed(false)
+    if (!(await copyText(code))) {
+      setCopied(false)
+      setCopyFailed(true)
+      selectContents(codeRef.current)
+      return
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   return (
@@ -62,12 +70,13 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
       {flow.is_public && <p className={hint}>기본 흐름은 임베드를 꺼도 열려 있습니다(기본 주소와 이 키 주소 모두).</p>}
       {open && code ? (
         <>
-          <pre data-testid="flow-embed-code" tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
+          <pre ref={codeRef} data-testid="flow-embed-code" tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="button" onClick={copy}>{copied ? '✓ 복사됨' : '코드 복사'}</Button>
             <a href={`${origin}${flow.embed_path}`} target="_blank" rel="noopener noreferrer"
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
+          {copyFailed && <CopyFailed />}
         </>
       ) : (
         <p className={hint}>임베드를 켜면 붙일 코드가 나타납니다.</p>

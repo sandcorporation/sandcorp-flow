@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useRef, ChangeEvent } from 'react'
 import { listDocuments, uploadDocument, updateDocument, deleteDocument, listDocumentChunks, getGraphStatus, rebuildGraph } from '../api'
 import type { DocumentOut, ChunkOut } from '../generated/model'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { cn } from '@/lib/utils'
+import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
 }
+const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing: '처리 중', ready: '사용 가능', failed: '실패' }
 const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '재구축 필요', rebuilding: '재구축 중…' }
 const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = { fresh: 'success', stale: 'secondary', rebuilding: 'default' }
 
@@ -23,6 +24,7 @@ export default function DocumentsTab() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [uploadLabel, setUploadLabel] = useState('')
+  const [uploadError, setUploadError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editLabel, setEditLabel] = useState('')
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
@@ -53,6 +55,7 @@ export default function DocumentsTab() {
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    setUploadError('')
     setPendingFile(file)
     setUploadLabel(file.name)
   }
@@ -60,16 +63,24 @@ export default function DocumentsTab() {
   const cancelUpload = () => {
     setPendingFile(null)
     setUploadLabel('')
+    setUploadError('')
     if (fileRef.current) fileRef.current.value = ''
   }
 
   const confirmUpload = async () => {
-    if (!pendingFile) return
+    if (!pendingFile || uploading) return
     setUploading(true)
-    await uploadDocument(pendingFile, uploadLabel.trim())
-    await load()
-    setUploading(false)
+    setUploadError('')
+    try {
+      await uploadDocument(pendingFile, uploadLabel.trim())
+    } catch (e) {
+      setUploadError(uploadErrorMessage(e, pendingFile.name))
+      return
+    } finally {
+      setUploading(false)
+    }
     cancelUpload()
+    await load()
   }
 
   const startEdit = (doc: DocumentOut) => {
@@ -106,11 +117,11 @@ export default function DocumentsTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <input ref={fileRef} type="file" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp"
-          onChange={handleFileSelect} className="hidden" id="file-upload" />
-        <label htmlFor="file-upload" className={cn(buttonVariants({ variant: 'default' }), 'cursor-pointer')}>
-          {uploading ? '업로드 중...' : '📄 문서 업로드 (PDF/TXT/이미지)'}
-        </label>
+        <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
+          onChange={handleFileSelect} id="file-upload" hidden />
+        <Button type="button" onClick={() => fileRef.current?.click()}>
+          {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
+        </Button>
         <span className="text-xs text-muted-foreground">3초마다 상태 자동 갱신</span>
         {graphFreshness && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
@@ -124,9 +135,9 @@ export default function DocumentsTab() {
       {pendingFile && (
         <Card className="border-primary/30" data-testid="upload-modal">
           <CardContent className="space-y-2 pt-5">
-            <Label>Document Label (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
+            <Label htmlFor="upload-label">문서 레이블 (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
             <div className="flex items-center gap-2">
-              <Input data-testid="upload-label-input" className="flex-1" value={uploadLabel}
+              <Input id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
                 onChange={e => setUploadLabel(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && confirmUpload()} />
               <Button data-testid="upload-confirm" onClick={confirmUpload} disabled={uploading || !uploadLabel.trim()}>
@@ -135,6 +146,7 @@ export default function DocumentsTab() {
               <Button variant="destructive" onClick={cancelUpload} disabled={uploading}>취소</Button>
             </div>
             <div className="text-xs text-muted-foreground">{pendingFile.name}</div>
+            {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
           </CardContent>
         </Card>
       )}
@@ -156,7 +168,7 @@ export default function DocumentsTab() {
                   <TableCell>
                     {editingId === d.id ? (
                       <span className="flex items-center gap-2">
-                        <Input data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
+                        <Input aria-label="문서 레이블 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
                           onKeyDown={e => e.key === 'Enter' && saveEdit(d.id)} autoFocus />
                         <Button size="sm" data-testid="save-label" onClick={() => saveEdit(d.id)}>저장</Button>
@@ -171,7 +183,7 @@ export default function DocumentsTab() {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={STATUS_VARIANT[d.status] || 'secondary'}>{d.status}</Badge>
+                    <Badge variant={STATUS_VARIANT[d.status] || 'secondary'}>{STATUS_LABEL[d.status] || d.status}</Badge>
                     {d.error_message && <span className="ml-2 text-xs text-destructive">{d.error_message}</span>}
                   </TableCell>
                   <TableCell>

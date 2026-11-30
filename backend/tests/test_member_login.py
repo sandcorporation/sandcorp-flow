@@ -83,6 +83,20 @@ def invite_url(client: Client, token: str, role: str = "member") -> str:
     return f"{url.path}?{url.query}"
 
 
+@pytest.mark.django_db
+def test_invite_url_keeps_the_port_of_the_request_host(settings, tenant_admin_token) -> None:
+    """#388 — nginx 가 넘긴 Host(포트 포함)가 링크에 그대로 남는다. ALLOWED_HOSTS 는 포트 없이 적는다."""
+    settings.ALLOWED_HOSTS = ["flow.example.com"]
+
+    r = Client().post(
+        "/api/tenant/invites/", {"role": "member"}, content_type="application/json",
+        HTTP_HOST="flow.example.com:8443", **_hdr(tenant_admin_token),
+    )
+
+    assert r.status_code == 201, r.content
+    assert urlsplit(r.json()["url"]).netloc == "flow.example.com:8443"
+
+
 # ── 진입별 요청 스코프(ADR-0028) ─────────────────────────────────────────────
 
 
