@@ -30,6 +30,7 @@ import type {
 import { customInstance } from '../../../mutator';
 
 /**
+ * 배포 요청 목록(최신순). 승인 권한(flow.approve)이 없으면 403 — Member는 흐름 행의 ``has_pending_request``로 본다.
  * @summary Deploy Requests List
  */
 export type appsFlowsApiDeployRequestsListResponse200 = {

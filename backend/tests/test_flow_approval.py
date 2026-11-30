@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import pytest
-from mcp_helpers import call, clock, flow_validator, mcp_token, member_of, make_tenant, signer  # noqa: F401
+from mcp_helpers import call, clock, flow_validator, mcp_token, member_of, make_tenant, signer, tool_text  # noqa: F401
 from authkit_fakes import Signer
 
 from apps.flows import services
@@ -186,3 +186,27 @@ def test_mcp_deploy_version_follows_the_approval_option(signer: Signer) -> None:
     assert result["deployed"] is False and result["approval_required"] is True and result["request_id"]
     assert services.get_flow(tenant.id, flow.id).deployed_version is None
     assert DeployRequest.objects.get(pk=result["request_id"]).status == DeployRequest.PENDING
+
+
+# ── 배포 요청 목록: HTTP·MCP 같은 판정(#371) ─────────────────────────────────
+
+
+@pytest.mark.parametrize("role", [Membership.ROLE_ADMIN, Membership.ROLE_MEMBER])
+@pytest.mark.django_db
+def test_deploy_request_list_is_judged_the_same_over_http_and_mcp(client, signer: Signer, role: str) -> None:  # noqa: F811
+    from tests.utils import member_token
+
+    tenant = make_tenant("acme")
+    membership = member_of(tenant, role)  # 같은 사람이 HTTP 세션과 MCP 토큰 둘 다로 부른다
+    require_approval(tenant)
+    services.submit_deploy(tenant.id, versioned(tenant).id, 1)
+
+    http = client.get("/api/tenant/deploy-requests/", HTTP_AUTHORIZATION=f"Bearer {member_token(membership)}")
+    mcp = call(mcp_token(signer, scope="flow.read"), "list_deploy_requests")
+
+    if role == Membership.ROLE_ADMIN:
+        assert http.status_code == 200 and len(http.json()) == 1
+        assert [r["id"] for r in ok(mcp)["deploy_requests"]] == [r["id"] for r in http.json()]
+    else:
+        assert http.status_code == 403
+        assert mcp["result"]["isError"] and "admin_required" in tool_text(mcp)
