@@ -34,11 +34,15 @@ test.describe('Document Label', () => {
     await loginAsTenantAgent(page, tenant)
 
     // 키보드 진입(#396): 버튼에 초점을 두고 Enter 로 파일 고르기 창을 연다
+    // filechooser 구독은 탭 이동 전에 건다(#410). Playwright 클라이언트는 구독(가로채기 켜기)을 기다리지 않고 보내므로,
+    // Enter 와 나란히 걸면 가로채기가 켜지기 전에 파일 창이 열려 사건이 오지 않는다 — 앞선 동작들의 왕복이 구독을 먼저 끝낸다.
+    const chooserOpened = page.waitForEvent('filechooser')
     await page.locator('a:has-text("문서")').click()
     const uploadButton = page.getByRole('button', { name: /문서 업로드/ })
     await uploadButton.focus()
     await expect(uploadButton).toBeFocused()
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
+    await page.keyboard.press('Enter')
+    const chooser = await chooserOpened
     await chooser.setFiles({
       name: 'ZX900PRO-manual.txt',
       mimeType: 'text/plain',
