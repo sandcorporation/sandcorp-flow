@@ -8,17 +8,19 @@
 # 사용법: bash scripts/gen-admin-api.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compose-project.sh
 
 HOST_BACKEND="$(pwd -W 2>/dev/null || pwd)/backend"
 
 echo "① OpenAPI export (backend docker)…"
-MSYS_NO_PATHCONV=1 docker compose -f docker-compose.test.yml run --rm --no-deps \
+# 단계마다 서브셸 — test 이름이 dev 단계로 새지 않는다(#386)
+(flow_compose_env test; MSYS_NO_PATHCONV=1 docker compose -f docker-compose.test.yml run --rm --no-deps \
     -v "${HOST_BACKEND}:/app" test \
-    python manage.py export_openapi --output /app/openapi.json || exit 1
+    python manage.py export_openapi --output /app/openapi.json) || exit 1
 mv backend/openapi.json admin/openapi.json
 
 echo "② orval codegen (admin node docker)…"
-MSYS_NO_PATHCONV=1 docker compose -f docker-compose.dev.yml run --rm --no-deps admin \
-    sh -c "npm install --silent && npx orval --config ./orval.config.ts" || exit 1
+(flow_compose_env dev; MSYS_NO_PATHCONV=1 docker compose -f docker-compose.dev.yml run --rm --no-deps admin \
+    sh -c "npm install --silent && npx orval --config ./orval.config.ts") || exit 1
 
 echo "✓ admin API 클라이언트 재생성 완료 (admin/openapi.json + admin/src/generated)"

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# compose 프로젝트 이름 계약 시험(#386) — 워크트리마다 다른 이름, COMPOSE_PROJECT_NAME 이 있으면 그것.
+# 스크립트들은 가짜 docker(호출 때의 이름만 적는다)로, compose 의 우선순위·.env 없는 dev 는 실제 `docker compose config` 로 본다.
+# 컨테이너를 띄우지 않는다.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+repo="$(pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/flow-compose-name.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+unset COMPOSE_PROJECT_NAME E2E_BACKEND_IMAGE
+
+FAILS=0
+check() {  # 이름 기대 실제
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 — 기대 [$2] 실제 [$3]"; FAILS=$((FAILS+1)); fi
+}
+match() {  # 이름 정규식 실제
+  if [[ "$3" =~ $2 ]]; then echo "ok   $1"; else echo "FAIL $1 — /$2/ 에 안 맞음: [$3]"; FAILS=$((FAILS+1)); fi
+}
+
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+echo "${COMPOSE_PROJECT_NAME:-}|${E2E_BACKEND_IMAGE:-}|$*" >> "$DOCKER_LOG"
+case "$*" in *export_openapi*) echo '{}' > backend/openapi.json ;; esac
+EOF
+chmod +x "$tmp/bin/docker"
+
+# 같은 폴더 이름을 가진 체크아웃 두 곳 — basename 이 아니라 전체 경로로 갈려야 한다
+for d in a b; do
+  mkdir -p "$tmp/$d/flow/backend" "$tmp/$d/flow/admin"
+  cp -R scripts "$tmp/$d/flow/"
+done
+
+run_in() {  # <체크아웃> <명령...> → 가짜 docker 가 본 "이름|e2e이미지" 목록(중복 제거)
+  local d="$1"; shift
+  : > "$tmp/log"
+  (cd "$tmp/$d/flow" && PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" "$@" >/dev/null 2>&1)
+  cut -d'|' -f1,2 "$tmp/log" | sort -u
+}
+
+a="$(run_in a bash scripts/test.sh tests/test_x.py)"
+b="$(run_in b bash scripts/test.sh tests/test_x.py)"
+match 'test.sh: test 이름에 경로 해시' '^sandcorp-flow-test-[0-9]+\|' "$a"
+check 'test.sh: 같은 체크아웃은 같은 이름' "$a" "$(run_in a bash scripts/test.sh)"
+check 'test.sh: 다른 체크아웃은 다른 이름' different "$([ "$a" != "$b" ] && echo different || echo same)"
+check 'e2e backend 이미지도 프로젝트마다' "${a%%|*}-backend-e2e:local" "${a#*|}"
+check 'dc.sh test: test.sh 와 같은 프로젝트' "$a" "$(run_in a bash scripts/dc.sh test run --rm e2e)"
+check 'dc.sh: 넘긴 인자 그대로' 'compose -f docker-compose.test.yml run --rm e2e' "$(cut -d'|' -f3 "$tmp/log")"
+
+given="$(COMPOSE_PROJECT_NAME=mine run_in a bash scripts/test.sh)"
+check 'COMPOSE_PROJECT_NAME 을 주면 그것' 'mine|mine-backend-e2e:local' "$given"
+check 'E2E_BACKEND_IMAGE 를 주면 그것' 'mine|keep:1' "$(COMPOSE_PROJECT_NAME=mine E2E_BACKEND_IMAGE=keep:1 run_in a bash scripts/dc.sh test build)"
+
+gen="$(run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | tr '\n' ' ')"
+match 'gen-admin-api.sh: 두 단계가 이 체크아웃의 test·dev 프로젝트' "^sandcorp-flow-dev-[0-9]+ ${a%%|*} $" "$gen"
+check 'gen-admin-api.sh: 준 이름은 두 단계 모두 그대로' 'mine' "$(COMPOSE_PROJECT_NAME=mine run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | sort -u)"
+
+echo 'COMPOSE_PROJECT_NAME=from-dotenv' > "$tmp/b/flow/.env"
+check '.env 의 COMPOSE_PROJECT_NAME 은 덮지 않는다' '|' "$(run_in b bash scripts/dc.sh test ps)"
+rm "$tmp/b/flow/.env"
+
+# 실제 compose: 환경변수 이름이 파일의 name: 을 이긴다, .env 없는 새 체크아웃에서도 dev 설정이 읽힌다
+cp "$repo"/docker-compose.yml "$repo"/docker-compose.dev.yml "$repo"/docker-compose.test.yml "$tmp/a/flow/"
+for kind in test dev; do
+  out="$(cd "$tmp/a/flow" && COMPOSE_PROJECT_NAME="name-$kind" docker compose -f "docker-compose.$kind.yml" config 2>&1)"
+  check ".env 없이 $kind compose 설정을 읽고 이름이 덮인다" "name: name-$kind" "$(printf '%s\n' "$out" | head -n 1)"
+done
+
+if [ "$FAILS" != 0 ]; then echo "$FAILS 개 실패"; exit 1; fi
+echo "compose 프로젝트 이름 시험 통과"
