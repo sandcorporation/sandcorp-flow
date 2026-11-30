@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import TenantOnboarding from './TenantOnboarding'
 import FlowMark from '../components/FlowMark'
+import { tenantMark } from '@/lib/tenantMark'
 
 // 고객(팀원) 로그인(#56). 비밀번호 폼 없이 sandcorp-auth로 보낸다. 콜백이 돌려보낸 쿼리로 다음 걸음을 정한다:
 // ?select_tenant=1 → 조직 선택, ?onboarding=1 → 조직 없음, ?login_error=<사유> → 사유별 문구.
@@ -77,7 +78,7 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string) => vo
                 <Button key={t.tenant_id} type="button" variant="outline" className="h-auto w-full justify-between py-3" onClick={() => choose(t)}>
                   <span className="min-w-0 text-left">
                     <span className="block truncate">{t.tenant_name}</span>
-                    {t.tenant_slug && <span className="block truncate text-xs text-muted-foreground">/{t.tenant_slug}</span>}
+                    <span className="block truncate text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>
                   </span>
                   <span className="ml-3 shrink-0 text-xs text-muted-foreground">{ROLE_LABEL[t.role] ?? t.role}</span>
                 </Button>

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import OperatorTenants from './OperatorTenants'
@@ -37,5 +37,57 @@ describe('OperatorTenants — 같은 이름 허용(#402)', () => {
     const body = screen.getAllByRole('rowgroup')[1]
     expect(await within(body).findAllByText('모래상회')).toHaveLength(2)
     expect(within(body).getAllByText(/^\/morae-/)).toHaveLength(1)
+  })
+})
+
+describe('OperatorTenants — slug 없는 같은 이름 조직(#402)', () => {
+  const A = '1a2b3c4d-0000-4000-8000-000000000001'
+  const B = '9f8e7d6c-0000-4000-8000-000000000002'
+  const row = (id: string) => ({ id, name: '모래상회', slug: null, is_active: true, created_at: null, active_admin_count: 1 })
+
+  function serve() {
+    const calls: string[] = []
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      if (method !== 'GET') calls.push(`${method} ${url}`)
+      if (method === 'DELETE') return { ok: true, status: 204, headers: new Headers(), text: async () => '' }
+      return reply(200, method === 'PATCH' ? row(B) : [row(A), row(B)])
+    }) as unknown as typeof fetch
+    return calls
+  }
+  const rowOf = (mark: string) => within(screen.getByText(mark).closest('tr')!)
+
+  it('목록 두 줄이 짧은 식별자로 서로 다르게 보인다', async () => {
+    serve()
+    render(<OperatorTenants />)
+    expect(await screen.findByText('#1a2b3c4d')).toBeInTheDocument()
+    expect(screen.getByText('#9f8e7d6c')).toBeInTheDocument()
+  })
+
+  it.each(['삭제', '정지'])('%s 확인에 조직 이름과 구분 표시가 나오고, 취소하면 아무것도 보내지 않는다', async (action) => {
+    const calls = serve()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<OperatorTenants />)
+    await screen.findByText('#9f8e7d6c')
+
+    await userEvent.click(rowOf('#9f8e7d6c').getByRole('button', { name: action }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`「모래상회」(#9f8e7d6c) 조직을 ${action}`))
+    expect(calls).toEqual([])
+  })
+
+  it.each([
+    ['삭제', 'DELETE', `/api/operator/tenants/${B}`],
+    ['정지', 'PATCH', `/api/operator/tenants/${B}/suspend`],
+  ])('%s 확인을 수락하면 고른 조직에만 보낸다', async (action, method, path) => {
+    const calls = serve()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<OperatorTenants />)
+    await screen.findByText('#9f8e7d6c')
+
+    await userEvent.click(rowOf('#9f8e7d6c').getByRole('button', { name: action }))
+
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]).toMatch(new RegExp(`^${method} .*${path}$`))
   })
 })

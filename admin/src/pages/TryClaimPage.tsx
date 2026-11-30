@@ -4,9 +4,10 @@ import { ClaimError, claimLoginUrl, claimTryFlow, memberTenants, selectTenant, t
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
+import { tenantMark } from '@/lib/tenantMark'
 import TenantOnboarding from './TenantOnboarding'
 
-type Tenant = { tenant_id: string; tenant_name: string; role: string }
+type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 type Loaded =
   | { state: 'loading' }
   | { state: 'login' } // 표(member_ticket)가 없다 — 로그인 전이거나 10분이 지났다
@@ -106,6 +107,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
                 <label key={t.tenant_id} className="flex min-w-0 cursor-pointer items-center gap-2 px-1 py-1">
                   <input type="radio" name="claim-tenant" value={t.tenant_id} checked={picked === t.tenant_id} onChange={() => setPicked(t.tenant_id)} />
                   <span className="truncate">{t.tenant_name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>
                 </label>
               ))}
             </fieldset>
