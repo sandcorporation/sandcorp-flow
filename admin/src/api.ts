@@ -422,7 +422,7 @@ export async function resolveEscalation(escalationId: string) {
   return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
 }
 export async function sendTypingIndicator(escalationId: string) {
-  await appsEscalationApiSendTypingIndicator(escalationId)
+  return escalationAction(() => appsEscalationApiSendTypingIndicator(escalationId))
 }
 export async function getEscalationMessages(escalationId: string) {
   return (await appsEscalationApiGetEscalationMessages(escalationId)).data

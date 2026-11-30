@@ -50,6 +50,8 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   const [sending, setSending] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const typingDebounceRef = useRef<number | undefined>(undefined)
+  const [typingDenied, setTypingDenied] = useState(false)
+  useEffect(() => { setTypingDenied(false) }, [esc.status, esc.claimed_by_me])
 
   useEffect(() => {
     getEscalationMessages(esc.id).then(data => { if (Array.isArray(data)) setMessages(data) })
@@ -68,7 +70,11 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   const handleMsgChange = (e: ChangeEvent<HTMLInputElement>) => {
     setMsg(e.target.value)
     clearTimeout(typingDebounceRef.current)
-    typingDebounceRef.current = window.setTimeout(() => sendTypingIndicator(esc.id), 500)
+    if (!canSend || typingDenied) return
+    typingDebounceRef.current = window.setTimeout(async () => {
+      const res = await sendTypingIndicator(esc.id)
+      if (!res.ok) setTypingDenied(true) // 상태가 바뀌었다(남이 맡음·끝남) — 목록 갱신 전까지 더 보내지 않는다
+    }, 500)
   }
 
   const handleSend = async () => {
@@ -96,6 +102,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
 
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
+  const canSend = isClaimed && !!esc.claimed_by_me
 
   return (
     <Card className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5')}>
@@ -115,11 +122,12 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
 
         {isClaimed && (
           <div className="space-y-2">
-            <div className="flex gap-2">
+            {!canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
+            {canSend && <div className="flex gap-2">
               <Input className="flex-1" value={msg} onChange={handleMsgChange}
                 placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
-            </div>
+            </div>}
             <Button size="sm" variant="outline" onClick={handleResolve}>AI에게 넘기기</Button>
           </div>
         )}

@@ -78,7 +78,7 @@ def takeover_session(request, session_id: str):
     select_for_update로 세션을 잠가 동시 takeover 경쟁을 직렬화한다(영업시간과 무관).
     """
     from django.db import transaction
-    from apps.chat.models import ChatSession
+    from apps.escalation.locks import active_escalation, assignee_id, lock_session
     from apps.escalation.models import Escalation, EscalationClaim
     from apps.escalation.transitions import decide
     from apps.events.store import record_event
@@ -88,35 +88,31 @@ def takeover_session(request, session_id: str):
     agent = request.auth
 
     with transaction.atomic():
-        try:
-            session = ChatSession.objects.select_for_update().get(id=session_id, tenant_id=tenant.id)
-        except ChatSession.DoesNotExist:
+        # 잠금 순서(#382): 세션 먼저 — 수락·AI 넘김·끝내기와 직렬화된다.
+        session = lock_session(session_id, tenant_id=tenant.id)
+        if session is None:
             return 404, {"detail": "Not found"}
 
-        active = (
-            Escalation.objects
-            .filter(session=session, status__in=[Escalation.STATUS_PENDING, Escalation.STATUS_CLAIMED])
-            .first()
-        )
-        if active is not None:
-            claim = EscalationClaim.objects.filter(escalation=active).first()
-            is_assignee = claim is not None and claim.claimed_by_id == agent.id
-            denied = decide("takeover", active.status, is_assignee=is_assignee, is_admin=False)
-            if denied is not None:
-                return denied.code, {"detail": denied.detail}
-            if claim is None:
-                # 미claim(AI pending) → 이 상담원이 이어받는다
-                EscalationClaim.objects.create(escalation=active, claimed_by=agent)
-                active.status = Escalation.STATUS_CLAIMED
-                active.save(update_fields=["status"])
-            esc = active  # 같은 상담원 재진입은 멱등
-        else:
+        active = active_escalation(session)
+        mine = assignee_id(active) if active is not None else None
+        is_assignee = mine is not None and mine == agent.id
+        denied = decide("takeover", active.status if active else None, is_assignee=is_assignee, is_admin=False)
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
+        if active is None:
             esc = Escalation.objects.create(
                 session=session,
                 trigger_type=Escalation.TRIGGER_AGENT,
                 status=Escalation.STATUS_CLAIMED,
             )
             EscalationClaim.objects.create(escalation=esc, claimed_by=agent)
+        else:
+            if active.status == Escalation.STATUS_PENDING:
+                # 미claim(AI pending) → 이 상담원이 이어받는다
+                EscalationClaim.objects.create(escalation=active, claimed_by=agent)
+                active.status = Escalation.STATUS_CLAIMED
+                active.save(update_fields=["status"])
+            esc = active  # 같은 상담원 재진입은 멱등
 
         session.is_hitl = True
         session.save(update_fields=["is_hitl"])

@@ -115,10 +115,10 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
           {memories.map(m => (
             <TableRow key={m.id}>
               <TableCell>{editing?.id === m.id
-                ? <Input className="h-8" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
+                ? <Input className="h-8" aria-label="Memory Key" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
                 : m.key}</TableCell>
               <TableCell>{editing?.id === m.id
-                ? <Input className="h-8" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
+                ? <Input className="h-8" aria-label="Memory Value" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
                 : m.value}</TableCell>
               <TableCell>
                 {editing?.id === m.id ? (
@@ -169,7 +169,8 @@ export default function VisitorsTab() {
               <SessionList visitorId={visitorId} onSelectSession={sid => navigate(`/tenant/sessions/${sid}`)} />
             </Section>
             <Section title="Memory">
-              <MemoryEditor visitorId={visitorId} />
+              {/* 방문자마다 새 인스턴스 — 앞 방문자의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}
+              <MemoryEditor key={visitorId} visitorId={visitorId} />
             </Section>
           </div>
         )}

@@ -8,6 +8,7 @@ import type { EscalationOutFlowId } from './escalationOutFlowId';
 import type { EscalationOutFlowName } from './escalationOutFlowName';
 
 export interface EscalationOut {
+  claimed_by_me?: boolean;
   created_at: string;
   flow_id?: EscalationOutFlowId;
   flow_name?: EscalationOutFlowName;
