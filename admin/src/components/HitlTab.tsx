@@ -38,6 +38,13 @@ function ChatHistory({ messages }: { messages: ChatMsg[] }) {
   )
 }
 
+/** 상담 동작(메시지·AI에게 넘기기)이 거절됐을 때의 문구(#370). */
+export function escalationActionError(status: number): string {
+  if (status === 403) return '다른 상담원이 맡은 상담입니다.'
+  if (status === 409) return '이미 끝났거나 아직 수락하지 않은 상담입니다.'
+  return '요청을 처리하지 못했습니다.'
+}
+
 function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null }) {
   const [msg, setMsg] = useState('')
   const [sending, setSending] = useState(false)
@@ -70,12 +77,22 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
     setSending(true)
     const content = msg.trim()
     setMsg('')
-    await sendEscalationMessage(esc.id, content)
-    setMessages(prev => [...prev, { role: 'human_agent', content, created_at: new Date().toISOString() }])
+    const res = await sendEscalationMessage(esc.id, content)
     setSending(false)
+    if (!res.ok) {
+      setMsg(content)
+      alert(escalationActionError(res.status))
+      onUpdate()
+      return
+    }
+    setMessages(prev => [...prev, { role: 'human_agent', content, created_at: new Date().toISOString() }])
   }
 
-  const handleResolve = async () => { await resolveEscalation(esc.id); onUpdate() }
+  const handleResolve = async () => {
+    const res = await resolveEscalation(esc.id)
+    if (!res.ok) alert(escalationActionError(res.status))
+    onUpdate()
+  }
 
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'

@@ -130,3 +130,35 @@ describe('HitlTab — 세션 콘솔', () => {
     alertSpy.mockRestore()
   })
 })
+
+describe('HitlTab — 상담 동작 거절(#370)', () => {
+  it('남이 맡은 상담에 보내면(403) 문구로 알리고 말풍선을 붙이지 않는다', async () => {
+    vi.mocked(api.listEscalations).mockResolvedValue([esc({ status: 'claimed' })] as any)
+    vi.mocked(api.listSessions).mockResolvedValue([] as any)
+    vi.mocked(api.sendEscalationMessage).mockResolvedValue({ ok: false, status: 403 })
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+
+    renderHitl()
+    await userEvent.type(await screen.findByPlaceholderText('방문자에게 메시지 전송...'), '안녕')
+    await userEvent.click(screen.getByRole('button', { name: '전송' }))
+
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('다른 상담원이 맡은 상담입니다.'))
+    expect(screen.queryByText('안녕')).toBeNull()
+    expect(screen.getByPlaceholderText('방문자에게 메시지 전송...')).toHaveValue('안녕')
+    alertSpy.mockRestore()
+  })
+
+  it('이미 끝난 상담을 AI에게 넘기면(409) 문구로 알리고 목록을 다시 부른다', async () => {
+    vi.mocked(api.listEscalations).mockResolvedValue([esc({ status: 'claimed' })] as any)
+    vi.mocked(api.listSessions).mockResolvedValue([] as any)
+    vi.mocked(api.resolveEscalation).mockResolvedValue({ ok: false, status: 409 })
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+
+    renderHitl()
+    await userEvent.click(await screen.findByRole('button', { name: 'AI에게 넘기기' }))
+
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('이미 끝났거나 아직 수락하지 않은 상담입니다.'))
+    await waitFor(() => expect(vi.mocked(api.listEscalations).mock.calls.length).toBeGreaterThanOrEqual(2))
+    alertSpy.mockRestore()
+  })
+})

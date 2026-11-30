@@ -391,11 +391,20 @@ export async function claimEscalation(escalationId: string): Promise<{ status: n
     throw e
   }
 }
+/** 상담 동작의 403(맡은 사람 아님)·409(상태 어긋남)를 {status, ok}로 정규화한다(#370). */
+async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
+  try {
+    return { status: (await call()).status, ok: true }
+  } catch (e) {
+    if (e instanceof HttpError) return { status: e.status, ok: false }
+    throw e
+  }
+}
 export async function sendEscalationMessage(escalationId: string, content: string) {
-  return (await appsEscalationApiSendMessage(escalationId, { content })).data
+  return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))
 }
 export async function resolveEscalation(escalationId: string) {
-  return (await appsEscalationApiResolveEscalation(escalationId)).data
+  return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
 }
 export async function sendTypingIndicator(escalationId: string) {
   await appsEscalationApiSendTypingIndicator(escalationId)
