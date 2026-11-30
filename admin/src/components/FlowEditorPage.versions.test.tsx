@@ -16,7 +16,7 @@ const V: FakeVersion[] = [
   { number: 1, note: '첫 배포본', created_by_name: '김관리', created_at: '2026-10-01T09:00:00Z' },
   { number: 2, note: '환불 문구 수정', created_by_name: '박둘째', created_at: '2026-10-02T09:00:00Z' },
 ]
-const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id: 'f1', flow_name: '기본 흐름', version: 2, status: 'pending', requested_by_name: '박둘째', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T11:00:00Z', ...o })
+const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id: 'f1', flow_name: '기본 흐름', version: 2, status: 'pending', requested_by_id: 'u-other', requested_by_name: '박둘째', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T11:00:00Z', ...o })
 
 function renderEditor() {
   return render(
@@ -156,12 +156,20 @@ describe('배포 승인 옵션이 켜진 조직', () => {
   })
 
   it('본인이 올린 요청은 승인 버튼이 꺼지고 이유가 보인다', async () => {
-    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ({ requested_by_name: '나' }), requests: [REQ({ requested_by_name: '나' })], me: { name: '나', email: 'me@x.kr' } })
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ({ requested_by_id: 'u-me', requested_by_name: '나' }), requests: [REQ({ requested_by_id: 'u-me', requested_by_name: '나' })], me: { name: '나', email: 'me@x.kr' } })
     renderEditor()
     const p = await panel()
     const b = (await p.findByRole('button', { name: '승인' })) as HTMLButtonElement
     expect(b.disabled).toBe(true)
     expect(p.getByText(/다른 관리자가 승인/)).toBeTruthy()
+  })
+
+  it('표시 이름이 같은 다른 Admin 의 요청은 승인 버튼이 켜진다(#421)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ({ requested_by_name: '나' }), requests: [REQ({ requested_by_name: '나' })], me: { name: '나', email: 'me@x.kr' } })
+    renderEditor()
+    const p = await panel()
+    expect(await p.findByRole('button', { name: '승인' })).toBeEnabled()
+    expect(p.queryByText(/다른 관리자가 승인/)).toBeNull()
   })
 
   it('다른 Admin 의 요청은 승인하면 배포되고 대기가 사라진다', async () => {

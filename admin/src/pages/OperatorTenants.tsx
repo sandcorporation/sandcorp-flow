@@ -1,46 +1,48 @@
-import { useState, useEffect, FormEvent } from 'react'
+import { useState, FormEvent } from 'react'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
+import { useLoad } from '@/lib/useLoad'
+import { runAction } from '@/lib/failure'
+import LoadError from '@/components/LoadError'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { useRowBusy } from '../lib/useRowBusy'
 
 type AdminInvite = { name: string; url: string }
 type CreatedKey = { name: string; key: string; inviteUrl: string }
 
 // Operator 대시보드 콘텐츠(테넌트 생성 + 목록). 셸(헤더/로그아웃)은 DashboardLayout이 제공.
 export default function OperatorTenants() {
-  const [tenants, setTenants] = useState<TenantOut[]>([])
+  // 실패를 빈 표로 보이지 않는다(#412).
+  const list = useLoad<TenantOut[]>(listTenants, [])
+  const tenants = list.data ?? []
   const [newName, setNewName] = useState('')
   const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null)
   const [loading, setLoading] = useState(false)
   const [ownerlessOnly, setOwnerlessOnly] = useState(false)
   const [invite, setInvite] = useState<AdminInvite | null>(null)
+  const [error, setError] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
 
-  const load = async () => setTenants(await listTenants())
-
-  useEffect(() => { load() }, [])
+  const load = list.reload
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
-    setLoading(true)
-    try {
-      const data = await createTenant(newName.trim())
-      setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
-      setNewName('')
-      await load()
-    } finally {
-      setLoading(false)
-    }
+    const r = await runAction(() => createTenant(newName.trim()), setError, { fallback: '조직을 만들지 못했습니다. 다시 시도하세요.', setBusy: setLoading })
+    if (!r.ok) return
+    setCreatedKey({ name: r.value.name, key: r.value.tenant_key, inviteUrl: r.value.admin_invite_url })
+    setNewName('')
+    await load()
   }
 
   const handleInvite = async (t: TenantOut) => {
-    const data = await operatorAdminInvite(t.id)
-    setInvite({ name: t.name, url: data.url })
+    const r = await runAction(() => operatorAdminInvite(t.id), setError, { fallback: `${label(t)} 초대 링크를 만들지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) setInvite({ name: t.name, url: r.value.url })
   }
   const ownerless = (t: TenantOut) => t.is_active && t.active_admin_count === 0
   const ownerlessCount = tenants.filter(ownerless).length
@@ -49,17 +51,18 @@ export default function OperatorTenants() {
   const label = (t: TenantOut) => `「${t.name}」(${tenantMark(t.id, t.slug)}) 조직`
   const handleSuspend = async (t: TenantOut) => {
     if (!confirm(`${label(t)}을 정지할까요?`)) return
-    await suspendTenant(t.id)
-    await load()
+    const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) await load()
   }
   const handleDelete = async (t: TenantOut) => {
     if (!confirm(`${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`)) return
-    await deleteTenant(t.id)
-    await load()
+    const r = await runAction(() => deleteTenant(t.id), setError, { fallback: `${label(t)}을 삭제하지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) await load()
   }
 
   return (
     <div className="max-w-4xl space-y-6">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {createdKey && (
         <Card className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">
@@ -96,6 +99,7 @@ export default function OperatorTenants() {
             주인 없음만 보기 ({ownerlessCount})
           </Button>
         </div>
+        {list.error && <LoadError message={list.error} onRetry={list.reload} />}
         <Table>
           <TableHeader>
             <TableRow><TableHead>이름</TableHead><TableHead>상태</TableHead><TableHead className="hidden sm:table-cell">생성일</TableHead><TableHead>작업</TableHead></TableRow>
@@ -112,13 +116,16 @@ export default function OperatorTenants() {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{t.created_at ? new Date(t.created_at).toLocaleDateString('ko') : '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
-                  {t.is_active && <Button size="sm" variant="outline" onClick={() => handleInvite(t)}>Admin 초대 링크 만들기</Button>}
-                  {t.is_active && <Button size="sm" variant="destructive" onClick={() => handleSuspend(t)}>정지</Button>}
-                  <Button size="sm" variant="destructive" onClick={() => handleDelete(t)}>삭제</Button>
+                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>Admin 초대 링크 만들기</Button>}
+                  {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}
+                  <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleDelete(t))}>삭제</Button>
                 </TableCell>
               </TableRow>
             ))}
-            {shown.length === 0 && (
+            {list.loading && (
+              <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">불러오는 중...</TableCell></TableRow>
+            )}
+            {list.data && shown.length === 0 && (
               <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">테넌트가 없습니다</TableCell></TableRow>
             )}
           </TableBody>

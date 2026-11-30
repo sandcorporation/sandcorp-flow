@@ -24,10 +24,16 @@ import FlowEditorPage from './components/FlowEditorPage'
 import TenantUsageTab from './components/TenantUsageTab'
 import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh } from './auth'
-import { setRole } from './roleStore'
+import { setRole, reloadRole } from './roleStore'
+import { failureMessage, settle } from './lib/failure'
+import LogoutFailedNotice from './components/LogoutFailedNotice'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
+const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'
+const LOGOUT_FAILED_LEFT = `${LOGOUT_FAILED} 이 기기의 로그인 정보는 지웠지만, 새로고침하면 다시 로그인될 수 있습니다.`
+const logoutAllFailed = (error: unknown) =>
+  `모든 기기에서 로그아웃하지 못했습니다. 다른 기기의 로그인이 남아 있을 수 있습니다. ${failureMessage(error, '연결을 확인하고 다시 시도하세요.')}`
 const operatorNav: NavItem[] = [
   { to: '/operator/tenants', label: 'Tenants', icon: <Building2 className={ICON} /> },
   { to: '/operator/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
@@ -73,15 +79,28 @@ export default function App() {
         const who = me.name || me.email
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
       })
-      .catch(() => {})
+      .catch(() => {}) // failure-ok: 조직·내 이름 표시만 빠진다 — 역할은 roleStore 가 쓰기 403 때 다시 읽는다
   }, [agentAuthed])
 
+  // 로그아웃 계열은 서버 결과를 본다(#424). api 는 결과와 무관하게 이 기기 access 를 지운다(#413).
+  // - 로그아웃: 실패해도 로그인 화면으로 가되, refresh 쿠키가 남아 새로고침하면 다시 들어올 수 있다고 알리고 다시 시도하게 한다.
+  // - 모든 기기·조직 바꾸기: 실패하면 화면에 남아 알린다 — 다른 기기 세션이 끊겼다고 믿게 두지 않는다. 다시 누르면 refresh 로 이어 간다.
+  const [operatorAlert, setOperatorAlert] = useState('')
+  const [operatorLogoutLeft, setOperatorLogoutLeft] = useState(false)
+  const [agentAlert, setAgentAlert] = useState('')
+  const [agentLogoutLeft, setAgentLogoutLeft] = useState(false)
+
   const handleOperatorLogout = async () => {
-    await operatorLogout()
+    const r = await settle(operatorLogout)
+    setOperatorAlert('')
+    setOperatorLogoutLeft(!r.ok)
     setOperatorAuthed(false)
   }
   const handleOperatorLogoutAll = async () => {
-    await operatorLogoutAll()
+    const r = await settle(operatorLogoutAll)
+    if (!r.ok) { setOperatorAlert(logoutAllFailed(r.error)); return }
+    setOperatorAlert('')
+    setOperatorLogoutLeft(false)
     setOperatorAuthed(false)
   }
 
@@ -98,19 +117,31 @@ export default function App() {
     setTenantName(null)
   }
   // 조직 바꾸기: 이 세션을 닫고 고객 진입으로 다시 간다. sandcorp 계정 세션이 살아 있어 곧장 조직 선택으로 돌아온다.
+  // api 가 지운 역할은 화면에 남을 때 서버에서 다시 읽는다(쓰기 컨트롤이 숨은 채 남지 않게).
+  const stayAgent = (message: string) => { setAgentAlert(message); void reloadRole() }
   const handleTenantSwitch = async () => {
-    await agentLogout()
+    const r = await settle(agentLogout)
+    if (!r.ok) { stayAgent(`${LOGOUT_FAILED} 조직을 바꾸려면 다시 시도하세요. ${failureMessage(r.error, '')}`.trim()); return }
+    setAgentAlert('')
     endAgentSession()
     window.location.assign(memberLoginUrl())
   }
   const handleTenantLogout = async () => {
-    await agentLogout()
+    const r = await settle(agentLogout)
+    setAgentAlert('')
+    setAgentLogoutLeft(!r.ok)
     endAgentSession()
   }
   const handleTenantLogoutAll = async () => {
-    await agentLogoutAll()
+    const r = await settle(agentLogoutAll)
+    if (!r.ok) { stayAgent(logoutAllFailed(r.error)); return }
+    setAgentAlert('')
+    setAgentLogoutLeft(false)
     endAgentSession()
   }
+  // 로그인 화면의 「로그아웃 다시 시도」: refresh 쿠키를 서버에서 지우는 같은 요청을 다시 보낸다.
+  const retryOperatorLogout = async () => setOperatorLogoutLeft(!(await settle(operatorLogout)).ok)
+  const retryAgentLogout = async () => setAgentLogoutLeft(!(await settle(agentLogout)).ok)
 
   // 인증 게이트: booting이면 null, 미인증이면 로그인(셸 없음), 인증되면 셸(Outlet으로 섹션 렌더).
   // 부팅 중에도 null이 아닌 요소를 둔다 — null이면 라우터가 Outlet을 그려 index의 Navigate가
@@ -118,14 +149,14 @@ export default function App() {
   const operatorEl = operatorBooting
     ? <div aria-busy="true" />
     : operatorAuthed
-      ? <DashboardLayout brand="Operator" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} />
-      : <OperatorLogin />
+      ? <DashboardLayout brand="Operator" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
+      : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}<OperatorLogin /></>
 
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<TrialBanner />} />
-      : <TenantLogin onLogin={handleTenantLogin} />
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<TrialBanner />} alert={agentAlert} />
+      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
     <Routes>

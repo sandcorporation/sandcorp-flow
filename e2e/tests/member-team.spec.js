@@ -84,13 +84,17 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
 
     // 마지막 Admin 보호: 관리자 둘일 때 초대받은 사람을 팀원으로 되돌리고, 시드 Admin 혼자 남으면 내보낼 수 없다
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '팀원으로' }).click()
+    // 바뀐 버튼 글을 보고 나서 다음 동작 — 앞의 역할 변경보다 뒤의 내보내기가 먼저 처리되면 관리자가 둘이라 시드 Admin 이 실제로 내보내진다(#417)
+    await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '관리자로' })).toBeVisible()
     page.once('dialog', (d) => d.accept())
     await page.getByRole('row', { name: /E2E 관리자/ }).getByRole('button', { name: '내보내기' }).click()
     await expect(page.getByRole('alert')).toContainText('마지막 관리자는 내보낼 수 없습니다')
 
     // 초대받은 사람을 내보낸다 → 새로고침해도 「내보냄」
     page.once('dialog', (d) => d.accept())
+    const removed = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tenant/members/${invitee.id}/deactivate`))
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '내보내기' }).click()
+    expect((await removed).ok()).toBeTruthy() // 응답 전에 새로고침하면 요청이 끊긴다(#417)
     await page.reload()
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ })).toContainText('내보냄')
   })

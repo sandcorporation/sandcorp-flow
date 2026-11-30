@@ -1,4 +1,6 @@
 """넘김 상태 전이(#370) — 전이표(순수 함수)와 message·resolve API 가드."""
+import uuid
+
 import pytest
 
 from apps.escalation.transitions import (
@@ -87,7 +89,7 @@ def _escalation(tenant, status="pending", claimed_by=None):
     from apps.chat.models import ChatSession
     from apps.escalation.models import Escalation, EscalationClaim
 
-    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-370", is_hitl=True)
+    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id=f"v-370-{uuid.uuid4().hex[:8]}", is_hitl=True)  # #416
     esc = Escalation.objects.create(session=session, trigger_type=Escalation.TRIGGER_AI, status=status)
     if claimed_by is not None:
         EscalationClaim.objects.create(escalation=esc, claimed_by=claimed_by)

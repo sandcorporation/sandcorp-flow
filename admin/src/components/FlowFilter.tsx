@@ -6,7 +6,7 @@ export default function FlowFilter({ value, onChange }: { value: string; onChang
   const [flows, setFlows] = useState<{ id: string; name: string }[]>([])
   useEffect(() => {
     let alive = true
-    Promise.resolve(listFlowOptions()).then(f => { if (alive) setFlows(Array.isArray(f) ? f : []) }).catch(() => {})
+    Promise.resolve(listFlowOptions()).then(f => { if (alive) setFlows(Array.isArray(f) ? f : []) }).catch(() => {}) // failure-ok: 고르개만 숨고 전체 목록이 보인다
     return () => { alive = false }
   }, [])
   if (flows.length < 2 && !value) return null

@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 from utils import get_redis_message
 
@@ -6,7 +8,8 @@ def _make_session(tenant, is_hitl=False):
     from apps.chat.models import ChatSession
     return ChatSession.objects.create(
         tenant_id=tenant.id,
-        visitor_id="v-esc",        is_hitl=is_hitl,
+        visitor_id=f"v-esc-{uuid.uuid4().hex[:8]}",  # 상담마다 다른 방문자(열린 세션은 방문자마다 하나, #416)
+        is_hitl=is_hitl,
     )
 
 

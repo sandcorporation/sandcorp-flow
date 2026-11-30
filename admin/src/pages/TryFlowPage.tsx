@@ -71,7 +71,7 @@ export function LazyTryEditor({ template, onUnknown }: { template: string; onUnk
     [template, onUnknown],
   )
   const refresh = useCallback(() => {
-    appsTenantsTryApiTrySessionGet().then((r) => { if (r.data?.template === template) setLeft(r.data.turns_remaining) }).catch(() => {})
+    appsTenantsTryApiTrySessionGet().then((r) => { if (r.data?.template === template) setLeft(r.data.turns_remaining) }).catch(() => {}) // failure-ok: 남은 턴 수 표시만 늦는다 — 한도는 서버가 지킨다
   }, [template])
   const note = notice === 'expired'
     ? '체험 시간이 지나 세션이 끝났어요. 지금까지 고친 내용은 이 화면에 그대로 있고, 다음에 저장하거나 시험하면 새 체험으로 이어서 시작해요.'
@@ -91,7 +91,7 @@ export function LazyTryEditor({ template, onUnknown }: { template: string; onUnk
 export default function TryFlowPage() {
   const [left, setLeft] = useState<number | null>(null)
   const refresh = useCallback(() => {
-    appsTenantsTryApiTrySessionGet().then((r) => { if (r.data) setLeft(r.data.turns_remaining) }).catch(() => {})
+    appsTenantsTryApiTrySessionGet().then((r) => { if (r.data) setLeft(r.data.turns_remaining) }).catch(() => {}) // failure-ok: 남은 턴 수 표시만 늦는다 — 한도는 서버가 지킨다
   }, [])
   useEffect(() => { refresh() }, [refresh])
   return <TryEditorShell backend={tryBackend} left={left} onTrialChanged={refresh} signup={<SignupLink />} />

@@ -37,7 +37,7 @@ export default function TrySignupPage() {
     started.current = true
     ;(async () => {
       try {
-        const existing = (await appsTenantsTryApiTrySessionGet().catch(() => null))?.data
+        const existing = (await appsTenantsTryApiTrySessionGet().catch(() => null))?.data // failure-ok: 못 읽으면 새 체험을 시작한다(시작 실패는 아래 catch 가 알린다)
         if (!existing) {
           const graph = readDraft(template) as unknown as TryStartInGraph
           await appsTenantsTryApiTryStart({ template, graph })

@@ -199,3 +199,21 @@ describe('HitlTab — 입력 중 알림(#382)', () => {
     }
   })
 })
+
+describe('HitlTab — 상담 카드 요청 중에는 그 버튼이 막힌다 (#417)', () => {
+  it.each([
+    ['수락하기', { status: 'pending' }, 'claimEscalation'],
+    ['AI에게 넘기기', { status: 'claimed', claimed_by_me: true }, 'resolveEscalation'],
+  ] as const)('「%s」 요청이 끝나기 전에는 다시 누를 수 없다', async (name, state, call) => {
+    vi.mocked(api.listFlowOptions).mockResolvedValue([])
+    vi.mocked(api.listEscalations).mockResolvedValue([esc(state)] as any)
+    vi.mocked(api.listSessions).mockResolvedValue([] as any)
+    vi.mocked(api[call]).mockReturnValue(new Promise<Response>(() => {}))
+    renderHitl()
+
+    const button = await screen.findByRole('button', { name })
+    await userEvent.click(button)
+
+    expect(button).toBeDisabled()
+  })
+})

@@ -50,11 +50,11 @@ async function visitorSays(browser, slug, visitor) {
 }
 
 // 한 시험이 시나리오 전체를 걷지 않는다 — 3초 한도 안에서 한 가지씩 본다(#257). 앞 단계는 화면이 아니라 API 로 만든다.
-async function prepare(name) {
-  const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true })
+async function prepare(name, { sameAdminNames = false } = {}) {
+  const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true, sameAdminNames })
   expect(tenant.secondToken).toBeTruthy()
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `fv-${Date.now()}`
+  const slug = `fv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` // 워커들이 같은 밀리초에 시작해도 겹치지 않게
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const flows = await (await api.get('/api/tenant/flows/')).json()
   const flow = flows.find((f) => f.is_public)
@@ -175,8 +175,8 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     expect(await visitorSays(browser, ctx.slug, 'v-pending')).toContain('답변-ONE') // 아직 배포 전
   })
 
-  test('다른 Admin 이 승인하면 배포되고 요청자 화면도 배포 중이 된다', async ({ page, browser }) => {
-    const ctx = await prepare('Flow Versions Approve')
+  test('표시 이름이 같은 다른 Admin 이 승인하면 배포되고 요청자 화면도 배포 중이 된다', async ({ page, browser }) => {
+    const ctx = await prepare('Flow Versions Approve', { sameAdminNames: true }) // 이름이 같아도 본인이 아니다(#421)
     await ctx.setDraft('답변-ONE')
     await ctx.deploy(await ctx.saveVersion('첫 배포본'))
     expect((await ctx.api.patch('/api/tenant/config/', { data: { deploy_requires_approval: true } })).ok()).toBeTruthy()

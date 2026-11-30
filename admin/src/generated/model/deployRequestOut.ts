@@ -6,6 +6,7 @@
  */
 import type { DeployRequestOutDecidedAt } from './deployRequestOutDecidedAt';
 import type { DeployRequestOutDecidedByName } from './deployRequestOutDecidedByName';
+import type { DeployRequestOutRequestedById } from './deployRequestOutRequestedById';
 import type { DeployRequestOutRequestedByName } from './deployRequestOutRequestedByName';
 import type { DeployRequestOutStatus } from './deployRequestOutStatus';
 
@@ -17,6 +18,7 @@ export interface DeployRequestOut {
   flow_id: string;
   flow_name: string;
   id: string;
+  requested_by_id?: DeployRequestOutRequestedById;
   requested_by_name?: DeployRequestOutRequestedByName;
   status: DeployRequestOutStatus;
   version: number;

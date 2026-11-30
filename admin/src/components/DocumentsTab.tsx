@@ -8,6 +8,10 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
+import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
+import { useLoad } from '../lib/useLoad'
+import LoadError from './LoadError'
+import { useRowBusy } from '../lib/useRowBusy'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
@@ -16,10 +20,13 @@ const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing
 const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '재구축 필요', rebuilding: '재구축 중…' }
 const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = { fresh: 'success', stale: 'secondary', rebuilding: 'default' }
 
-type ChunkState = ChunkOut[] | 'loading' | undefined
+type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
 
 export default function DocumentsTab() {
-  const [docs, setDocs] = useState<DocumentOut[]>([])
+  const { isRowBusy, runRow } = useRowBusy()
+  // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
+  const docList = useLoad<DocumentOut[]>(listDocuments, [])
+  const docs = docList.data ?? []
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
@@ -29,24 +36,25 @@ export default function DocumentsTab() {
   const [editLabel, setEditLabel] = useState('')
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
   const [graphFreshness, setGraphFreshness] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
 
   const loadGraphStatus = async () => {
     try {
       const data = await getGraphStatus()
       setGraphFreshness(data.freshness)
-    } catch { /* ignore */ }
+    } catch { /* 3초마다 다시 묻는다 — 그동안 지난 신선도를 그대로 보인다(처음이면 배지가 늦게 뜬다) */ }
   }
 
   const handleRebuildGraph = async () => {
-    await rebuildGraph()
+    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식그래프 재구축을 시작하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setGraphFreshness('rebuilding')
     setTimeout(loadGraphStatus, 1500)
   }
 
-  const load = async () => setDocs(await listDocuments())
+  const load = docList.reload
 
   useEffect(() => {
-    load()
     loadGraphStatus()
     const interval = setInterval(() => { load(); loadGraphStatus() }, 3000)
     return () => clearInterval(interval)
@@ -91,7 +99,9 @@ export default function DocumentsTab() {
   const saveEdit = async (id: string) => {
     const name = editLabel.trim()
     if (!name) return
-    await updateDocument(id, name)
+    // 실패하면 편집칸을 열어 둔 채 문구를 보인다(#413).
+    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '레이블을 저장하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setEditingId(null)
     setEditLabel('')
     await load()
@@ -99,7 +109,8 @@ export default function DocumentsTab() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('삭제하시겠습니까?')) return
-    await deleteDocument(id)
+    const r = await runAction(() => deleteDocument(id), setActionError, { fallback: '문서를 삭제하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setExpandedChunks(prev => { const n = { ...prev }; delete n[id]; return n })
     await load()
   }
@@ -109,9 +120,13 @@ export default function DocumentsTab() {
       setExpandedChunks(prev => { const n = { ...prev }; delete n[docId]; return n })
       return
     }
+    await loadChunks(docId)
+  }
+
+  const loadChunks = async (docId: string) => {
     setExpandedChunks(prev => ({ ...prev, [docId]: 'loading' }))
-    const chunks = await listDocumentChunks(docId)
-    setExpandedChunks(prev => ({ ...prev, [docId]: chunks }))
+    const r = await settle(() => listDocumentChunks(docId))
+    setExpandedChunks(prev => (prev[docId] === undefined ? prev : { ...prev, [docId]: r.ok ? r.value : { error: failureMessage(r.error, LOAD_FAILED) } }))
   }
 
   return (
@@ -151,6 +166,9 @@ export default function DocumentsTab() {
         </Card>
       )}
 
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+      {docList.error && <LoadError message={docList.error} onRetry={docList.reload} />}
+
       <Table>
         <TableHeader>
           <TableRow>
@@ -170,14 +188,14 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         <Input aria-label="문서 레이블 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && saveEdit(d.id)} autoFocus />
-                        <Button size="sm" data-testid="save-label" onClick={() => saveEdit(d.id)}>저장</Button>
-                        <Button size="sm" variant="destructive" onClick={() => { setEditingId(null); setEditLabel('') }}>취소</Button>
+                          onKeyDown={e => e.key === 'Enter' && runRow(d.id, () => saveEdit(d.id))} autoFocus />
+                        <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => saveEdit(d.id))}>저장</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => { setEditingId(null); setEditLabel('') }}>취소</Button>
                       </span>
                     ) : (
                       <span className="flex items-center gap-2">
                         {d.name}
-                        <button data-testid="edit-label" title="레이블 수정"
+                        <button data-testid="edit-label" title="레이블 수정" disabled={isRowBusy(d.id)}
                           className="cursor-pointer text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2" onClick={() => startEdit(d)}>✏️ 레이블 수정</button>
                       </span>
                     )}
@@ -187,10 +205,10 @@ export default function DocumentsTab() {
                     {d.error_message && <span className="ml-2 text-xs text-destructive">{d.error_message}</span>}
                   </TableCell>
                   <TableCell>
-                    <Button size="sm" variant="secondary" className="mr-2" onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
+                    <Button size="sm" variant="secondary" className="mr-2" disabled={isRowBusy(d.id)} onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
                       {chunkState !== undefined ? '청크 닫기' : '청크 보기'}
                     </Button>
-                    <Button size="sm" variant="destructive" onClick={() => handleDelete(d.id)}>삭제</Button>
+                    <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => handleDelete(d.id))}>삭제</Button>
                   </TableCell>
                 </TableRow>
                 {chunkState !== undefined && (
@@ -198,6 +216,7 @@ export default function DocumentsTab() {
                     <TableCell colSpan={3} className="bg-muted/40 p-0">
                       <div className="p-3" data-testid={`chunks-panel-${d.id}`}>
                         {chunkState === 'loading' && <div className="text-sm text-muted-foreground">청크 로딩 중...</div>}
+                        {typeof chunkState === 'object' && !Array.isArray(chunkState) && <LoadError message={chunkState.error} onRetry={() => void loadChunks(d.id)} />}
                         {Array.isArray(chunkState) && chunkState.length === 0 && <div className="text-sm text-muted-foreground">청크 없음</div>}
                         {Array.isArray(chunkState) && chunkState.map(c => (
                           <div key={c.chunk_index} data-testid="chunk-item" className="mb-2 border-b border-border pb-2 text-xs">
@@ -212,8 +231,11 @@ export default function DocumentsTab() {
               </React.Fragment>
             )
           })}
-          {docs.length === 0 && (
+          {docList.data?.length === 0 && (
             <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">문서가 없습니다</TableCell></TableRow>
+          )}
+          {docList.loading && (
+            <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">불러오는 중...</TableCell></TableRow>
           )}
         </TableBody>
       </Table>

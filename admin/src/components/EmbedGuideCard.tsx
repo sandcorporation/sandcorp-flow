@@ -12,7 +12,7 @@ export function buildIframeCode(origin: string, slug: string): string {
 }
 
 function iframeFor(src: string): string {
-  return `<iframe src="${src}" width="400" height="600" style="border:none" allow="microphone"></iframe>`
+  return `<iframe title="채팅 상담" src="${src}" width="400" height="600" style="border:none" allow="microphone"></iframe>`
 }
 
 /** 흐름의 키 주소(``/chatbot/<slug>/<key>/``, 서버가 준 ``embed_path``)로 붙일 iframe 코드. */

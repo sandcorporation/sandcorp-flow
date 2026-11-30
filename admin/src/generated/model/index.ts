@@ -81,6 +81,7 @@ export * from './deployOutRequest';
 export * from './deployRequestOut';
 export * from './deployRequestOutDecidedAt';
 export * from './deployRequestOutDecidedByName';
+export * from './deployRequestOutRequestedById';
 export * from './deployRequestOutRequestedByName';
 export * from './deployRequestOutStatus';
 export * from './detailOut';

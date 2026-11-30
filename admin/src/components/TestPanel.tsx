@@ -13,6 +13,7 @@ import { applyLiveEvent, emptyLiveRun, liveRunFromEntries, type LiveRun } from '
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { notifyTrialChanged } from './TrialBanner'
+import LoadError from './LoadError'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -31,6 +32,8 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
   const [live, setLive] = useState<LiveRun>(emptyLiveRun) // 이번 턴의 노드 실행 상태(#240) — 새 턴·새 대화에 비운다
   const sessionRef = useRef<string | null>(null)
   const nextN = useRef(1)
+  const [restoreError, setRestoreError] = useState('')
+  const [restoreTry, setRestoreTry] = useState(0) // 「다시 시도」가 올린다
 
   useEffect(() => {
     if (!backend.restoreTraces) return // 체험엔 저장된 판단 기록 API 가 없다 — SSE trace 로만 그린다
@@ -38,6 +41,7 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
     try { id = window.localStorage.getItem(sessionKey(flowId)) } catch { /* 저장소 불가 */ }
     if (!id) return
     let alive = true
+    setRestoreError('')
     appsMemoryApiGetSessionDecisionTraces(id)
       .then((r) => {
         if (!alive) return
@@ -48,9 +52,15 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
         setTurns(restored)
         setLive(liveRunFromEntries(restored[restored.length - 1].entries)) // 마지막 턴으로 배지를 다시 그린다(#241)
       })
-      .catch(() => { if (alive) remember(flowId, null) }) // 세션이 없어졌다 — 기억을 지운다
+      .catch((e) => {
+        if (!alive) return
+        // 세션이 없어졌으면(404) 기억을 지운다. 그 밖의 실패는 기억을 두고 말한다 — 다시 시도하면 되살아난다(#412).
+        if (e instanceof HttpError && e.status === 404) remember(flowId, null)
+        else setRestoreError('지난 시험 대화를 불러오지 못했습니다.')
+      })
     return () => { alive = false }
-  }, [flowId, backend])
+  }, [flowId, backend, restoreTry])
+  const retryRestore = useCallback(() => setRestoreTry((n) => n + 1), [])
 
   const patchLast = (f: (t: TestTurn) => TestTurn) => setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? f(t) : t)))
 
@@ -82,7 +92,7 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
         const why = tryRefusal(d.code, d.note)
         if (why) setRefusal(why)
         let trial: string | null = null
-        if (!why && backend.askTrial && d.errors.length === 0) trial = await appsTenantsApiGetTrial().then((r) => (r.data as { state?: string }).state ?? null).catch(() => null)
+        if (!why && backend.askTrial && d.errors.length === 0) trial = await appsTenantsApiGetTrial().then((r) => (r.data as { state?: string }).state ?? null).catch(() => null) // failure-ok: 체험 상태 없이 일반 「실행되지 않음」 문구를 보인다
         patchLast((t) => ({ ...t, failure: why ? '' : notRunMessage(d.errors, d.note, trial) }))
       }
     } catch (err) {
@@ -100,12 +110,13 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
     return sent
   }, [flowId, beforeSend, backend])
 
-  const reset = useCallback(() => { sessionRef.current = null; if (backend.restoreTraces) remember(flowId, null); nextN.current = 1; setTurns([]); setRefusal(null); setLive(emptyLiveRun) }, [flowId, backend])
-  return { turns, busy, send, reset, refusal, live }
+  const reset = useCallback(() => { setRestoreError(''); sessionRef.current = null; if (backend.restoreTraces) remember(flowId, null); nextN.current = 1; setTurns([]); setRefusal(null); setLive(emptyLiveRun) }, [flowId, backend])
+  return { turns, busy, send, reset, refusal, live, restoreError, retryRestore }
 }
 
-export function TestChat({ turns, busy, send, reset, readOnly, refusal }: {
+export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreError, retryRestore }: {
   turns: TestTurn[]; busy: boolean; send: (m: string) => void | Promise<boolean>; reset: () => void; readOnly: boolean; refusal?: TryRefusal | null
+  restoreError?: string; retryRestore?: () => void
 }) {
   const closed = refusal?.closed === true // 세션 턴을 다 쓴 뒤엔 더 보내지 않는다
   const [text, setText] = useState('')
@@ -122,6 +133,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal }: {
         <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
+      {restoreError && retryRestore && <LoadError message={restoreError} onRetry={retryRestore} />}
       {refusal && (
         <p role="alert" data-code={refusal.code} className="space-y-0.5 border-l-2 border-alarm pl-2 text-sm">
           <strong className="block text-ink">{refusal.title}</strong>

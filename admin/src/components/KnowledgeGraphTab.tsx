@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import ForceGraph2D from 'react-force-graph-2d'
 import { searchGraph, graphNeighbors } from '../api'
@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { runAction } from '@/lib/failure'
+import LoadError from './LoadError'
 
 // 백엔드 {nodes,edges} → react-force-graph {nodes:[{id,...}], links:[{source,target,...}]}
 function toGraphData(nodes: GraphNode[], edges: GraphEdge[]) {
@@ -24,6 +26,8 @@ export default function KnowledgeGraphTab() {
   const [nodes, setNodes] = useState<GraphNode[]>([])
   const [edges, setEdges] = useState<GraphEdge[]>([])
   const [selected, setSelected] = useState<GraphNode | null>(null)
+  const [error, setError] = useState('')
+  const retry = useRef<() => void>(() => {}) // 실패한 그 동작을 「다시 시도」한다
 
   const mergeSubgraph = useCallback((subNodes: GraphNode[], subEdges: GraphEdge[]) => {
     setNodes(prev => {
@@ -45,14 +49,15 @@ export default function KnowledgeGraphTab() {
 
   const runSearch = async (q: string) => {
     if (!q.trim()) return
-    setLoading(true)
     setSearchParams({ entity: q }, { replace: true })  // ?entity= 딥링크
-    const data = await searchGraph(q)
-    setNodes(data.nodes || [])
-    setEdges(data.edges || [])
+    retry.current = () => void runSearch(q)
+    // 실패하면 버튼이 「검색 중…」에 굳지 않고 오류와 「다시 시도」를 보인다(#412). 앞 결과는 「없음」으로 바꾸지 않는다.
+    const r = await runAction(() => searchGraph(q), setError, { fallback: '검색하지 못했습니다. 연결을 확인하고 다시 시도하세요.', setBusy: setLoading })
+    if (!r.ok) return
+    setNodes(r.value.nodes || [])
+    setEdges(r.value.edges || [])
     setSelected(null)
     setSearched(true)
-    setLoading(false)
   }
 
   // ?entity= 로 진입 시 자동 검색(딥링크).
@@ -64,8 +69,9 @@ export default function KnowledgeGraphTab() {
 
   const expandNode = async (name: string) => {
     setSelected(nodes.find(n => n.name === name) || { name } as GraphNode)
-    const data = await graphNeighbors(name)
-    mergeSubgraph(data.nodes || [], data.edges || [])
+    retry.current = () => void expandNode(name)
+    const r = await runAction(() => graphNeighbors(name), setError, { fallback: `「${name}」의 이웃을 불러오지 못했습니다. 다시 눌러 주세요.` })
+    if (r.ok) mergeSubgraph(r.value.nodes || [], r.value.edges || [])
   }
 
   return (
@@ -77,8 +83,9 @@ export default function KnowledgeGraphTab() {
         <Button onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>
       </div>
 
-      {!searched && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">엔티티를 검색하면 지식그래프가 여기에 표시됩니다.</div>}
-      {searched && nodes.length === 0 && !loading && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 엔티티가 없습니다.</div>}
+      {error && <LoadError message={error} onRetry={() => retry.current()} />}
+      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">엔티티를 검색하면 지식그래프가 여기에 표시됩니다.</div>}
+      {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 엔티티가 없습니다.</div>}
 
       {searched && nodes.length > 0 && (
         <div className="flex gap-4">

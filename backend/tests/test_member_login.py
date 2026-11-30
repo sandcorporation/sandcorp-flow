@@ -553,6 +553,21 @@ def test_seed_e2e_member_serves_a_second_admin_for_each_tenant(tmp_path) -> None
 
 
 @pytest.mark.django_db
+def test_seed_e2e_member_can_give_both_admins_the_same_name(tmp_path) -> None:
+    """E2E 대역(#421): same-admin-names 가 있으면 두 Admin 의 표시 이름이 같고 사람은 다르다."""
+    from django.core.management import call_command
+
+    (tmp_path / "e.req").write_text("E2E 같은 이름 조직\ndefault-flow\nsame-admin-names")
+    call_command(
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+    )
+
+    first = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "e.token").read_text())).json()
+    second = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "e.admin2.token").read_text())).json()
+    assert second["name"] == first["name"] and second["user_id"] != first["user_id"]
+
+
+@pytest.mark.django_db
 def test_seed_e2e_member_can_give_the_tenant_a_default_flow(tmp_path) -> None:
     """E2E 대역(#31): 요청 둘째 줄에 default-flow 가 있으면 온보딩처럼 공개·배포 중 기본 흐름을 둔다. 없으면 흐름이 없다."""
     from django.core.management import call_command

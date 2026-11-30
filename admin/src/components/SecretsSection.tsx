@@ -5,6 +5,7 @@ import {
 import type { SecretItem, AllowedDomainItem } from '../api'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { useRowBusy } from '../lib/useRowBusy'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
@@ -24,6 +25,7 @@ export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
 function DomainsPart({ isAdmin }: { isAdmin: boolean }) {
   const [items, setItems] = useState<AllowedDomainItem[]>([])
   const [pattern, setPattern] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
   const [error, setError] = useState('')
   const reload = useCallback(async () => {
     try { setItems(await listAllowedDomains()) } catch (e) { setError(msg(e)) }
@@ -51,7 +53,7 @@ function DomainsPart({ isAdmin }: { isAdmin: boolean }) {
         : <ul>{items.map(d => (
             <li key={d.id} className={rowCls}>
               <code className="min-w-0 flex-1 break-all text-sm">{d.pattern}</code>
-              {isAdmin && <Button size="sm" variant="outline" onClick={() => remove(d)} aria-label={`${d.pattern} 삭제`}>삭제</Button>}
+              {isAdmin && <Button size="sm" variant="outline" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => remove(d))} aria-label={`${d.pattern} 삭제`}>삭제</Button>}
             </li>
           ))}</ul>}
       {isAdmin ? (
@@ -76,6 +78,7 @@ function SecretsPart({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [newValue, setNewValue] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
   const [confirming, setConfirming] = useState<string | null>(null)
   const reload = useCallback(async () => {
     try { setItems(await listSecrets()) } catch (e) { setError(msg(e)) }
@@ -124,15 +127,15 @@ function SecretsPart({ isAdmin }: { isAdmin: boolean }) {
                 <div className="flex w-full flex-wrap items-center gap-2">
                   <Input type="password" autoComplete="new-password" aria-label={`${s.name} 새 값`} className="w-full sm:w-64"
                     value={newValue} onChange={e => setNewValue(e.target.value)} />
-                  <Button size="sm" onClick={() => replace(s.name)} disabled={!newValue}>교체</Button>
-                  <Button size="sm" variant="outline" onClick={() => { setEditing(null); setNewValue('') }}>취소</Button>
+                  <Button size="sm" onClick={() => runRow(s.name, () => replace(s.name))} disabled={!newValue || isRowBusy(s.name)}>교체</Button>
+                  <Button size="sm" variant="outline" disabled={isRowBusy(s.name)} onClick={() => { setEditing(null); setNewValue('') }}>취소</Button>
                 </div>
               )}
               {isAdmin && confirming === s.name && (
                 <div className="flex w-full flex-wrap items-center gap-2">
                   <span className="text-sm">{s.name} 을(를) 지울까요? 이 비밀을 쓰는 흐름은 오류가 납니다.</span>
-                  <Button size="sm" variant="destructive" onClick={() => remove(s.name)}>삭제 확인</Button>
-                  <Button size="sm" variant="outline" onClick={() => setConfirming(null)}>취소</Button>
+                  <Button size="sm" variant="destructive" disabled={isRowBusy(s.name)} onClick={() => runRow(s.name, () => remove(s.name))}>삭제 확인</Button>
+                  <Button size="sm" variant="outline" disabled={isRowBusy(s.name)} onClick={() => setConfirming(null)}>취소</Button>
                 </div>
               )}
             </li>

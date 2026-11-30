@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
 import CopyFailed from './CopyFailed'
 
@@ -29,6 +30,7 @@ function memberLabel(m: MemberOut): string {
 // 팀원(멤버십) 관리 + 초대 링크(#40, #56). 비밀번호 계정은 없다 — 초대 링크로 sandcorp 계정 로그인하면 팀원이 된다.
 export default function AgentsTab() {
   const isAdmin = useIsAdmin()
+  const { isRowBusy, runRow } = useRowBusy()
   const [members, setMembers] = useState<MemberOut[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
   const [myId, setMyId] = useState<string | null>(null)
@@ -40,15 +42,15 @@ export default function AgentsTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadMembers = async () => setMembers(await listMembers())
-  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) }
+  const loadMembers = async () => setMembers(await listMembers()) // failure-ok: 부르는 쪽이 .catch·try 로 받는다
+  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) } // failure-ok: 부르는 쪽이 .catch·try 로 받는다
 
   useEffect(() => {
     loadMembers().catch(() => setError('팀원 목록을 불러오지 못했습니다.'))
-    memberMe().then((me) => setMyId(me.id)).catch(() => {})
+    memberMe().then((me) => setMyId(me.id)).catch(() => {}) // failure-ok: 「(나)」 표시만 빠진다 — 목록·권한은 서버가 정한다
   }, [])
   // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
-  useEffect(() => { loadInvites().catch(() => {}) }, [isAdmin])
+  useEffect(() => { loadInvites().catch(() => setError('초대 목록을 불러오지 못했습니다.')) }, [isAdmin])
 
   const handleInvite = async (e: FormEvent) => {
     e.preventDefault()
@@ -153,7 +155,7 @@ export default function AgentsTab() {
                       <Badge variant={i.role === 'admin' ? 'default' : 'secondary'}>{ROLE_LABEL[i.role] ?? i.role}</Badge>
                       <span className="ml-2 text-xs text-muted-foreground">{formatExpiry(i.expires_at)}까지</span>
                     </span>
-                    <Button size="sm" variant="outline" onClick={() => handleRevoke(i.id)}>초대 취소</Button>
+                    <Button size="sm" variant="outline" disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
                   </li>
                 ))}
               </ul>
@@ -185,10 +187,10 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" onClick={() => handleRole(m, m.role === 'admin' ? 'member' : 'admin')}>
+                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" onClick={() => handleRemove(m)}>내보내기</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
                       </div>
                     )}
                   </TableCell>
