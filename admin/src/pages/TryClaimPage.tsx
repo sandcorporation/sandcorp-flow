@@ -26,7 +26,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
   const [orphan, setOrphan] = useState('') // 새 테넌트는 만들었는데 옮기기가 거절됐다
 
   useEffect(() => {
-    Promise.all([memberTenants().catch(() => null), trySessionTemplate()]).then(([me, template]) => {
+    Promise.all([memberTenants().catch(() => null), trySessionTemplate()]).then(([me, template]) => { // failure-ok: memberTenants 는 catch, trySessionTemplate 는 던지지 않는다
       if (!me) return setLoaded({ state: 'login' })
       if (!template) return setLoaded({ state: 'no_session' })
       const admins = me.tenants.filter((t) => t.role === 'admin')

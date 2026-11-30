@@ -17,6 +17,8 @@ import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
+import LoadError from './LoadError'
+import { LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
@@ -60,6 +62,7 @@ export default function ConfigTab() {
   const isAdmin = useIsAdmin()  // Slug 변경·키 재발급은 Admin 전용(ADR-0025)
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyCopyFailed, setKeyCopyFailed] = useState(false)
   const newKeyRef = useRef<HTMLElement>(null)
@@ -132,12 +135,17 @@ export default function ConfigTab() {
     } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
   }
 
+  const loadConfig = async () => {
+    setLoadError('')
+    const r = await settle(getTenantConfig)
+    if (!r.ok) { setLoadError(failureMessage(r.error, LOAD_FAILED)); return }
+    setConfig(r.value)
+    setSlug(r.value.slug || '')   // 새로고침 시 저장된 slug를 입력에 복원
+    setLoading(false)
+  }
+
   useEffect(() => {
-    getTenantConfig().then(data => {
-      setConfig(data)
-      setSlug(data.slug || '')   // 새로고침 시 저장된 slug를 입력에 복원
-      setLoading(false)
-    })
+    void loadConfig()
     appsFlowsApiFlowsList().then(r => setFlows(r.data as unknown as FlowOut[])).catch(() => {}) // 못 받아도 카드는 기본 흐름 코드만 보인다
   }, [])
 
@@ -176,7 +184,9 @@ export default function ConfigTab() {
     if (!ok) selectContents(newKeyRef.current)
   }
 
-  if (loading) return <p className="text-sm text-muted-foreground">로딩 중...</p>
+  if (loading) return loadError
+    ? <LoadError message={loadError} onRetry={loadConfig} />
+    : <p className="text-sm text-muted-foreground">로딩 중...</p>
 
   const intro = SECTIONS.find(s => s.id === section)?.intro
 

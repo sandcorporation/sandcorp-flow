@@ -1,7 +1,9 @@
-import { useState, useEffect, FormEvent } from 'react'
+import { useState, FormEvent } from 'react'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
+import { useLoad } from '@/lib/useLoad'
+import LoadError from '@/components/LoadError'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -13,16 +15,16 @@ type CreatedKey = { name: string; key: string; inviteUrl: string }
 
 // Operator 대시보드 콘텐츠(테넌트 생성 + 목록). 셸(헤더/로그아웃)은 DashboardLayout이 제공.
 export default function OperatorTenants() {
-  const [tenants, setTenants] = useState<TenantOut[]>([])
+  // 실패를 빈 표로 보이지 않는다(#412).
+  const list = useLoad<TenantOut[]>(listTenants, [])
+  const tenants = list.data ?? []
   const [newName, setNewName] = useState('')
   const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null)
   const [loading, setLoading] = useState(false)
   const [ownerlessOnly, setOwnerlessOnly] = useState(false)
   const [invite, setInvite] = useState<AdminInvite | null>(null)
 
-  const load = async () => setTenants(await listTenants())
-
-  useEffect(() => { load() }, [])
+  const load = list.reload
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
@@ -96,6 +98,7 @@ export default function OperatorTenants() {
             주인 없음만 보기 ({ownerlessCount})
           </Button>
         </div>
+        {list.error && <LoadError message={list.error} onRetry={list.reload} />}
         <Table>
           <TableHeader>
             <TableRow><TableHead>이름</TableHead><TableHead>상태</TableHead><TableHead className="hidden sm:table-cell">생성일</TableHead><TableHead>작업</TableHead></TableRow>
@@ -118,7 +121,10 @@ export default function OperatorTenants() {
                 </TableCell>
               </TableRow>
             ))}
-            {shown.length === 0 && (
+            {list.loading && (
+              <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">불러오는 중...</TableCell></TableRow>
+            )}
+            {list.data && shown.length === 0 && (
               <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">테넌트가 없습니다</TableCell></TableRow>
             )}
           </TableBody>
