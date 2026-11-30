@@ -114,22 +114,8 @@ export async function operatorLogoutAll() {
 export async function listTenants() {
   return (await appsTenantsApiListTenants()).data
 }
-export class TenantCreateError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'TenantCreateError'
-  }
-}
 export async function createTenant(name: string) {
-  try {
-    return (await appsTenantsApiCreateTenant({ name })).data as TenantCreatedOut
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 409) {
-      const body = (e.body ?? {}) as { detail?: string }
-      throw new TenantCreateError(body.detail || '이미 쓰는 조직 이름이에요.')
-    }
-    throw e
-  }
+  return (await appsTenantsApiCreateTenant({ name })).data as TenantCreatedOut
 }
 export async function operatorAdminInvite(id: string) {
   // 백엔드가 응답 스키마를 선언하지 않아 생성 타입이 unknown이다 — 실제 응답은 {url}.
@@ -176,7 +162,7 @@ export async function claimTryFlow() {
 }
 export async function memberTenants() {
   return (await appsTenantsApiMemberTenants()).data as {
-    name: string | null; email: string | null; tenants: { tenant_id: string; tenant_name: string; role: string }[]
+    name: string | null; email: string | null; tenants: { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }[]
   }
 }
 export async function selectTenant(tenantId: string) {

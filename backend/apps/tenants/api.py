@@ -3,7 +3,7 @@ from typing import List, Literal
 from ninja import Router, Schema
 from urllib.parse import urlencode
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -50,6 +50,8 @@ class TenantIn(Schema):
 class TenantOut(Schema):
     id: str
     name: str
+    # 공개 주소. 이름은 겹칠 수 있어(#402) 같은 이름의 조직을 이것으로 구분한다. Operator가 만든 조직은 비어 있다.
+    slug: str | None = None
     is_active: bool
     created_at: str
     # 활성 Admin 수. 0이면 「주인 없음」 — 마지막 Admin이 탈퇴한 Tenant(#55). Operator가 초대로 복구한다.
@@ -485,6 +487,8 @@ def auth_webhook(request):
 class MemberTenantOut(Schema):
     tenant_id: str
     tenant_name: str
+    # 이름이 같은 조직을 고르기 목록에서 구분한다(#402).
+    tenant_slug: str | None = None
     role: str
 
 
@@ -508,7 +512,7 @@ def member_tenants(request):
         "name": user.name,
         "email": user.email,
         "tenants": [
-            {"tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name, "role": m.role}
+            {"tenant_id": str(m.tenant_id), "tenant_name": m.tenant.name, "tenant_slug": m.tenant.slug, "role": m.role}
             for m in active_memberships(user)
         ],
     }
@@ -554,7 +558,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     try:
         membership = onboarding.create_tenant_for(user, body.name, body.slug)
     except onboarding.OnboardingRejected as exc:
-        status = 409 if exc.reason in ("name_taken", "slug_taken", "limit_reached") else 400
+        status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
@@ -596,25 +600,15 @@ def operator_logout_all(request, response: HttpResponse):
     return 200, {"detail": "logged out everywhere"}
 
 
-@operator_router.post("/tenants/", response={201: TenantCreatedOut, 409: dict}, auth=operator_auth)
+@operator_router.post("/tenants/", response={201: TenantCreatedOut}, auth=operator_auth)
 def create_tenant(request, body: TenantIn):
     from apps.flows.defaults import ensure_default_flow
-    from apps.tenants.onboarding import REJECT_MESSAGES
 
-    # 이름은 대소문자 무시 유일(uq_tenant_name_ci) — 온보딩의 이름 중복과 같은 응답.
-    name_taken = 409, {"detail": REJECT_MESSAGES["name_taken"], "reason": "name_taken"}
-    if Tenant.objects.filter(name__iexact=body.name).exists():
-        return name_taken
+    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다.
     raw_key = secrets.token_urlsafe(32)
-    try:
-        with transaction.atomic():
-            tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
-            ensure_default_flow(tenant.id)
-    except IntegrityError:
-        # 검사와 저장 사이에 같은 이름이 먼저 들어온 경우(유일 제약이 최종 판정).
-        if Tenant.objects.filter(name__iexact=body.name).exists():
-            return name_taken
-        raise
+    with transaction.atomic():
+        tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
+        ensure_default_flow(tenant.id)
     invite, raw_invite = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {
         "id": str(tenant.id),
@@ -628,7 +622,7 @@ def create_tenant(request, body: TenantIn):
 
 def _tenant_out(t: Tenant, active_admin_count: int) -> dict:
     return {
-        "id": str(t.id), "name": t.name, "is_active": t.is_active,
+        "id": str(t.id), "name": t.name, "slug": t.slug, "is_active": t.is_active,
         "created_at": t.created_at.isoformat(), "active_admin_count": active_admin_count,
     }
 

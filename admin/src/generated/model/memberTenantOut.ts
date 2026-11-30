@@ -4,9 +4,11 @@
  * Sandcorp Flow API
  * OpenAPI spec version: 1.0.0
  */
+import type { MemberTenantOutTenantSlug } from './memberTenantOutTenantSlug';
 
 export interface MemberTenantOut {
   role: string;
   tenant_id: string;
   tenant_name: string;
+  tenant_slug?: MemberTenantOutTenantSlug;
 }

@@ -6,7 +6,6 @@
  */
 import type {
   AdminInviteOut,
-  AppsTenantsApiCreateTenant409,
   AppsTenantsApiOperatorAdminInvite400,
   AppsTenantsApiOperatorLogout200,
   AppsTenantsApiOperatorLogoutAll200,
@@ -173,20 +172,13 @@ export type appsTenantsApiCreateTenantResponse201 = {
   data: TenantCreatedOut
   status: 201
 }
-
-export type appsTenantsApiCreateTenantResponse409 = {
-  data: AppsTenantsApiCreateTenant409
-  status: 409
-}
     
 export type appsTenantsApiCreateTenantResponseSuccess = (appsTenantsApiCreateTenantResponse201) & {
   headers: Headers;
 };
-export type appsTenantsApiCreateTenantResponseError = (appsTenantsApiCreateTenantResponse409) & {
-  headers: Headers;
-};
+;
 
-export type appsTenantsApiCreateTenantResponse = (appsTenantsApiCreateTenantResponseSuccess | appsTenantsApiCreateTenantResponseError)
+export type appsTenantsApiCreateTenantResponse = (appsTenantsApiCreateTenantResponseSuccess)
 
 export const getAppsTenantsApiCreateTenantUrl = () => {
 
