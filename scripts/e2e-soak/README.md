@@ -1,6 +1,6 @@
 # e2e 부하 재현(#177)
 
-전체 e2e 판을 여러 번 돌리며 api 쪽 지연을 판마다 따로 남긴다. 시험 인프라(`docker ps --filter name=sandcorp-flow-test`)가 비었을 때만 쓴다.
+전체 e2e 판을 여러 번 돌리며 api 쪽 지연을 판마다 따로 남긴다. 시험 인프라(`docker ps --filter name=sandcorp-flow-test` — 어느 워크트리 것이든)가 비었을 때만 쓴다.
 
 ```bash
 bash scripts/e2e-soak/soak.sh 5                     # 5판, 결과는 .e2e-soak/run-<시각>-<n>/
