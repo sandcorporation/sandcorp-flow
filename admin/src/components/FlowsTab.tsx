@@ -31,12 +31,18 @@ export default function FlowsTab() {
   const [requests, setRequests] = useState<DeployRequestOut[]>([])
   const [me, setMe] = useState<Me>(null)
 
-  const loadAll = () => {
-    appsFlowsApiFlowsList().then((r) => setFlows(r.data as unknown as FlowOut[])).catch(() => setError('흐름 목록을 불러오지 못했습니다.'))
+  // 배포 요청 목록은 flow.approve(Admin)만 — Member 는 부르지 않는다(403, #371). 승인 대기 여부는 흐름 행 배지로 본다.
+  const loadRequests = () => {
+    if (!canEdit) { setRequests([]); return }
     appsFlowsApiDeployRequestsList({ status: 'pending' }).then((r) => setRequests(r.data as unknown as DeployRequestOut[])).catch(() => {})
   }
+  const loadFlows = () => {
+    appsFlowsApiFlowsList().then((r) => setFlows(r.data as unknown as FlowOut[])).catch(() => setError('흐름 목록을 불러오지 못했습니다.'))
+  }
+  const loadAll = () => { loadFlows(); loadRequests() }
+  useEffect(() => { loadRequests() }, [canEdit]) // 역할은 늦게 알려진다(처음엔 null)
   useEffect(() => {
-    loadAll()
+    loadFlows()
     appsTenantsApiMemberMe().then((r) => { const m = r.data as unknown as { name: string; email: string }; setMe({ name: m.name ?? '', email: m.email ?? '' }) }).catch(() => {})
   }, [])
 

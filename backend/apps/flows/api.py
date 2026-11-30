@@ -423,8 +423,15 @@ def flows_rollback(request, flow_id: str):
 # ── 배포 요청 ────────────────────────────────────────────────────────────────
 
 
+DEPLOY_REQUEST_LIST_PERMISSION = FLOW_APPROVE
+"""배포 요청 목록을 볼 권한 — 승인·거절할 수 있는 사람만(#371). HTTP 목록과 MCP ``list_deploy_requests``가 이 비트 하나를
+``has_permission``으로 판정한다(HTTP는 ``require_permission``, MCP는 등록 ``permission``)."""
+
+
 @deploy_request_router.get("/", response=list[DeployRequestOut])
 def deploy_requests_list(request, status: Literal["pending", "approved", "rejected", "superseded"] | None = None):
+    """배포 요청 목록(최신순). 승인 권한(flow.approve)이 없으면 403 — Member는 흐름 행의 ``has_pending_request``로 본다."""
+    require_permission(request.auth, DEPLOY_REQUEST_LIST_PERMISSION)
     return deploy_request_rows(_tenant_id(request.auth), status)
 
 
