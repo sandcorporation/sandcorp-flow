@@ -57,7 +57,7 @@ import {
   appsUsageApiTenantUsage,
   appsUsageApiOperatorUsage,
 } from './generated/endpoints/usage/usage'
-import type { TenantUsageOut, OperatorUsageOut, TenantCreatedOut } from './generated/model'
+import type { TenantUsageOut, OperatorUsageOut, TenantCreatedOut, MemoryOut } from './generated/model'
 import {
   appsRagApiListDocuments,
   appsRagApiUploadDocument,
