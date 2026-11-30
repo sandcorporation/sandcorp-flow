@@ -91,3 +91,22 @@ describe('OperatorTenants — slug 없는 같은 이름 조직(#402)', () => {
     expect(calls[0]).toMatch(new RegExp(`^${method} .*${path}$`))
   })
 })
+
+describe('OperatorTenants — 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
+  it.each(['Admin 초대 링크 만들기', '정지', '삭제'])('「%s」 요청이 끝나기 전에는 그 조직의 버튼이 모두 비활성이다', async (name) => {
+    const rows = [
+      { id: 't1', name: '첫째', slug: 'a', is_active: true, created_at: null, active_admin_count: 1 },
+      { id: 't2', name: '둘째', slug: 'b', is_active: true, created_at: null, active_admin_count: 1 },
+    ]
+    globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
+      init?.method && init.method !== 'GET' ? new Promise(() => {}) : Promise.resolve(reply(200, rows))) as unknown as typeof fetch
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<OperatorTenants />)
+    const row = (await screen.findByText('첫째')).closest('tr')!
+
+    await userEvent.click(within(row).getByRole('button', { name }))
+
+    within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
+    within(screen.getByText('둘째').closest('tr')!).getAllByRole('button').forEach((b) => expect(b).toBeEnabled())
+  })
+})

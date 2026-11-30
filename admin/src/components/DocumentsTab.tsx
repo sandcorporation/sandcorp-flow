@@ -11,6 +11,7 @@ import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/docu
 import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
 import { useLoad } from '../lib/useLoad'
 import LoadError from './LoadError'
+import { useRowBusy } from '../lib/useRowBusy'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
@@ -22,6 +23,7 @@ const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = {
 type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
 
 export default function DocumentsTab() {
+  const { isRowBusy, runRow } = useRowBusy()
   // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
   const docList = useLoad<DocumentOut[]>(listDocuments, [])
   const docs = docList.data ?? []
@@ -186,14 +188,14 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         <Input aria-label="문서 레이블 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && saveEdit(d.id)} autoFocus />
-                        <Button size="sm" data-testid="save-label" onClick={() => saveEdit(d.id)}>저장</Button>
-                        <Button size="sm" variant="destructive" onClick={() => { setEditingId(null); setEditLabel('') }}>취소</Button>
+                          onKeyDown={e => e.key === 'Enter' && runRow(d.id, () => saveEdit(d.id))} autoFocus />
+                        <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => saveEdit(d.id))}>저장</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => { setEditingId(null); setEditLabel('') }}>취소</Button>
                       </span>
                     ) : (
                       <span className="flex items-center gap-2">
                         {d.name}
-                        <button data-testid="edit-label" title="레이블 수정"
+                        <button data-testid="edit-label" title="레이블 수정" disabled={isRowBusy(d.id)}
                           className="cursor-pointer text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2" onClick={() => startEdit(d)}>✏️ 레이블 수정</button>
                       </span>
                     )}
@@ -203,10 +205,10 @@ export default function DocumentsTab() {
                     {d.error_message && <span className="ml-2 text-xs text-destructive">{d.error_message}</span>}
                   </TableCell>
                   <TableCell>
-                    <Button size="sm" variant="secondary" className="mr-2" onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
+                    <Button size="sm" variant="secondary" className="mr-2" disabled={isRowBusy(d.id)} onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
                       {chunkState !== undefined ? '청크 닫기' : '청크 보기'}
                     </Button>
-                    <Button size="sm" variant="destructive" onClick={() => handleDelete(d.id)}>삭제</Button>
+                    <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => handleDelete(d.id))}>삭제</Button>
                   </TableCell>
                 </TableRow>
                 {chunkState !== undefined && (

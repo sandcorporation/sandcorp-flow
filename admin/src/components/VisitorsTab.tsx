@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { useLoad } from '@/lib/useLoad'
 import { runAction } from '@/lib/failure'
 import LoadError from './LoadError'
+import { useRowBusy } from '../lib/useRowBusy'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
@@ -80,6 +81,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
 }
 
 function MemoryEditor({ visitorId }: { visitorId: string }) {
+  const { isRowBusy, runRow } = useRowBusy()
   const list = useLoad<MemoryOut[]>(async () => {
     const data = await listMemories(visitorId)
     return Array.isArray(data) ? data : []
@@ -100,14 +102,10 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   }
 
   const handleUpdate = async (mem: MemoryOut) => {
-    setError('')
-    try {
-      const updated = await updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value })
-      setMemories(m => m.map(x => x.id === mem.id ? updated : x))
-      setEditing(null)
-    } catch (e) {
-      setError((e as Error).message)
-    }
+    const r = await runAction(() => updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value }), setError, { fallback: 'Memory를 저장하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
+    setMemories(m => m.map(x => x.id === mem.id ? r.value : x))
+    setEditing(null)
   }
 
   if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
@@ -133,13 +131,13 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
               <TableCell>
                 {editing?.id === m.id ? (
                   <>
-                    <Button size="sm" onClick={() => handleUpdate(editing!)}>저장</Button>
-                    <Button size="sm" variant="ghost" className="ml-1" onClick={() => startEditing(null)}>취소</Button>
+                    <Button size="sm" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleUpdate(editing!))}>저장</Button>
+                    <Button size="sm" variant="ghost" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => startEditing(null)}>취소</Button>
                   </>
                 ) : (
                   <>
-                    <Button size="sm" variant="outline" onClick={() => startEditing({ ...m })}>수정</Button>
-                    <Button size="sm" variant="destructive" className="ml-1" onClick={() => handleDelete(m.id)}>삭제</Button>
+                    <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => startEditing({ ...m })}>수정</Button>
+                    <Button size="sm" variant="destructive" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleDelete(m.id))}>삭제</Button>
                   </>
                 )}
               </TableCell>

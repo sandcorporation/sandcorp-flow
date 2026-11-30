@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
@@ -107,5 +107,28 @@ describe('방문자를 바꾼 뒤의 Memory 편집', () => {
     await userEvent.click(await screen.findByRole('button', { name: '수정' }))
     expect(screen.getByRole('textbox', { name: '기억 키' })).toHaveValue('a')
     expect(screen.getByRole('textbox', { name: '기억 값' })).toHaveValue('1')
+  })
+})
+
+describe('방문자 Memory 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
+  function stubPendingWrites() {
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') return new Promise<Response>(() => {})
+      return Promise.resolve(json(url.endsWith('/memory/') ? [{ id: 'm1', key: 'a', value: '1' }] : []))
+    }))
+  }
+  const open = () => render(
+    <MemoryRouter initialEntries={['/tenant/visitors/v1']}>
+      <Routes><Route path="/tenant/visitors/:visitorId" element={<VisitorsTab />} /></Routes>
+    </MemoryRouter>,
+  )
+
+  it.each([['삭제', null], ['저장', '수정']])('「%s」 요청 중에는 그 행의 버튼이 모두 비활성이다', async (name, before) => {
+    stubPendingWrites()
+    open()
+    const row = (await screen.findByText('a')).closest('tr')!
+    if (before) await userEvent.click(within(row).getByRole('button', { name: before }))
+    await userEvent.click(within(row).getByRole('button', { name: name as string }))
+    within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
   })
 })

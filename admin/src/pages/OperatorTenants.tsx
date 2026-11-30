@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { useRowBusy } from '../lib/useRowBusy'
 
 type AdminInvite = { name: string; url: string }
 type CreatedKey = { name: string; key: string; inviteUrl: string }
@@ -25,6 +26,7 @@ export default function OperatorTenants() {
   const [ownerlessOnly, setOwnerlessOnly] = useState(false)
   const [invite, setInvite] = useState<AdminInvite | null>(null)
   const [error, setError] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
 
   const load = list.reload
 
@@ -114,9 +116,9 @@ export default function OperatorTenants() {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{t.created_at ? new Date(t.created_at).toLocaleDateString('ko') : '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
-                  {t.is_active && <Button size="sm" variant="outline" onClick={() => handleInvite(t)}>Admin 초대 링크 만들기</Button>}
-                  {t.is_active && <Button size="sm" variant="destructive" onClick={() => handleSuspend(t)}>정지</Button>}
-                  <Button size="sm" variant="destructive" onClick={() => handleDelete(t)}>삭제</Button>
+                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>Admin 초대 링크 만들기</Button>}
+                  {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}
+                  <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleDelete(t))}>삭제</Button>
                 </TableCell>
               </TableRow>
             ))}

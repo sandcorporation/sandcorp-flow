@@ -2,6 +2,7 @@
 # 시험의 고정 시간 대기를 막는다(#259). docker 없이 1초 안에 끝난다(pre-commit 훅이 부른다).
 #
 # 막는 것: waitForTimeout, networkidle, setTimeout/setInterval, sleep(, 그리고 시험 한도를 올리는 test.setTimeout/test.slow/configure({ timeout })(#257, 3초 한도)
+# 같이 막는 것: 클릭·입력 바로 다음 줄의 reload(#417)
 # 대상: e2e/tests, admin/src·widget/src 의 *.test.* / *.spec.*
 # 사건(응답·요소·화면 안정)을 기다린다 — e2e/tests/settle.js 의 settled·trackRequests, web-first 단언, waitForResponse,
 # vitest 는 findBy*/waitFor, 시간 로직은 vi.useFakeTimers.
@@ -19,4 +20,17 @@ if [ -n "$hits" ]; then
   echo "$hits"
   exit 1
 fi
-echo "✓ 고정 시간 대기 없음"
+# 동작 바로 다음 줄의 새로고침(#417): 동작이 보낸 요청이 서버에 닿기 전에 새로고침이 끊는다. 사이에 그 결과(waitForResponse·web-first 단언)를 둔다.
+# shellcheck disable=SC2086
+cut=$(awk '
+  FNR == 1 { prev = "" }
+  /^[[:space:]]*(\/\/.*)?$/ { next }
+  /\.reload\(/ && !/wait-ok:/ && prev ~ /\.(click|dblclick|press|tap|check|uncheck|setChecked|selectOption|setInputFiles|dragTo)\(/ { print FILENAME ":" FNR ":" $0 }
+  { prev = $0 }
+' $files)
+if [ -n "$cut" ]; then
+  echo "✗ 동작 바로 다음에 새로고침합니다(#417). 동작 전에 건 waitForResponse 나 바뀐 화면을 기다린 뒤 새로고침하세요:"
+  echo "$cut"
+  exit 1
+fi
+echo "✓ 고정 시간 대기 없음 · 동작 직후 새로고침 없음"

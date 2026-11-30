@@ -13,6 +13,7 @@ import Markdown from './Markdown'
 import LoadError from './LoadError'
 import { useLoad } from '@/lib/useLoad'
 import FlowFilter from './FlowFilter'
+import { useRowBusy } from '../lib/useRowBusy'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
@@ -52,8 +53,9 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null; syncKey?: number }) {
+function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: EscalationOut; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number }) {
   const [msg, setMsg] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
   // 앞 대화를 못 받으면 「대화 내역 없음」이 아니라 오류와 「다시 시도」를 보인다(#412).
@@ -76,7 +78,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
 
   const handleClaim = async () => {
     const res = await claimEscalation(esc.id) // failure-ok: 「수락하기」 실패 처리는 #409(hold) 몫
-    if (res.status === 200 || res.ok) onUpdate()
+    if (res.status === 200 || res.ok) await onUpdate()
     else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
   }
 
@@ -113,7 +115,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
   const handleResolve = async () => {
     const res = await resolveEscalation(esc.id)
     if (!res.ok) alert(escalationActionError(res.status))
-    onUpdate()
+    await onUpdate()
   }
 
   const isPending = esc.status === 'pending'
@@ -138,7 +140,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
               : <ChatHistory messages={messages} />}
         </div>
 
-        {isPending && <Button size="sm" onClick={handleClaim}>수락하기</Button>}
+        {isPending && <Button size="sm" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>}
 
         {isClaimed && (
           <div className="space-y-2">
@@ -149,7 +151,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
             </div>}
             {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
-            <Button size="sm" variant="outline" onClick={handleResolve}>AI에게 넘기기</Button>
+            <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
           </div>
         )}
       </CardContent>
