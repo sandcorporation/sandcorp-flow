@@ -65,6 +65,23 @@ describe('ChatWidget (주입 트랜스포트)', () => {
     expect(userBubble).toHaveTextContent('**평문** 질문')
   })
 
+  it('모든 말풍선(방문자·AI·상담원·시스템·흘러오는 답)은 긴 낱말을 말풍선 안에서 접는다', () => {
+    const { es, transport } = makeTransport()
+    const { container } = render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => {
+      es.emit('connected', {
+        session_id: 's1',
+        history: ['user', 'assistant', 'human_agent', 'system'].map(role => ({ role, content: 'A'.repeat(200) })),
+      })
+      es.emit('token', { content: 'B'.repeat(200) })
+    })
+
+    for (const role of ['user', 'assistant', 'human_agent', 'system']) {
+      expect(container.querySelector<HTMLElement>(`[data-role="${role}"]`)!.style.overflowWrap).toBe('anywhere')
+    }
+    expect(screen.getByText('B'.repeat(200)).parentElement!.style.overflowWrap).toBe('anywhere')
+  })
+
   it('스트리밍 토큰이 누적되며 라이브로 마크다운 렌더된다(닫히면 서식)', () => {
     const { es, transport } = makeTransport()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)

@@ -346,6 +346,8 @@ const styles = {
     fontSize: role === 'system' ? '12px' : '14px',
     lineHeight: '1.5',
     whiteSpace: 'pre-wrap',
+    // 긴 URL·주문번호도 말풍선 안에서 접는다. 안쪽 Markdown 이 물려받는다(#400).
+    overflowWrap: 'anywhere',
     fontStyle: role === 'system' ? 'italic' : 'normal',
   }),
   cursor: {

@@ -1,5 +1,6 @@
 import io
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -27,12 +28,14 @@ def test_extract_main_content_strips_boilerplate():
     assert "회원가입" not in text
 
 
-def _serve_html(html: str):
-    """고정 HTML을 서빙하는 로컬 HTTP 서버를 띄우고 (url_base, server)를 반환한다."""
+def _serve_html(html: str, before_response: Callable[[], None] = lambda: None):
+    """고정 HTML을 서빙하는 로컬 HTTP 서버를 띄우고 (url_base, server)를 반환한다.
+    ``before_response``는 요청을 받고 응답하기 전에 실행한다."""
     body = html.encode("utf-8")
 
     class _H(BaseHTTPRequestHandler):
         def do_GET(self):
+            before_response()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
