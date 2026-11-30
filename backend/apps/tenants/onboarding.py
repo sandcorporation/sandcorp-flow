@@ -23,12 +23,11 @@ from apps.tenants.slug import is_valid_slug, normalize_slug
 MAX_NAME_LEN = 255
 RATE_WINDOW_SECONDS = 3600
 
-RejectReason = Literal["name_invalid", "slug_invalid", "name_taken", "slug_taken", "limit_reached"]
+RejectReason = Literal["name_invalid", "slug_invalid", "slug_taken", "limit_reached"]
 
 REJECT_MESSAGES: dict[RejectReason, str] = {
     "name_invalid": "조직 이름을 1~255자로 넣어 주세요.",
     "slug_invalid": "주소는 한글·영문·숫자와 하이픈(-)만 쓸 수 있어요(앞뒤·연속 하이픈, 예약어 제외).",
-    "name_taken": "이미 쓰는 조직 이름이에요.",
     "slug_taken": "이미 쓰는 주소예요.",
     "limit_reached": "한 계정으로 만들 수 있는 조직 수를 다 썼어요.",
 }
@@ -55,8 +54,7 @@ def create_tenant_for(user: User, name: str, slug: str) -> Membership:
         raise OnboardingRejected("slug_invalid")
     if Tenant.objects.filter(created_by=user).count() >= settings.TENANT_CREATE_LIMIT_PER_USER:
         raise OnboardingRejected("limit_reached")
-    if Tenant.objects.filter(name__iexact=clean_name).exists():
-        raise OnboardingRejected("name_taken")
+    # 조직 이름은 겹쳐도 된다 — 서비스 전체 유일은 slug(공개 주소)만이다(#402).
     if Tenant.objects.filter(slug__iexact=clean_slug).exists():
         raise OnboardingRejected("slug_taken")
     try:
@@ -68,9 +66,7 @@ def create_tenant_for(user: User, name: str, slug: str) -> Membership:
             ensure_default_flow(tenant.id)
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
     except IntegrityError:
-        # 검사와 저장 사이에 같은 이름·slug가 먼저 들어온 경우(unique 제약이 최종 판정).
-        if Tenant.objects.filter(name__iexact=clean_name).exists():
-            raise OnboardingRejected("name_taken") from None
+        # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정).
         raise OnboardingRejected("slug_taken") from None
 
 

@@ -84,13 +84,32 @@ def test_forged_ticket_is_rejected():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("name", ["기존 조직", "기존 조직".upper(), " 기존 조직 "])
-def test_duplicate_name_is_rejected_case_insensitively(name):
+def test_same_name_as_another_tenant_is_allowed_case_insensitively(name):
+    """조직 이름은 겹쳐도 된다 — 서비스 전체 유일은 slug(공개 주소)만이다(#402)."""
     import secrets
     from apps.tenants.models import Tenant
 
     Tenant.objects.create_with_key(name="기존 조직", raw_key=secrets.token_urlsafe(16))
     r = _create(_client_for(_member()), name=name, slug="fresh")
-    assert r.status_code == 409 and r.json()["reason"] == "name_taken"
+    assert r.status_code == 201
+    assert Tenant.objects.filter(name__iexact="기존 조직").count() == 2
+
+
+@pytest.mark.django_db
+def test_two_members_create_tenants_with_the_same_name_and_pick_them_by_slug():
+    """같은 이름 둘을 각자 만들고, 둘 다 가진 사람은 조직 고르기 목록에서 slug 로 구분한다(#402)."""
+    from apps.tenants.models import Membership, Tenant
+
+    alice, bob = _member("m_ALICE"), _member("m_BOB")
+    assert _create(_client_for(alice), name="모래상회", slug="morae-a").status_code == 201
+    assert _create(_client_for(bob), name="모래상회", slug="morae-b").status_code == 201
+    Membership.objects.create(user=alice, tenant=Tenant.objects.get(slug="morae-b"), role="member")
+
+    c = _client_for(alice)
+    listed = c.get("/api/auth/member/tenants").json()["tenants"]
+    assert sorted((t["tenant_name"], t["tenant_slug"]) for t in listed) == [
+        ("모래상회", "morae-a"), ("모래상회", "morae-b"),
+    ]
 
 
 @pytest.mark.django_db

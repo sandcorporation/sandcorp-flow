@@ -4,6 +4,7 @@
  * Sandcorp Flow API
  * OpenAPI spec version: 1.0.0
  */
+import type { TenantOutSlug } from './tenantOutSlug';
 
 export interface TenantOut {
   active_admin_count?: number;
@@ -11,4 +12,5 @@ export interface TenantOut {
   id: string;
   is_active: boolean;
   name: string;
+  slug?: TenantOutSlug;
 }

@@ -3,7 +3,6 @@ import secrets
 import uuid
 from typing import TYPE_CHECKING
 from django.db import models
-from django.db.models.functions import Lower
 from django.contrib.auth.models import AbstractUser
 
 
@@ -94,10 +93,6 @@ class Tenant(models.Model):
 
     class Meta:
         db_table = "tenants"
-        # 조직 이름 = 전역 unique 로그인 식별자(대소문자 무시 — ADR-0025)
-        constraints = [
-            models.UniqueConstraint(Lower("name"), name="uq_tenant_name_ci"),
-        ]
         indexes = [models.Index(fields=["kind", "try_expires_at"], name="tenants_kind_expires_idx")]
 
     @classmethod
