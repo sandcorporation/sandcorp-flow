@@ -1,6 +1,7 @@
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.conf import settings
 from django.urls import path
+from django.views.defaults import page_not_found
 from django.views.decorators.http import require_GET
 
 from sandcorp_authkit.resource import metadata_path
@@ -32,6 +33,19 @@ def embed_policy(request: HttpRequest) -> HttpResponse:
     response["X-Frame-Ancestors"] = frame_ancestors_for_uri(request.headers.get("X-Original-URI", ""))
     return response
 
+
+def not_found(request: HttpRequest, exception: Exception) -> HttpResponse:
+    """어느 경로에도 맞지 않는 요청(#368). ``/api/`` 아래는 API 404 꼴(``{detail}``)의 JSON 으로, 그 밖은 Django 기본으로 답한다.
+
+    문구는 nginx 정적 404(widget/public/404.html)·admin 404 화면(NotFoundPage)과 같다.
+    catch-all 경로가 아니라 handler404 라 ``APPEND_SLASH`` 리다이렉트는 그대로다. DEBUG=True 서버에선 Django 디버그 404 가 대신 뜬다.
+    """
+    if request.path_info.startswith("/api/"):
+        return JsonResponse({"detail": "페이지를 찾을 수 없습니다"}, status=404, json_dumps_params={"ensure_ascii": False})
+    return page_not_found(request, exception)
+
+
+handler404 = not_found
 
 urlpatterns = [
     path("api/", api.urls),

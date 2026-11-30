@@ -4,7 +4,7 @@
 #   bash scripts/ci/check.sh            # 전부
 #   CHECK_ONLY="backend vitest" bash scripts/ci/check.sh   # 일부만(lint backend vitest openapi nginx e2e)
 #
-# 단계(⑤는 ②~④와 나란히): ① 고정 대기 lint·deploy.sh 시험(가짜 docker) ② 백엔드 pytest(db·redis·fake-llm) ③ admin·widget vitest + widget typecheck
+# 단계(⑤는 ②~④와 나란히): ① 고정 대기 lint·deploy.sh 시험(가짜 docker) ② 백엔드 pytest(db·redis·fake-llm) ③ admin·widget vitest + typecheck
 #       ④ OpenAPI·orval 생성물 드리프트 ⑤ nginx 계약 시험 ⑥ e2e(Playwright)
 # - compose 프로젝트 이름을 이 실행만의 것(flow-check-…)으로 덮어 dev·로컬 시험 스택, 다른 검사와 겹치지 않는다.
 #   끝나면 그 프로젝트의 컨테이너·볼륨·구운 이미지를 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
@@ -78,8 +78,8 @@ if want backend; then
 fi
 
 if want vitest; then
-  t0="$(date +%s)"; echo "== ③ admin vitest"
-  node_run admin 'npm run test:run -- --reporter=dot'
+  t0="$(date +%s)"; echo "== ③ admin typecheck · vitest"
+  node_run admin 'npm run typecheck && npm run test:run -- --reporter=dot'
   echo "== ③ widget vitest · typecheck"
   node_run widget 'npm run typecheck && npm run test:run -- --reporter=dot'
   lap ③
