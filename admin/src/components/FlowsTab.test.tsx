@@ -135,14 +135,13 @@ describe('FlowsTab — 배포 요청', () => {
     expect(screen.queryByRole('region', { name: '배포 요청' })).toBeNull()
   })
 
-  it('Member 는 요청을 볼 수 있지만 승인·거절은 꺼진다', async () => {
+  it('Member 는 배포 요청 목록을 부르지 않고(403 자리) 구획도 없다, 흐름 행의 승인 대기 표시는 남는다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('member')
-    fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ()], me })
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, flows: [F({ has_pending_request: true })], requests: [REQ()], me })
     renderList()
-    const region = within(await screen.findByRole('region', { name: '배포 요청' }))
-    expect(await region.findByRole('button', { name: '승인' })).toBeDisabled()
-    expect(region.getByRole('button', { name: '거절' })).toBeDisabled()
-    expect(region.getByText(/관리자만/)).toBeInTheDocument()
+    expect(await screen.findByText('승인 대기')).toBeInTheDocument()
+    expect(fake.calls.some((c) => c.path.includes('/deploy-requests/'))).toBe(false)
+    expect(screen.queryByRole('region', { name: '배포 요청' })).toBeNull()
   })
 })
 
