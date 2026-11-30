@@ -9,6 +9,7 @@
 #   리눅스에선 컨테이너를 호스트 uid:gid로 돌려, 마운트 안에 root 소유 파일(media/ 등)을 남기지 않는다.
 # - 종료 시(성공/실패/중단 무관) db/redis(/ollama) 테스트 컨테이너를 stop한다.
 #   stop이라 다음 실행은 start로 빠르게 재개된다(워밍업 회피).
+# - compose 프로젝트 이름은 체크아웃마다 다르다(scripts/compose-project.sh, #386) — 다른 워크트리의 실행과 겹치지 않는다.
 # - e2e 서비스(api-e2e 등)는 별도 워크플로우이므로 건드리지 않는다.
 #
 # 사용법:
@@ -18,6 +19,8 @@
 #   TEST_REAL_EMBEDDING=1 bash scripts/test.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/compose-project.sh
+flow_compose_env test
 
 COMPOSE_FILES=(-f docker-compose.test.yml)
 INFRA=(test db-test redis-test fake-llm)
