@@ -3,7 +3,7 @@ from typing import List, Literal
 from ninja import Router, Schema
 from urllib.parse import urlencode
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -596,14 +596,25 @@ def operator_logout_all(request, response: HttpResponse):
     return 200, {"detail": "logged out everywhere"}
 
 
-@operator_router.post("/tenants/", response={201: TenantCreatedOut}, auth=operator_auth)
+@operator_router.post("/tenants/", response={201: TenantCreatedOut, 409: dict}, auth=operator_auth)
 def create_tenant(request, body: TenantIn):
     from apps.flows.defaults import ensure_default_flow
+    from apps.tenants.onboarding import REJECT_MESSAGES
 
+    # 이름은 대소문자 무시 유일(uq_tenant_name_ci) — 온보딩의 이름 중복과 같은 응답.
+    name_taken = 409, {"detail": REJECT_MESSAGES["name_taken"], "reason": "name_taken"}
+    if Tenant.objects.filter(name__iexact=body.name).exists():
+        return name_taken
     raw_key = secrets.token_urlsafe(32)
-    with transaction.atomic():
-        tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
-        ensure_default_flow(tenant.id)
+    try:
+        with transaction.atomic():
+            tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
+            ensure_default_flow(tenant.id)
+    except IntegrityError:
+        # 검사와 저장 사이에 같은 이름이 먼저 들어온 경우(유일 제약이 최종 판정).
+        if Tenant.objects.filter(name__iexact=body.name).exists():
+            return name_taken
+        raise
     invite, raw_invite = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {
         "id": str(tenant.id),
@@ -626,9 +637,9 @@ def _tenant_out(t: Tenant, active_admin_count: int) -> dict:
 def list_tenants(request):
     # 활성 Admin 수는 한 쿼리로 센다(N+1 금지).
     # 체험·도서관 테넌트(#134)는 운영자 목록에 나오지 않는다.
-    from apps.tenants.try_tenant import HIDDEN_KINDS
+    from apps.tenants.try_tenant import operator_tenants
 
-    tenants = Tenant.objects.exclude(kind__in=HIDDEN_KINDS).annotate(
+    tenants = operator_tenants().annotate(
         _admins=Count(
             "memberships",
             filter=Q(memberships__role=Membership.ROLE_ADMIN, memberships__is_active=True),
@@ -637,9 +648,16 @@ def list_tenants(request):
     return [_tenant_out(t, t._admins) for t in tenants]  # type: ignore[attr-defined]  # annotate 필드
 
 
+def _operator_tenant_or_404(tenant_id: str) -> Tenant:
+    """목록과 같은 조회 조건 — 숨은 종류(체험·도서관)는 id를 알아도 404다(#369)."""
+    from apps.tenants.try_tenant import operator_tenants
+
+    return get_object_or_404(operator_tenants(), id=tenant_id)
+
+
 @operator_router.patch("/tenants/{tenant_id}/suspend", response={200: TenantOut}, auth=operator_auth)
 def suspend_tenant(request, tenant_id: str):
-    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant = _operator_tenant_or_404(tenant_id)
     tenant.is_active = False
     tenant.save()
     admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
@@ -656,7 +674,7 @@ class AdminInviteOut(Schema):
 )
 def operator_admin_invite(request, tenant_id: str):
     """주인 없는 Tenant(또는 추가 Admin)를 위한 Admin 초대 링크(7일·1회용). 테넌트 생성 때와 같은 경로."""
-    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant = _operator_tenant_or_404(tenant_id)
     if not tenant.is_active:
         return 400, {"detail": "정지된 Tenant에는 초대를 만들 수 없습니다"}
     invite, raw = create_invite(tenant, Membership.ROLE_ADMIN)
@@ -665,8 +683,9 @@ def operator_admin_invite(request, tenant_id: str):
 
 @operator_router.delete("/tenants/{tenant_id}", response={204: None}, auth=operator_auth)
 def delete_tenant(request, tenant_id: str):
-    tenant = get_object_or_404(Tenant, id=tenant_id)
-    tenant.delete()
+    from apps.tenants.purge import purge_tenant
+
+    purge_tenant(_operator_tenant_or_404(tenant_id).id)
     return 204, None
 
 

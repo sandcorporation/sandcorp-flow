@@ -8,6 +8,7 @@ import type {
   AppsMemoryApiListVisitorSessionsParams,
   AppsMemoryApiListVisitorsParams,
   DetailOut,
+  MemoryErrorOut,
   MemoryIn,
   MemoryOut,
   VisitorOut,
@@ -144,13 +145,20 @@ export type appsMemoryApiUpdateMemoryResponse200 = {
   data: MemoryOut
   status: 200
 }
+
+export type appsMemoryApiUpdateMemoryResponse409 = {
+  data: MemoryErrorOut
+  status: 409
+}
     
 export type appsMemoryApiUpdateMemoryResponseSuccess = (appsMemoryApiUpdateMemoryResponse200) & {
   headers: Headers;
 };
-;
+export type appsMemoryApiUpdateMemoryResponseError = (appsMemoryApiUpdateMemoryResponse409) & {
+  headers: Headers;
+};
 
-export type appsMemoryApiUpdateMemoryResponse = (appsMemoryApiUpdateMemoryResponseSuccess)
+export type appsMemoryApiUpdateMemoryResponse = (appsMemoryApiUpdateMemoryResponseSuccess | appsMemoryApiUpdateMemoryResponseError)
 
 export const getAppsMemoryApiUpdateMemoryUrl = (visitorId: string,
     memoryId: string,) => {
