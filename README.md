@@ -67,7 +67,7 @@ Tenant마다 하나의 지식그래프가 Neo4j에 저장됩니다. 모든 노�
 소스는 **파일 업로드**(PDF·TXT·이미지·**Excel xlsx/xls**)와 **웹 URL**(명시적, 재귀 크롤 아님) 두 가지입니다(Document Source로 분기).
 
 1. **텍스트 추출**: PDF는 PyMuPDF로 추출하되 **단어 수 부족 또는 깨진 추출(Garbled Extraction, mojibake) 감지 시 OCR로 재추출**([ADR-0009](./docs/adr/0009-garbled-extraction-ocr-not-llm-cleanup.md) — LLM 정제가 아니라 픽셀 재인식). OCR 엔진은 **OCRBackend 포트** 뒤의 per-Tenant Vision Provider(전사 가드레일+temp 0) 하나다 — 미설정이면 OCR이 필요한 순간 설정 안내 오류(짧지만 정상인 PDF 텍스트 레이어는 그대로 사용)([ADR-0020](./docs/adr/0020-vision-ocr-replaces-paddle.md)). 이미지는 OCR, TXT는 그대로, **Excel은 시트별 헤더-키 행별 텍스트로 평탄화**, **웹은 URL을 fetch해 메인 콘텐츠 추출**(보일러플레이트 제거).
-2. **Entity/관계 추출**: 추출 텍스트를 **추출 LLM**(Tenant Provider 또는 플랫폼 기본)에 구조화 출력으로 보내 `(entities, relations)`를 받습니다. 추출은 **해당 문서 내부만** 봅니다. 문서 레이블 Mention을 시드하고, 추출된 각 Mention을 `mentions` 관계로 연결합니다(이름 병합 없이 — 동치는 재구축 단계에서 `SAME_AS`로).
+2. **Entity/관계 추출**: 추출 텍스트를 **추출 LLM**(Tenant Provider 또는 플랫폼 기본)에 구조화 출력으로 보내 `(entities, relations)`를 받습니다. 추출은 **해당 문서 내부만** 봅니다. 문서 레이블 Mention을 시드하고, 추출된 각 Mention을 `mentions` 관계로 연결합니다(이름 병합 없이 — 동치는 재구축 단계에서 `SAME_AS`로). 처리 중에 레이블을 바꾸면 레이블 Mention은 그래프를 쓰는 시점의 최신 레이블로 시드합니다. 처리 작업과 레이블 수정은 `Document`의 자기 칸만 저장해 서로의 값을 되돌리지 않습니다.
 3. **임베딩**: Mention(`name+description`)과 Text Unit을 **Tenant Embedding Provider**(미설정 시 dev=`OLLAMA_BASE_URL`: 기본 `fake_llm` 가짜, 켜면 ollama `bge-m3`)로 배치 임베딩해 **per-Tenant 벡터 인덱스**에 저장합니다. 인덱스 차원은 Tenant의 임베딩 모델에 맞춰지고, Tenant마다 라벨·인덱스가 격리됩니다([ADR-0012](./docs/adr/0012-per-tenant-llm-embedding-providers.md)).
 4. **신선도 표시**: 그래프가 바뀌었으므로 `stale`로 표시됩니다. **Entity Resolution(SAME_AS)**은 전역 연산이라 업로드마다 돌리지 않고 **배치/트리거**로 재구축합니다([ADR-0008](./docs/adr/0008-incremental-ingest-batched-community-rebuild.md), [ADR-0016](./docs/adr/0016-remove-global-search-keep-entity-resolution.md)).
 
