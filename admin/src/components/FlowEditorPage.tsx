@@ -92,13 +92,13 @@ export default function FlowEditorPage() {
   }
 
   const loadAccount = useCallback(() => {
-    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => {})
+    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => {}) // failure-ok: 편집은 그대로 되고 배포 권한·승인 여부는 서버가 판정한다
   }, [backend])
   useEffect(loadAccount, [loadAccount])
 
   useEffect(() => {
     // 폼 틀(종류별 JSON 스키마). 못 받아도 「고급」 JSON 탭으로 편집할 수 있다.
-    backend.nodeSchemas().then(setSchemas).catch(() => {})
+    backend.nodeSchemas().then(setSchemas).catch(() => {}) // failure-ok: 폼 틀이 없어도 「고급」 JSON 탭으로 편집한다
   }, [backend])
 
   useEffect(() => {
@@ -123,7 +123,7 @@ export default function FlowEditorPage() {
       } catch (err) {
         const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
         pending.current -= 1
-        await load().catch(() => {})
+        await load().catch(() => {}) // failure-ok: 바로 아래에서 저장 실패를 알린다
         const kept = backend.keepsEditsOnFailure?.() ?? false // 세션 전 첫 저장 거절 — 고친 내용은 화면에 그대로 있다(#196)
         setSave({ state: 'failed', message: `저장하지 못했습니다${body?.detail ? `: ${body.detail}` : '.'} ${kept ? '고친 내용은 화면에 남아 있고, 다음에 고칠 때 다시 저장해 봅니다.' : '서버의 초안으로 다시 맞췄습니다.'}` })
       }
@@ -156,7 +156,7 @@ export default function FlowEditorPage() {
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
       requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
-      onChanged={() => { reloadMeta().catch(() => {}); loadAccount() }}
+      onChanged={() => { reloadMeta().catch(() => {}); loadAccount() }} // failure-ok: 결정은 끝났고 버전 목록 다시 읽기만 빠진다
     />
   ) : (
     <p className="text-xs text-muted-foreground">{backend.versionsNote}</p>

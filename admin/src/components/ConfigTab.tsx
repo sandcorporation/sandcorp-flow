@@ -146,7 +146,7 @@ export default function ConfigTab() {
 
   useEffect(() => {
     void loadConfig()
-    appsFlowsApiFlowsList().then(r => setFlows(r.data as unknown as FlowOut[])).catch(() => {}) // 못 받아도 카드는 기본 흐름 코드만 보인다
+    appsFlowsApiFlowsList().then(r => setFlows(r.data as unknown as FlowOut[])).catch(() => {}) // failure-ok: 못 받아도 카드는 기본 흐름 코드만 보인다
   }, [])
 
   const handleSave = async () => {

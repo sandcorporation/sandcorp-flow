@@ -47,10 +47,10 @@ export default function AgentsTab() {
 
   useEffect(() => {
     loadMembers().catch(() => setError('팀원 목록을 불러오지 못했습니다.'))
-    memberMe().then((me) => setMyId(me.id)).catch(() => {})
+    memberMe().then((me) => setMyId(me.id)).catch(() => {}) // failure-ok: 「(나)」 표시만 빠진다 — 목록·권한은 서버가 정한다
   }, [])
   // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
-  useEffect(() => { loadInvites().catch(() => {}) }, [isAdmin])
+  useEffect(() => { loadInvites().catch(() => setError('초대 목록을 불러오지 못했습니다.')) }, [isAdmin])
 
   const handleInvite = async (e: FormEvent) => {
     e.preventDefault()

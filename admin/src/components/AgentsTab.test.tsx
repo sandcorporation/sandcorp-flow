@@ -31,6 +31,13 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(await screen.findByText('(나)')).toBeInTheDocument()
   })
 
+  it('초대 목록을 못 받으면 「없음」처럼 두지 않고 알린다(#424)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.listInvites).mockRejectedValue(new HttpError(500, '/x'))
+    render(<AgentsTab />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('초대 목록을 불러오지 못했습니다.')
+  })
+
   it('관리자는 팀원을 관리자로 올릴 수 있다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.changeMemberRole).mockResolvedValue({} as any)
