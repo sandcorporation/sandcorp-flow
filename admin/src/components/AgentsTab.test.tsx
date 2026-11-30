@@ -95,6 +95,25 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(await screen.findByRole('button', { name: '복사됨' })).toBeInTheDocument()
   })
 
+  it('초대 링크 복사가 거부되면 실패 문구를 보이고 링크 칸을 선택해 둔다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    const url = 'http://flow/api/auth/authorize/member?invite=tok'
+    vi.mocked(api.createInvite).mockResolvedValue({ id: 'i1', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '', token: 'tok', url })
+    render(<AgentsTab />)
+    await screen.findByText('김관리')
+    await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
+    const input = await screen.findByLabelText<HTMLInputElement>('초대 링크')
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) }, configurable: true })
+
+    await user.click(screen.getByRole('button', { name: '복사' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
+    expect(input).toHaveFocus()
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(url)
+    expect(screen.queryByRole('button', { name: '복사됨' })).not.toBeInTheDocument()
+  })
+
   it('대기 중인 초대를 보여 주고 취소할 수 있다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.listInvites).mockResolvedValueOnce([
