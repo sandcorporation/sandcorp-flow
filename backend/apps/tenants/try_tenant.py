@@ -25,6 +25,7 @@ from typing import Literal
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.flows.example_seed import UnknownExample
@@ -92,6 +93,11 @@ def is_hidden(tenant_id: uuid.UUID | str) -> bool:
     return kind_of(tenant_id) in HIDDEN_KINDS
 
 
+def operator_tenants() -> QuerySet[Tenant]:
+    """Operator가 보고 다루는 테넌트(숨은 종류 제외). 목록·정지·삭제·Admin 초대가 같은 조회 조건을 쓴다(#369)."""
+    return Tenant.objects.exclude(kind__in=HIDDEN_KINDS)
+
+
 # ── 제약 ─────────────────────────────────────────────────────────────────────
 
 def forces_platform_key(tenant_id: uuid.UUID | str) -> bool:
@@ -138,9 +144,7 @@ def create_try_tenant(example_id: str, *, now: dt.datetime | None = None) -> Try
 def prune_expired(*, now: dt.datetime | None = None) -> int:
     """만료(``try_expires_at <= now``)된 체험 테넌트를 지우고 지운 수를 돌려준다(주기 작업 ``prune_try_tenants``).
 
-    Tenant FK로 걸린 것(설정·비밀·허용 도메인·흐름·버전·초안)은 연쇄로 지워진다. ``tenant_id`` 칸만 가진 표
-    (대화 세션 → 메시지·판단 기록·Escalation 연쇄, 방문자 메모리, 토큰 사용량, 문서)는 여기서 먼저 지운다 —
-    세션은 흐름 버전을 PROTECT로 잡고 있어 먼저 지워야 흐름이 지워진다. 감사용 event_store는 지우지 않는다.
+    지우는 순서는 ``purge.purge_tenant``(Operator 삭제와 같다). 감사용 event_store는 지우지 않는다.
     """
     now = now or timezone.now()
     ids = list(Tenant.objects.filter(kind=KIND_TRY, try_expires_at__lte=now).values_list("id", flat=True))
@@ -155,22 +159,13 @@ def prune_expired(*, now: dt.datetime | None = None) -> int:
 def delete_try_tenant(tenant_id: uuid.UUID) -> None:
     """체험 테넌트 하나를 테넌트째 지운다(정리·옮기기(#42)가 같이 쓴다). 체험 테넌트가 아니면 아무것도 지우지 않는다.
 
-    Tenant FK로 걸린 것(설정·비밀·허용 도메인·흐름·버전·초안·TrySession)은 연쇄로, ``tenant_id`` 칸만 가진 표는
-    여기서 먼저 지운다 — 대화 세션이 흐름 버전을 PROTECT로 잡고 있다. 바깥 트랜잭션이 있으면 그 안에서 돈다.
+    정리 순서는 Operator 삭제와 같은 ``purge.purge_tenant``다. 바깥 트랜잭션이 있으면 그 안에서 돈다.
     """
-    from apps.chat.models import ChatSession
-    from apps.memory.models import VisitorMemory
-    from apps.rag.models import Document
-    from apps.usage.models import TokenUsage
+    from apps.tenants.purge import purge_tenant
 
     with transaction.atomic():
-        if not Tenant.objects.filter(pk=tenant_id, kind=KIND_TRY).exists():
-            return
-        ChatSession.objects.filter(tenant_id=tenant_id).delete()
-        VisitorMemory.objects.filter(tenant_id=tenant_id).delete()
-        TokenUsage.objects.filter(tenant_id=tenant_id).delete()
-        Document.objects.filter(tenant_id=tenant_id).delete()
-        Tenant.objects.filter(pk=tenant_id, kind=KIND_TRY).delete()
+        if Tenant.objects.filter(pk=tenant_id, kind=KIND_TRY).exists():
+            purge_tenant(tenant_id)
 
 
 # ── 체험 도서관 ──────────────────────────────────────────────────────────────

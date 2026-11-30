@@ -57,7 +57,7 @@ import {
   appsUsageApiTenantUsage,
   appsUsageApiOperatorUsage,
 } from './generated/endpoints/usage/usage'
-import type { TenantUsageOut, OperatorUsageOut } from './generated/model'
+import type { TenantUsageOut, OperatorUsageOut, TenantCreatedOut } from './generated/model'
 import {
   appsRagApiListDocuments,
   appsRagApiUploadDocument,
@@ -114,8 +114,22 @@ export async function operatorLogoutAll() {
 export async function listTenants() {
   return (await appsTenantsApiListTenants()).data
 }
+export class TenantCreateError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TenantCreateError'
+  }
+}
 export async function createTenant(name: string) {
-  return (await appsTenantsApiCreateTenant({ name })).data
+  try {
+    return (await appsTenantsApiCreateTenant({ name })).data as TenantCreatedOut
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 409) {
+      const body = (e.body ?? {}) as { detail?: string }
+      throw new TenantCreateError(body.detail || '이미 쓰는 조직 이름이에요.')
+    }
+    throw e
+  }
 }
 export async function operatorAdminInvite(id: string) {
   // 백엔드가 응답 스키마를 선언하지 않아 생성 타입이 unknown이다 — 실제 응답은 {url}.
