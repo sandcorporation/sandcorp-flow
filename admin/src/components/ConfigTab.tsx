@@ -17,6 +17,8 @@ import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
+import LoadError from './LoadError'
+import { LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
@@ -60,6 +62,7 @@ export default function ConfigTab() {
   const isAdmin = useIsAdmin()  // Slug 변경·키 재발급은 Admin 전용(ADR-0025)
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyCopyFailed, setKeyCopyFailed] = useState(false)
   const newKeyRef = useRef<HTMLElement>(null)
@@ -132,12 +135,17 @@ export default function ConfigTab() {
     } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
   }
 
+  const loadConfig = async () => {
+    setLoadError('')
+    const r = await settle(getTenantConfig)
+    if (!r.ok) { setLoadError(failureMessage(r.error, LOAD_FAILED)); return }
+    setConfig(r.value)
+    setSlug(r.value.slug || '')   // 새로고침 시 저장된 slug를 입력에 복원
+    setLoading(false)
+  }
+
   useEffect(() => {
-    getTenantConfig().then(data => {
-      setConfig(data)
-      setSlug(data.slug || '')   // 새로고침 시 저장된 slug를 입력에 복원
-      setLoading(false)
-    })
+    void loadConfig()
     appsFlowsApiFlowsList().then(r => setFlows(r.data as unknown as FlowOut[])).catch(() => {}) // 못 받아도 카드는 기본 흐름 코드만 보인다
   }, [])
 
@@ -176,7 +184,9 @@ export default function ConfigTab() {
     if (!ok) selectContents(newKeyRef.current)
   }
 
-  if (loading) return <p className="text-sm text-muted-foreground">로딩 중...</p>
+  if (loading) return loadError
+    ? <LoadError message={loadError} onRetry={loadConfig} />
+    : <p className="text-sm text-muted-foreground">로딩 중...</p>
 
   const intro = SECTIONS.find(s => s.id === section)?.intro
 
@@ -248,7 +258,7 @@ export default function ConfigTab() {
                     onChange={e => setConfig(c => ({ ...c, scope_description: e.target.value }))}
                     placeholder="예: 주문·배송·반품·상품 문의" />
                   <p className={hint}>봇이 답해도 되는 주제예요. 이 범위 밖 질문은 거절합니다. (켜려면 필수)</p>
-                  {scopeError && <p className={errorCls}>{scopeError}</p>}
+                  {scopeError && <p role="alert" className={errorCls}>{scopeError}</p>}
                 </div>
                 <div className="space-y-2">
                   <Label>거절 문구 (선택)</Label>
@@ -276,7 +286,7 @@ export default function ConfigTab() {
               </div>
               <Input type="password" aria-label="OpenAI API Key" value={oneShotKey}
                 onChange={e => setOneShotKey(e.target.value)} placeholder="sk-..." />
-              {oneShotError && <p className={errorCls}>{oneShotError}</p>}
+              {oneShotError && <p role="alert" className={errorCls}>{oneShotError}</p>}
               <Button type="button" disabled={oneShotBusy || !oneShotKey.trim()} onClick={handleQuickSetup}>
                 {oneShotBusy ? '설정 중…' : '시작하기'}
               </Button>
@@ -332,7 +342,7 @@ export default function ConfigTab() {
                 <Button size="sm" variant="outline" type="button" onClick={loadLlmModels}>LLM 모델 불러오기</Button>
                 <span className="text-xs text-muted-foreground">provider에서 사용가능 모델을 조회해 아래 AI 모델 목록에 채웁니다.</span>
               </div>
-              {llmModelError && <p className={errorCls}>{llmModelError}</p>}
+              {llmModelError && <p role="alert" className={errorCls}>{llmModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>AI 모델</Label>
@@ -389,7 +399,7 @@ export default function ConfigTab() {
             </div>
             <div>
               <Button size="sm" variant="outline" type="button" onClick={loadEmbedModels}>Embedding 모델 불러오기</Button>
-              {embedModelError && <p className={errorCls}>{embedModelError}</p>}
+              {embedModelError && <p role="alert" className={errorCls}>{embedModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>Embedding 모델</Label>
@@ -439,7 +449,7 @@ export default function ConfigTab() {
             </div>
             <div>
               <Button size="sm" variant="outline" type="button" onClick={loadOcrModels}>OCR 모델 불러오기</Button>
-              {ocrModelError && <p className={errorCls}>{ocrModelError}</p>}
+              {ocrModelError && <p role="alert" className={errorCls}>{ocrModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>OCR 모델</Label>
@@ -585,7 +595,7 @@ export default function ConfigTab() {
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {
                 // 허용 사이트만 따로 저장한다(#248) — 검증 거절은 칸 안에 그대로 보인다. 아래 전체 저장도 같은 값을 되돌려 보낸다.
-                const saved = ((await updateTenantConfig({ embed_origins: origins })) as TenantConfigOut).embed_origins ?? []
+                const saved = ((await updateTenantConfig({ embed_origins: origins })) as TenantConfigOut).embed_origins ?? [] // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
                 setConfig(c => ({ ...c, embed_origins: saved }))
                 return saved
               }} />

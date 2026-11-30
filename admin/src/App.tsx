@@ -25,6 +25,7 @@ import TenantUsageTab from './components/TenantUsageTab'
 import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh } from './auth'
 import { setRole } from './roleStore'
+import { settle } from './lib/failure'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
@@ -76,12 +77,13 @@ export default function App() {
       .catch(() => {})
   }, [agentAuthed])
 
+  // 로그아웃 계열은 서버 응답과 무관하게 이 기기 상태를 지우고 로그인 화면으로 간다(#413) — api 가 access 를 지운다.
   const handleOperatorLogout = async () => {
-    await operatorLogout()
+    await settle(operatorLogout)
     setOperatorAuthed(false)
   }
   const handleOperatorLogoutAll = async () => {
-    await operatorLogoutAll()
+    await settle(operatorLogoutAll)
     setOperatorAuthed(false)
   }
 
@@ -99,16 +101,16 @@ export default function App() {
   }
   // 조직 바꾸기: 이 세션을 닫고 고객 진입으로 다시 간다. sandcorp 계정 세션이 살아 있어 곧장 조직 선택으로 돌아온다.
   const handleTenantSwitch = async () => {
-    await agentLogout()
+    await settle(agentLogout)
     endAgentSession()
     window.location.assign(memberLoginUrl())
   }
   const handleTenantLogout = async () => {
-    await agentLogout()
+    await settle(agentLogout)
     endAgentSession()
   }
   const handleTenantLogoutAll = async () => {
-    await agentLogoutAll()
+    await settle(agentLogoutAll)
     endAgentSession()
   }
 

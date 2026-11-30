@@ -5,6 +5,7 @@ import { appsFlowsApiFlowsList } from './generated/endpoints/flows/flows'
 import { setAccess, clearAccess, getAccess, onAccessChange } from './auth'
 import { HttpError } from './mutator'
 import { getRole, registerRoleLoader, setRole } from './roleStore'
+import { settle } from './lib/failure'
 
 import {
   appsTenantsApiOperatorLogout,
@@ -103,13 +104,12 @@ export const OPERATOR_LOGIN_PATH = '/api/auth/authorize'
 export function startOperatorLogin() {
   window.location.assign(`${BASE}${OPERATOR_LOGIN_PATH}`)
 }
+// 로그아웃은 서버가 거절해도(네트워크·5xx·만료 401) 이 기기의 로그인을 지운다(#413). 실패는 다시 던져 부르는 쪽이 안다.
 export async function operatorLogout() {
-  await appsTenantsApiOperatorLogout()
-  clearAccess('operator')
+  try { await appsTenantsApiOperatorLogout() } finally { clearAccess('operator') }
 }
 export async function operatorLogoutAll() {
-  await appsTenantsApiOperatorLogoutAll()
-  clearAccess('operator')
+  try { await appsTenantsApiOperatorLogoutAll() } finally { clearAccess('operator') }
 }
 export async function listTenants() {
   return (await appsTenantsApiListTenants()).data
@@ -198,14 +198,10 @@ export async function getTrial() {
   return (await appsTenantsApiGetTrial()).data as { state: TrialState; remaining: number; limit: number }
 }
 export async function agentLogout() {
-  await appsTenantsApiMemberLogout()
-  clearAccess('agent')
-  setRole(null)
+  try { await appsTenantsApiMemberLogout() } finally { clearAccess('agent'); setRole(null) }
 }
 export async function agentLogoutAll() {
-  await appsTenantsApiMemberLogoutAll()
-  clearAccess('agent')
-  setRole(null)
+  try { await appsTenantsApiMemberLogoutAll() } finally { clearAccess('agent'); setRole(null) }
 }
 // sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다).
 export const ACCOUNT_URL = 'https://auth.sandcorp.co.kr/account'
@@ -392,13 +388,11 @@ export async function claimEscalation(escalationId: string): Promise<{ status: n
     throw e
   }
 }
-/** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398). */
+/** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398).
+ *  화면 버튼 동작의 runAction 과 같은 settle 을 쓴다(#413). */
 async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
-  try {
-    return { status: (await call()).status, ok: true }
-  } catch (e) {
-    return { status: e instanceof HttpError ? e.status : 0, ok: false }
-  }
+  const r = await settle(call)
+  return { status: r.status, ok: r.ok }
 }
 export async function sendEscalationMessage(escalationId: string, content: string) {
   return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))
@@ -417,24 +411,56 @@ export async function getEscalationMessages(escalationId: string) {
 export interface StreamHandle {
   close: () => void
 }
-export function openEscalationStream(onEvent: (event: any) => void): StreamHandle {
+export type StreamStatus = 'open' | 'reconnecting'
+/** 재연결 간격(ms): 처음 1초, 실패할 때마다 두 배, 30초에서 멈춘다. */
+export const STREAM_RETRY_MS = { first: 1000, max: 30000 }
+const EVENT_SOURCE_CLOSED = 2 // EventSource.CLOSED — 시험 대역에도 같은 값
+
+/**
+ * 상담 콘솔 실시간 연결(#414). admin 에서 EventSource 를 여는 곳은 여기뿐이다(src/failureSource.test.ts).
+ * - 네트워크 끊김은 브라우저가 다시 붙지만, HTTP 오류(5xx·401) 응답이면 브라우저가 닫아 버린다 — 그때 간격을 늘려 가며
+ *   직접 다시 붙고, 붙을 때마다 최신 access 를 쓴다.
+ * - 끊기면 onStatus('reconnecting'), 다시 붙으면 onStatus('open') — 화면은 끊긴 사이의 말을 다시 받아 채운다.
+ */
+export function openEscalationStream(onEvent: (event: any) => void, onStatus?: (status: StreamStatus) => void): StreamHandle {
   let es: EventSource | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let delay = STREAM_RETRY_MS.first
+  let down = false
+  let closed = false
   const connect = () => {
+    clearTimeout(retry)
     if (es) es.close()
-    es = new EventSource(`${BASE}/api/tenant/escalations/stream?token=${getAccess('agent')}`)
-    es.onmessage = (e) => onEvent(JSON.parse(e.data))
-    es.addEventListener('hitl_new', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_new' }))
-    es.addEventListener('hitl_claimed', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_claimed' }))
-    es.addEventListener('hitl_resolved', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_resolved' }))
-    es.addEventListener('visitor_message', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'visitor_message' }))
+    if (closed) return
+    const cur = new EventSource(`${BASE}/api/tenant/escalations/stream?token=${getAccess('agent')}`)
+    es = cur
+    cur.onopen = () => {
+      delay = STREAM_RETRY_MS.first
+      if (down) { down = false; onStatus?.('open') }
+    }
+    cur.onerror = () => {
+      if (es !== cur || closed) return
+      if (!down) { down = true; onStatus?.('reconnecting') }
+      if (cur.readyState === EVENT_SOURCE_CLOSED) {
+        retry = setTimeout(connect, delay)
+        delay = Math.min(delay * 2, STREAM_RETRY_MS.max)
+      }
+    }
+    cur.onmessage = (e) => onEvent(JSON.parse(e.data))
+    cur.addEventListener('hitl_new', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_new' }))
+    cur.addEventListener('hitl_claimed', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_claimed' }))
+    cur.addEventListener('hitl_resolved', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_resolved' }))
+    cur.addEventListener('visitor_message', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'visitor_message' }))
     // presence delta(issue 138) — 세션 콘솔 활성 계층 라이브 갱신
-    es.addEventListener('session_connected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_connected' }))
-    es.addEventListener('session_disconnected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_disconnected' }))
+    cur.addEventListener('session_connected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_connected' }))
+    cur.addEventListener('session_disconnected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_disconnected' }))
   }
   connect()
   const unsubscribe = onAccessChange('agent', connect)
   return {
     close() {
+      closed = true
+      clearTimeout(retry)
       if (es) es.close()
       unsubscribe()
     },

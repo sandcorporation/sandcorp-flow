@@ -66,7 +66,7 @@ test.describe('흐름 임베드 관리', () => {
     await expect(page.getByTestId('flow-embed-code')).toContainText(`/chatbot/${t.slug}/`)
     await page.getByRole('button', { name: '코드 복사' }).click()
     const code = await page.evaluate(() => window.__copied)
-    expect(code).toMatch(new RegExp(`^<iframe src="[^"]+/chatbot/${t.slug}/[a-z0-9]{8}/"`))
+    expect(code).toMatch(new RegExp(`^<iframe title="채팅 상담" src="[^"]+/chatbot/${t.slug}/[a-z0-9]{8}/"`))
     const row = (await (await t.api.get('/api/tenant/flows/')).json()).find((f) => f.id === t.flow.id)
     expect(row.embed_enabled).toBe(true)
     expect(code).toContain(row.embed_key)

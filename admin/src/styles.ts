@@ -1,4 +1,4 @@
-// 인라인 스타일 묶음(OperatorLogin·MemoryTab). 색은 index.css 토큰(HMI 테마, ADR-0026)만 쓴다 — 하드코딩 색 금지.
+// 인라인 스타일 묶음(OperatorLogin). 색은 index.css 토큰(HMI 테마, ADR-0026)만 쓴다 — 하드코딩 색 금지.
 // shadcn식 이름(card·primary 등)이든 HMI 이름(ink·sunken 등)이든 Flow 전용 --flow-* 토큰으로 푼다.
 const FLOW: Record<string, string> = {
   card: 'surface', border: 'line', input: 'line', primary: 'accent', 'primary-foreground': 'accent-ink', secondary: 'raised',

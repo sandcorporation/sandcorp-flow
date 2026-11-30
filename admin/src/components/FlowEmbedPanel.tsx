@@ -83,7 +83,7 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
       )}
       <EmbedOriginsField origins={flow.embed_origins ?? []} canManage={canManage} emptyHint="비어 있음 — 테넌트 목록을 따름(설정 > 보안)."
         onSave={async (origins) => {
-          const next = (await appsFlowsApiFlowsSetEmbedOrigins(flow.id, { origins })).data as FlowOut
+          const next = (await appsFlowsApiFlowsSetEmbedOrigins(flow.id, { origins })).data as FlowOut // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
           onChange(next)
           return next.embed_origins ?? []
         }} />

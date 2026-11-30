@@ -52,7 +52,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   }
 
   const saveVersion = () => run(async () => {
-    const r = await appsFlowsApiFlowsSaveVersion(flowId, { note: note.trim() || null })
+    const r = await appsFlowsApiFlowsSaveVersion(flowId, { note: note.trim() || null }) // failure-ok: run() 이 catch 해 문구를 보인다
     const created = (r.data as unknown as { created: boolean }).created
     if (created) setNote('')  // 중복 가드로 새 버전이 안 생겼으면 적은 메모를 남겨 다음 저장에 쓴다(#103)
     return created ? '' : '초안이 마지막 버전과 같아 새 버전을 만들지 않았습니다.'
@@ -61,12 +61,12 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   const deploy = (version: number) => {
     setConfirming(null)
     return run(async () => {
-      const r = await appsFlowsApiFlowsDeploy(flowId, { version })
+      const r = await appsFlowsApiFlowsDeploy(flowId, { version }) // failure-ok: run() 이 catch 해 문구를 보인다
       return (r.data as unknown as { deployed: boolean }).deployed ? '' : `v${version} 배포를 요청했습니다. 다른 관리자의 승인을 기다립니다.`
     }, '배포하지 못했습니다.')
   }
   const askDeploy = (version: number) => (needsTestConfirm(testedTurns) ? setConfirming(version) : deploy(version))
-  const rollback = () => run(async () => { await appsFlowsApiFlowsRollback(flowId) }, '되돌리지 못했습니다.')
+  const rollback = () => run(async () => { await appsFlowsApiFlowsRollback(flowId) }, '되돌리지 못했습니다.') // failure-ok: run() 이 catch 해 문구를 보인다
 
   const rb = rollbackState(versions, deployedVersion)
   const rbDisabled = busy || !canDeploy || rb.disabled

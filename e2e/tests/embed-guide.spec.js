@@ -53,7 +53,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
     // 복사 → 앱이 clipboard 에 쓴 값. 비밀 값은 없다.
     await page.getByRole('button', { name: '임베드 코드 복사' }).click()
     const code = await page.evaluate(() => window.__copied)
-    expect(code).toMatch(/^<iframe src="[^"]+\/chatbot\/[^"]+\/"/)
+    expect(code).toMatch(/^<iframe title="채팅 상담" src="[^"]+\/chatbot\/[^"]+\/"/)
     expect(code).toContain('allow="microphone"')
     expect(code).not.toMatch(/token|key|secret/i)
 

@@ -1,5 +1,7 @@
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useLoad } from '@/lib/useLoad'
+import LoadError from './LoadError'
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
@@ -17,10 +19,9 @@ const TOOLTIP_BOX = { whiteSpace: 'normal' as const, overflowWrap: 'anywhere' as
 const PERIODS = [{ d: 7, label: '7일' }, { d: 30, label: '30일' }, { d: 90, label: '90일' }]
 
 export default function TenantUsageTab() {
-  const [data, setData] = useState<TenantUsageOut | null>(null)
   const [days, setDays] = useState(30)
-
-  useEffect(() => { tenantUsage(days).then(setData) }, [days])
+  // 기간이 바뀌면 앞 기간 숫자를 비운다 — 실패해도 새 기간 버튼 아래 옛 숫자가 남지 않는다.
+  const { data, error, reload } = useLoad<TenantUsageOut>(() => tenantUsage(days), [days])
 
   return (
     <div className="space-y-4">
@@ -32,7 +33,9 @@ export default function TenantUsageTab() {
         ))}
       </div>
 
-      {!data ? (
+      {error ? (
+        <LoadError className="py-8" message={error} onRetry={reload} />
+      ) : !data ? (
         <p className="py-8 text-center text-sm text-muted-foreground">불러오는 중…</p>
       ) : (
         <>

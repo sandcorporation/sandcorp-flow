@@ -5,6 +5,8 @@ import type { SessionMessageOut } from '../generated/model'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import Markdown from './Markdown'
+import LoadError from './LoadError'
+import { useLoad } from '@/lib/useLoad'
 
 const ROLE_LABEL: Record<string, string> = { user: 'Visitor', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = {
@@ -90,9 +92,10 @@ export function ChatHistory({ messages, retrievals }: { messages: SessionMessage
 }
 
 function CheckpointView({ sessionId }: { sessionId: string }) {
-  const [data, setData] = useState<unknown>(undefined)
-  useEffect(() => { getSessionCheckpoint(sessionId).then(setData) }, [sessionId])
+  // 404 는 api 가 null(AI 호출 내역 없음)로 바꾼다. 그 밖의 실패는 오류와 「다시 시도」(#412).
+  const { data, error, reload } = useLoad<unknown>(() => getSessionCheckpoint(sessionId), [sessionId])
 
+  if (error) return <LoadError message={error} onRetry={reload} />
   if (data === undefined) return <p className="text-sm text-muted-foreground">불러오는 중...</p>
   if (data === null) return <p className="text-sm text-muted-foreground">이 세션은 AI 호출 내역이 없습니다.</p>
 
@@ -105,12 +108,10 @@ function CheckpointView({ sessionId }: { sessionId: string }) {
 
 export default function SessionDetail({ sessionId, onBack }: { sessionId: string; onBack: () => void }) {
   const [subTab, setSubTab] = useState('history')
-  const [messages, setMessages] = useState<SessionMessageOut[]>([])
-  const [retrievals, setRetrievals] = useState<RetrievalTurn[]>([])
-
-  useEffect(() => {
-    getSessionMessages(sessionId).then(data => setMessages(Array.isArray(data) ? data : []))
-    getSessionRetrievals(sessionId).then(data => setRetrievals(data ?? []))
+  // 메시지·검색 내역을 함께 받는다. 실패를 「대화 내역 없음」으로 보이지 않는다(#412).
+  const history = useLoad(async () => {
+    const [messages, retrievals] = await Promise.all([getSessionMessages(sessionId), getSessionRetrievals(sessionId)])
+    return { messages: Array.isArray(messages) ? (messages as SessionMessageOut[]) : [], retrievals: retrievals ?? [] }
   }, [sessionId])
 
   return (
@@ -127,7 +128,11 @@ export default function SessionDetail({ sessionId, onBack }: { sessionId: string
       </div>
 
       <div data-log-scroll className="max-h-[480px] overflow-y-auto">
-        {subTab === 'history' && <ChatHistory messages={messages} retrievals={retrievals} />}
+        {subTab === 'history' && (history.error
+          ? <LoadError message={history.error} onRetry={history.reload} />
+          : !history.data
+            ? <p className="text-sm text-muted-foreground">불러오는 중...</p>
+            : <ChatHistory messages={history.data.messages} retrievals={history.data.retrievals} />)}
         {subTab === 'checkpoint' && <CheckpointView sessionId={sessionId} />}
       </div>
     </div>
