@@ -399,7 +399,8 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 | `GET /api/tenant/trial/` | 멤버 | 체험 상태 `byok`·`trial`·`exhausted`·`unavailable`·`platform_default` + 남은 턴 |
 | `POST /api/auth/webhook` | HMAC 서명(`X-Sandcorp-Signature`) | sandcorp-auth 웹훅 — `user.deleted`: 사용자·멤버십·세션 삭제(ADR-0028 「탈퇴」), `user.merged {from_sub, to_sub}`: from 사용자의 멤버십·작성 기록을 to로 옮기고 from 행 삭제(「계정 합치기」, 손으로는 `manage.py merge_auth_user --from-sub X --to-sub Y [--dry-run]`) |
 | `POST /api/operator/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / Operator | Flow 세션 회전·폐기 |
-| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크) |
+| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 대소문자 무시 유일 — 겹치면 409 `name_taken`(온보딩과 같은 문구) |
+| `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·Admin 초대·삭제. 넷 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
 | `GET /.well-known/oauth-protected-resource` | 없음 | 보호 리소스 메타데이터(RFC 9728) |
 | `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기 |
 | `GET /api/tenant/members/` · `PATCH …/{id}/role` · `PATCH …/{id}/deactivate` · `GET …/me` | 멤버(관리는 Admin) / TENANT_KEY | 팀원 목록·역할·비활성화(마지막 Admin 보호) |
