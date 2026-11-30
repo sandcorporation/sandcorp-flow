@@ -111,6 +111,7 @@ def test_send_message_saves_human_agent_role(client, tenant_with_key, tenant_adm
     esc = _make_escalation(session)
 
     _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
     resp = client.post(
         f"/api/tenant/escalations/{esc.id}/message",
         {"content": "안녕하세요, 상담원입니다."},
@@ -133,6 +134,7 @@ def test_send_message_publishes_hitl_message_sse(client, tenant_with_key, tenant
     pubsub = redis_subscribe(f"session:{session.id}")
 
     _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
     client.post(
         f"/api/tenant/escalations/{esc.id}/message",
         {"content": "도움이 필요하신가요?"},
@@ -330,6 +332,7 @@ def test_resolve_escalation(client, tenant_with_key, tenant_admin_token, redis_s
     pubsub = redis_subscribe(f"session:{session.id}")
 
     _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
     resp = client.post(f"/api/tenant/escalations/{esc.id}/resolve")
 
     assert resp.status_code == 200

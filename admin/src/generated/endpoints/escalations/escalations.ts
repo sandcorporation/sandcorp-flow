@@ -152,6 +152,7 @@ export const appsEscalationApiClaimEscalation = async (escalationId: string, opt
 
 
 /**
+ * 맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).
  * @summary Send Message
  */
 export type appsEscalationApiSendMessageResponse200 = {
@@ -159,15 +160,25 @@ export type appsEscalationApiSendMessageResponse200 = {
   status: 200
 }
 
+export type appsEscalationApiSendMessageResponse403 = {
+  data: DetailOut
+  status: 403
+}
+
 export type appsEscalationApiSendMessageResponse404 = {
   data: DetailOut
   status: 404
+}
+
+export type appsEscalationApiSendMessageResponse409 = {
+  data: DetailOut
+  status: 409
 }
     
 export type appsEscalationApiSendMessageResponseSuccess = (appsEscalationApiSendMessageResponse200) & {
   headers: Headers;
 };
-export type appsEscalationApiSendMessageResponseError = (appsEscalationApiSendMessageResponse404) & {
+export type appsEscalationApiSendMessageResponseError = (appsEscalationApiSendMessageResponse403 | appsEscalationApiSendMessageResponse404 | appsEscalationApiSendMessageResponse409) & {
   headers: Headers;
 };
 
@@ -238,6 +249,7 @@ export const appsEscalationApiGetEscalationMessages = async (escalationId: strin
 
 
 /**
+ * 진행 중 넘김을 맡은 사람(또는 Admin)이 AI에게 돌려준다(#370 — transitions.decide).
  * @summary Resolve Escalation
  */
 export type appsEscalationApiResolveEscalationResponse200 = {
@@ -245,15 +257,25 @@ export type appsEscalationApiResolveEscalationResponse200 = {
   status: 200
 }
 
+export type appsEscalationApiResolveEscalationResponse403 = {
+  data: DetailOut
+  status: 403
+}
+
 export type appsEscalationApiResolveEscalationResponse404 = {
   data: DetailOut
   status: 404
+}
+
+export type appsEscalationApiResolveEscalationResponse409 = {
+  data: DetailOut
+  status: 409
 }
     
 export type appsEscalationApiResolveEscalationResponseSuccess = (appsEscalationApiResolveEscalationResponse200) & {
   headers: Headers;
 };
-export type appsEscalationApiResolveEscalationResponseError = (appsEscalationApiResolveEscalationResponse404) & {
+export type appsEscalationApiResolveEscalationResponseError = (appsEscalationApiResolveEscalationResponse403 | appsEscalationApiResolveEscalationResponse404 | appsEscalationApiResolveEscalationResponse409) & {
   headers: Headers;
 };
 
