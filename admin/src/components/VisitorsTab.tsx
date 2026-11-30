@@ -1,4 +1,4 @@
-import { useState, useEffect, ReactNode } from 'react'
+import { useState, ReactNode } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { listVisitors, listVisitorSessions, listMemories, updateMemory, deleteMemory } from '../api'
 import type { VisitorOut, VisitorSessionOut, MemoryOut } from '../generated/model'
@@ -8,18 +8,21 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { useLoad } from '@/lib/useLoad'
+import { runAction } from '@/lib/failure'
+import LoadError from './LoadError'
 import { useRowBusy } from '../lib/useRowBusy'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
-  const [visitors, setVisitors] = useState<VisitorOut[]>([])
-
-  const load = async (q?: string) => {
-    const data = await listVisitors(q || undefined)
-    setVisitors(Array.isArray(data) ? data : [])
-  }
-
-  useEffect(() => { load('') }, [])
+  const [query, setQuery] = useState('')
+  // 실패를 「방문자 없음」으로 보이지 않는다(#412). 같은 말로 다시 검색해도 다시 받는다.
+  const list = useLoad<VisitorOut[]>(async () => {
+    const data = await listVisitors(query || undefined)
+    return Array.isArray(data) ? data : []
+  }, [query])
+  const visitors = list.data ?? []
+  const load = (q: string) => (q === query ? void list.reload() : setQuery(q))
 
   return (
     <div className="w-56 flex-shrink-0 border-r border-border pr-4">
@@ -29,7 +32,9 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
           onKeyDown={e => e.key === 'Enter' && load(e.currentTarget.value)} />
         <Button size="sm" variant="outline" onClick={() => load(search)}>검색</Button>
       </div>
-      {visitors.length === 0 && <p className="text-xs text-muted-foreground">방문자 없음</p>}
+      {list.error && <LoadError message={list.error} onRetry={list.reload} />}
+      {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
+      {list.data?.length === 0 && <p className="text-xs text-muted-foreground">방문자 없음</p>}
       {visitors.map(v => (
         <button key={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
           className={cn(
@@ -44,14 +49,16 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
 }
 
 function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSelectSession: (id: string) => void }) {
-  const [sessions, setSessions] = useState<VisitorSessionOut[]>([])
   const [flowId, setFlowId] = useState('')
-
-  useEffect(() => {
-    listVisitorSessions(visitorId, flowId || undefined).then(data => setSessions(Array.isArray(data) ? data : []))
+  const list = useLoad<VisitorSessionOut[]>(async () => {
+    const data = await listVisitorSessions(visitorId, flowId || undefined)
+    return Array.isArray(data) ? data : []
   }, [visitorId, flowId])
+  const sessions = list.data ?? []
 
   const filter = <div className="mb-1"><FlowFilter value={flowId} onChange={setFlowId} /></div>
+  if (list.error) return <div>{filter}<LoadError message={list.error} onRetry={list.reload} /></div>
+  if (!list.data) return <div>{filter}<p className="text-xs text-muted-foreground">불러오는 중...</p></div>
   if (sessions.length === 0) return <div>{filter}<p className="text-xs text-muted-foreground">세션 없음</p></div>
 
   return (
@@ -75,17 +82,18 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
 
 function MemoryEditor({ visitorId }: { visitorId: string }) {
   const { isRowBusy, runRow } = useRowBusy()
-  const [memories, setMemories] = useState<MemoryOut[]>([])
+  const list = useLoad<MemoryOut[]>(async () => {
+    const data = await listMemories(visitorId)
+    return Array.isArray(data) ? data : []
+  }, [visitorId])
+  const memories = list.data ?? []
+  const setMemories = (f: (prev: MemoryOut[]) => MemoryOut[]) => list.setData(prev => f(prev ?? []))
   const [editing, setEditing] = useState<MemoryOut | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    listMemories(visitorId).then(data => setMemories(Array.isArray(data) ? data : []))
-  }, [visitorId])
-
   const handleDelete = async (memId: string) => {
-    await deleteMemory(visitorId, memId)
-    setMemories(m => m.filter(x => x.id !== memId))
+    const r = await runAction(() => deleteMemory(visitorId, memId), setError, { fallback: 'Memory를 삭제하지 못했습니다. 다시 시도하세요.' })
+    if (r.ok) setMemories(m => m.filter(x => x.id !== memId))
   }
 
   const startEditing = (next: MemoryOut | null) => {
@@ -94,16 +102,14 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   }
 
   const handleUpdate = async (mem: MemoryOut) => {
-    setError('')
-    try {
-      const updated = await updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value })
-      setMemories(m => m.map(x => x.id === mem.id ? updated : x))
-      setEditing(null)
-    } catch (e) {
-      setError((e as Error).message)
-    }
+    const r = await runAction(() => updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value }), setError, { fallback: 'Memory를 저장하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
+    setMemories(m => m.map(x => x.id === mem.id ? r.value : x))
+    setEditing(null)
   }
 
+  if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
+  if (!list.data) return <p className="text-xs text-muted-foreground">불러오는 중...</p>
   if (memories.length === 0) return <p className="text-xs text-muted-foreground">Memory 없음</p>
 
   return (

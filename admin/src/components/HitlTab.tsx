@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import Markdown from './Markdown'
+import LoadError from './LoadError'
+import { useLoad } from '@/lib/useLoad'
 import FlowFilter from './FlowFilter'
 import { useRowBusy } from '../lib/useRowBusy'
 
@@ -51,26 +53,31 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null }) {
+function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: EscalationOut; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number }) {
   const [msg, setMsg] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
-  const [messages, setMessages] = useState<ChatMsg[]>([])
+  // 앞 대화를 못 받으면 「대화 내역 없음」이 아니라 오류와 「다시 시도」를 보인다(#412).
+  const history = useLoad<ChatMsg[]>(async () => {
+    const data = await getEscalationMessages(esc.id)
+    return Array.isArray(data) ? data : []
+  }, [esc.id])
+  const messages = history.data ?? []
+  const setMessages = (f: (prev: ChatMsg[]) => ChatMsg[]) => history.setData(prev => f(prev ?? []))
+  // 재연결·15초 재조회 때 서버의 대화로 다시 채운다(#414). 처음 그릴 때는 위 useLoad 가 받는다.
+  const reloadHistory = history.reload
+  useEffect(() => { if (syncKey > 0) void reloadHistory() }, [syncKey, reloadHistory])
   const typingDebounceRef = useRef<number | undefined>(undefined)
   const [typingDenied, setTypingDenied] = useState(false)
   useEffect(() => { setTypingDenied(false) }, [esc.status, esc.claimed_by_me])
-
-  useEffect(() => {
-    getEscalationMessages(esc.id).then(data => { if (Array.isArray(data)) setMessages(data) })
-  }, [esc.id])
 
   useEffect(() => {
     if (incomingMessage) setMessages(prev => [...prev, incomingMessage])
   }, [incomingMessage])
 
   const handleClaim = async () => {
-    const res = await claimEscalation(esc.id)
+    const res = await claimEscalation(esc.id) // failure-ok: 「수락하기」 실패 처리는 #409(hold) 몫
     if (res.status === 200 || res.ok) await onUpdate()
     else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
   }
@@ -126,7 +133,11 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
         {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
 
         <div data-log-scroll className="max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
-          <ChatHistory messages={messages} />
+          {history.error
+            ? <LoadError message={history.error} onRetry={history.reload} />
+            : history.loading
+              ? <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>
+              : <ChatHistory messages={messages} />}
         </div>
 
         {isPending && <Button size="sm" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>}
@@ -150,15 +161,17 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
 
 // 다른 세션의 채팅 내역을 takeover 없이 읽기 전용으로 펼친다(getSessionMessages는 테넌트 스코프).
 function SessionHistoryInline({ sessionId }: { sessionId: string }) {
-  const [messages, setMessages] = useState<ChatMsg[] | null>(null)
-  useEffect(() => {
-    getSessionMessages(sessionId).then(d => setMessages(Array.isArray(d) ? (d as ChatMsg[]) : []))
+  const { data: messages, error, reload } = useLoad<ChatMsg[]>(async () => {
+    const d = await getSessionMessages(sessionId)
+    return Array.isArray(d) ? (d as ChatMsg[]) : []
   }, [sessionId])
   return (
     <div data-log-scroll className="mt-2 max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
-      {messages === null
-        ? <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>
-        : <ChatHistory messages={messages} />}
+      {error
+        ? <LoadError message={error} onRetry={reload} />
+        : messages === undefined
+          ? <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>
+          : <ChatHistory messages={messages} />}
     </div>
   )
 }
@@ -168,15 +181,13 @@ function SessionHistoryInline({ sessionId }: { sessionId: string }) {
 export default function HitlTab() {
   const { escalationId } = useParams<{ escalationId?: string }>()
   const navigate = useNavigate()
-  const [escalations, setEscalations] = useState<EscalationOut[]>([])
-  const [sessions, setSessions] = useState<SessionListItemOut[]>([])
-  const [activeIds, setActiveIds] = useState<Set<string>>(new Set())
-  const [loading, setLoading] = useState(true)
   const [flowId, setFlowId] = useState('')
   const [incomingBySession, setIncomingBySession] = useState<Record<string, ChatMsg>>({})
   const [takingOver, setTakingOver] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
+  const [streamDown, setStreamDown] = useState(false)
+  const [syncKey, setSyncKey] = useState(0)
 
   const toggleHistory = (sessionId: string) => {
     setHistoryOpen(prev => {
@@ -186,42 +197,70 @@ export default function HitlTab() {
     })
   }
 
-  const flowRef = useRef('')
-  const refresh = () => {
-    const f = flowRef.current || undefined
-    return Promise.all([listEscalations(f), listSessions(50, 0, f)]).then(([es, ss]) => {
-      const escs = Array.isArray(es) ? es : []
-      const sess = Array.isArray(ss) ? ss : []
-      setEscalations(escs)
-      setSessions(sess)
-      setActiveIds(new Set(sess.filter(s => s.active).map(s => s.session_id)))
-      setLoading(false)
-    })
-  }
+  // 흐름을 바꾸면 앞 흐름의 목록을 비우고 새로 받는다. 실패하면 「로딩 중」에 굳지 않고 오류와 「다시 시도」(#412).
+  const lists = useLoad<{ escalations: EscalationOut[]; sessions: SessionListItemOut[] }>(async () => {
+    const f = flowId || undefined
+    const [es, ss] = await Promise.all([listEscalations(f), listSessions(50, 0, f)])
+    return { escalations: Array.isArray(es) ? es : [], sessions: Array.isArray(ss) ? ss : [] }
+  }, [flowId])
+  const refresh = lists.reload
+  // presence 델타는 받아 둔 목록의 active 를 바로 고친다 — 다음 재조회가 진실원천으로 다시 덮는다.
+  const setActive = (sessionId: string, active: boolean) => lists.setData(d => d && {
+    ...d, sessions: d.sessions.map(s => (s.session_id === sessionId ? { ...s, active } : s)),
+  })
 
   useEffect(() => {
-    refresh()
     // presence 델타(ephemeral pub/sub)는 콘솔 미구독 순간(탭 전환·재연결·배포)에 놓칠 수 있다.
     // 자가치유 진실원천(active_sessions, TTL 20s)을 주기적으로 재조정해 stale "접속중"을 자동 보정한다.
-    const reconcile = setInterval(refresh, 15000)
+    // 같은 때 열린 카드의 대화도 다시 받는다 — 실시간 연결이 끊긴 사이에 온 방문자 말을 채운다(#414).
+    const resync = () => { void refresh(); setSyncKey(n => n + 1) }
+    const reconcile = setInterval(resync, 15000)
     esRef.current = openEscalationStream((event) => {
       if (event.type === 'visitor_message') {
         const msg: ChatMsg = { role: 'user', content: event.content, created_at: new Date().toISOString() }
         setIncomingBySession(prev => ({ ...prev, [event.session_id]: msg }))
       } else if (event.type === 'session_connected') {
-        setActiveIds(prev => new Set(prev).add(event.session_id))
+        setActive(event.session_id, true)
       } else if (event.type === 'session_disconnected') {
-        setActiveIds(prev => { const n = new Set(prev); n.delete(event.session_id); return n })
+        setActive(event.session_id, false)
       } else {
         refresh() // hitl_new/claimed/resolved 등 → 목록 갱신
       }
+    }, (status) => {
+      setStreamDown(status === 'reconnecting')
+      if (status === 'open') resync()
     })
     return () => { clearInterval(reconcile); esRef.current?.close() }
   }, [])
 
-  const changeFlow = (id: string) => { setFlowId(id); flowRef.current = id; refresh() }
+  const changeFlow = (id: string) => setFlowId(id)
 
-  if (loading) return <p className="text-sm text-muted-foreground">로딩 중...</p>
+  const header = (
+    <div className="mb-4">
+    <div className="flex items-center justify-between">
+      <h3 className="text-sm font-semibold">상담 콘솔</h3>
+      <div className="flex gap-2">
+        {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
+        <FlowFilter value={flowId} onChange={changeFlow} />
+        <Button size="sm" variant="outline" onClick={() => void refresh()}>새로고침</Button>
+      </div>
+    </div>
+    {streamDown && <p role="status" className="mt-2 text-sm text-destructive">실시간 연결이 끊겼습니다 — 다시 연결 중</p>}
+    </div>
+  )
+
+  if (!lists.data) {
+    return (
+      <div className="max-w-3xl">
+        {header}
+        {lists.error
+          ? <LoadError message={lists.error} onRetry={refresh} />
+          : <p className="text-sm text-muted-foreground">로딩 중...</p>}
+      </div>
+    )
+  }
+  const { escalations, sessions } = lists.data
+  const activeIds = new Set(sessions.filter(s => s.active).map(s => s.session_id))
 
   const escSessionIds = new Set(escalations.map(e => e.session_id))
   const visibleEsc = escalationId ? escalations.filter(e => e.id === escalationId) : escalations
@@ -234,7 +273,7 @@ export default function HitlTab() {
 
   const handleTakeover = async (sessionId: string) => {
     setTakingOver(sessionId)
-    const r = await takeoverSession(sessionId)
+    const r = await takeoverSession(sessionId) // failure-ok: 「상담 시작」 실패 처리는 #409(hold) 몫
     setTakingOver(null)
     if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); return }
     if (r.ok) refresh()
@@ -242,14 +281,9 @@ export default function HitlTab() {
 
   return (
     <div className="max-w-3xl">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">상담 콘솔</h3>
-        <div className="flex gap-2">
-          {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
-          <FlowFilter value={flowId} onChange={changeFlow} />
-          <Button size="sm" variant="outline" onClick={refresh}>새로고침</Button>
-        </div>
-      </div>
+      {header}
+      {/* 목록을 받은 뒤 다시 받기(새로고침·15초 재조회)가 실패하면 지금 목록이 낡았음을 알린다. */}
+      {lists.error && <LoadError className="mb-3" message={lists.error} onRetry={refresh} />}
 
       {/* ── 진행 중 상담(escalation) ── */}
       {visibleEsc.length === 0 ? (
@@ -262,7 +296,7 @@ export default function HitlTab() {
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>🔗 단독 보기</Button>
               </div>
             )}
-            <EscalationCard esc={esc} onUpdate={refresh} incomingMessage={incomingBySession[esc.session_id] ?? null} />
+            <EscalationCard esc={esc} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null} />
           </div>
         ))
       )}

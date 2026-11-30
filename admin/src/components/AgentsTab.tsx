@@ -42,8 +42,8 @@ export default function AgentsTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadMembers = async () => setMembers(await listMembers())
-  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) }
+  const loadMembers = async () => setMembers(await listMembers()) // failure-ok: 부르는 쪽이 .catch·try 로 받는다
+  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) } // failure-ok: 부르는 쪽이 .catch·try 로 받는다
 
   useEffect(() => {
     loadMembers().catch(() => setError('팀원 목록을 불러오지 못했습니다.'))

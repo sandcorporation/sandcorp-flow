@@ -11,7 +11,7 @@ const flow = (over: Partial<FlowOut> = {}): FlowOut => ({
   deployed_version: 1, updated_at: '2026-10-01T09:00:00Z', has_pending_request: false, ...over,
 })
 const graph = { nodes: [], edges: [] }
-const CODE = '<iframe src="https://flow.example.com/chatbot/acme/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>'
+const CODE = '<iframe title="채팅 상담" src="https://flow.example.com/chatbot/acme/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>'
 
 let writeText: ReturnType<typeof vi.fn>
 beforeEach(() => { writeText = vi.fn().mockResolvedValue(undefined); Object.assign(navigator, { clipboard: { writeText } }) })
