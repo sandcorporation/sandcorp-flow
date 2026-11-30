@@ -62,4 +62,19 @@ test.describe('Widget 채팅 플로우', () => {
     await expect(page.locator('[data-role="user"]')).toBeVisible({ timeout: 5000 })
     await expect(page.locator('[data-role="assistant"]')).toBeVisible({ timeout: 30000 })
   })
+
+  // 서버의 `event: error` 는 실제 브라우저에서 onerror 도 부른다 — 연결 끊김으로 다루면 입력이 막힌다(#384).
+  test('턴이 실패하면 문구를 알리고 입력이 다시 열린다', async ({ page }) => {
+    await page.goto(widgetUrl(slug, 'e2e-widget-fail'))
+    const textarea = page.getByRole('textbox', { name: '메시지' })
+    await expect(textarea).toBeEnabled({ timeout: 10000 })
+    await expect(page).toHaveTitle('AI 상담')
+
+    await textarea.fill('안녕하세요 [[fail]]')
+    await textarea.press('Enter')
+
+    await expect(page.getByRole('alert')).toHaveText('응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.')
+    await expect(page.getByText('AI가 응답 중')).toHaveCount(0)
+    await expect(textarea).toBeEnabled()
+  })
 })

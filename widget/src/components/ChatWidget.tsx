@@ -14,6 +14,13 @@ type TypingActor = null | 'ai' | 'human_agent'
 type Status = 'connecting' | 'ready' | 'streaming' | 'error' | 'closed'
 
 export const CLOSED_NOTICE = '지금 열려 있지 않은 상담입니다.'
+const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
+const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
+const DISCONNECTED_NOTICE = '연결이 끊어졌습니다. 새로고침해 주세요.'
+
+/** 서버가 `event: error` 로 보낸 턴 실패인가. 연결 오류의 error 이벤트에는 data 가 없다. */
+const isServerError = (ev: unknown): boolean =>
+  typeof ev === 'object' && ev !== null && 'data' in ev && typeof ev.data === 'string'
 
 interface ChatWidgetProps {
   slug: string
@@ -41,6 +48,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [isHitl, setIsHitl] = useState(false)
   const [brandName, setBrandName] = useState('')
   const [typingActor, setTypingActor] = useState<TypingActor>(null)
+  const [errorNotice, setErrorNotice] = useState('')
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const eventSourceRef = useRef<EventSourceLike | null>(null)
@@ -55,6 +63,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       const data = JSON.parse(e.data)
       setSessionId(data.session_id)
       setStatus('ready')
+      setErrorNotice('')
       if (data.brand_name) setBrandName(data.brand_name)
       if (data.history) {
         setMessages(data.history)
@@ -118,9 +127,20 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       }])
     })
 
-    es.addEventListener('error', () => setStatus('error'))
+    // 턴 실패: 연결은 살아 있으니 반쯤 온 답을 버리고 입력만 다시 연다.
+    es.addEventListener('error', (e) => {
+      if (!isServerError(e)) return
+      setTypingActor(null)
+      setStreamingText('')
+      setErrorNotice(JSON.parse(e.data).message || TURN_FAILED_NOTICE)
+      setStatus('ready')
+    })
 
-    es.onerror = () => {
+    es.onerror = (ev) => {
+      if (isServerError(ev)) return
+      setTypingActor(null)
+      setStreamingText('')
+      setErrorNotice(DISCONNECTED_NOTICE)
       setStatus('error')
       es.close()
     }
@@ -143,17 +163,27 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     if (!userMsg || !sessionId || status === 'streaming' || status === 'closed') return
 
     if (explicitText === undefined) setInput('')
-    setMessages(prev => [...prev, { role: 'user', content: userMsg }])
-    if (!isHitl) setStatus('streaming')
+    const outgoing: ChatMessage = { role: 'user', content: userMsg }
+    setMessages(prev => [...prev, outgoing])
+    setErrorNotice('')
+    // 턴 결과(SSE)가 전송 응답보다 먼저 올 수 있어, 입력 중 표시는 보내기 전에 켠다.
+    if (!isHitl) {
+      setStatus('streaming')
+      setTypingActor('ai')
+    }
 
     try {
       if (await transport.postMessage(sessionId, userMsg) === 'closed') {
+        setTypingActor(null)
         setStatus('closed')
-        return
       }
-      if (!isHitl) setTypingActor('ai')
     } catch {
-      setStatus('error')
+      // 못 보낸 말풍선은 거두고 글을 입력칸에 돌려준다(그 사이 새로 쓴 글이 있으면 둔다).
+      setMessages(prev => prev.filter(m => m !== outgoing))
+      setInput(current => current || userMsg)
+      setTypingActor(actor => actor === 'ai' ? null : actor)
+      setStatus(current => current === 'streaming' ? 'ready' : current)
+      setErrorNotice(SEND_FAILED_NOTICE)
     }
   }, [input, sessionId, status, isHitl, transport])
 
@@ -182,7 +212,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
         )}
       </div>
 
-      <div style={styles.messages} ref={messagesRef}>
+      {/* 흘러오는 답은 토큰마다 읽지 않게 busy 로 둔다. */}
+      <div style={styles.messages} ref={messagesRef} role="log" aria-label="대화" aria-busy={!!streamingText}>
         {messages.map((msg, i) => (
           <div key={i} style={styles.message(msg.role)}>
             {msg.role === 'human_agent' && (
@@ -211,8 +242,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
             </div>
           </div>
         )}
-        {status === 'closed' && <div style={styles.closedNotice}>{CLOSED_NOTICE}</div>}
+        {status === 'closed' && <div role="status" style={styles.closedNotice}>{CLOSED_NOTICE}</div>}
       </div>
+
+      {errorNotice && <div role="alert" style={styles.errorNotice}>{errorNotice}</div>}
 
       <div style={styles.inputArea}>
         <textarea
@@ -220,6 +253,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          aria-label="메시지"
           placeholder="메시지를 입력하세요..."
           disabled={blocked}
           rows={2}
@@ -331,6 +365,13 @@ const styles = {
   closedNotice: {
     padding: '12px',
     color: '#4a5568',
+    fontSize: '13px',
+    textAlign: 'center',
+  } as CSSProperties,
+  errorNotice: {
+    padding: '8px 16px',
+    color: '#c53030',
+    background: '#fff5f5',
     fontSize: '13px',
     textAlign: 'center',
   } as CSSProperties,
