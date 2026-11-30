@@ -1,18 +1,22 @@
 import pytest
 
 
-def _make_session(tenant, visitor_id):
+def _make_session(tenant, visitor_id, *, ended=False):
+    from django.utils import timezone
+
     from apps.chat.models import ChatSession
     return ChatSession.objects.create(
         tenant_id=tenant.id,
-        visitor_id=visitor_id,    )
+        visitor_id=visitor_id,
+        ended_at=timezone.now() if ended else None,  # 열린 세션은 방문자·흐름마다 하나(#416) — 지난 세션은 닫혀 있다
+    )
 
 
 @pytest.mark.django_db
 def test_list_visitors_returns_distinct_visitor_ids(client, tenant_with_key, tenant_admin_token):
     """GET /api/tenant/visitors/ → 세션이 있는 distinct visitor_id 목록을 반환한다."""
     tenant, _ = tenant_with_key
-    _make_session(tenant, "v-alice")
+    _make_session(tenant, "v-alice", ended=True)
     _make_session(tenant, "v-alice")  # 중복 세션
     _make_session(tenant, "v-bob")
 
@@ -49,11 +53,9 @@ def test_list_visitors_search_by_visitor_id(client, tenant_with_key, tenant_admi
 @pytest.mark.django_db
 def test_list_visitor_sessions(client, tenant_with_key, tenant_admin_token):
     """GET /api/tenant/visitors/{visitor_id}/sessions/ → visitor의 세션 목록을 반환한다."""
-    from apps.chat.models import ChatSession
-
     tenant, _ = tenant_with_key
-    s1 = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-carol")
-    s2 = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-carol")
+    s1 = _make_session(tenant, "v-carol", ended=True)
+    s2 = _make_session(tenant, "v-carol")
 
     resp = client.get(
         "/api/tenant/visitors/v-carol/sessions/",

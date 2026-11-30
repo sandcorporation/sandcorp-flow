@@ -11,6 +11,7 @@ import secrets as pysecrets
 from datetime import date
 
 import pytest
+from django.utils import timezone
 
 from apps.chat.models import ChatSession
 from apps.flows.models import DecisionTrace
@@ -331,7 +332,7 @@ def test_get_session_trace_hides_other_tenants_and_bad_ids(signer: Signer) -> No
 def test_visitors_and_memory_are_tenant_scoped_without_test_sessions(signer: Signer) -> None:
     tenant = team(role=Membership.ROLE_MEMBER)
     other = team("other", mine=False)
-    ChatSession.objects.create(tenant_id=tenant.id, visitor_id="alice")
+    ChatSession.objects.create(tenant_id=tenant.id, visitor_id="alice", ended_at=timezone.now())  # 지난 세션(#416)
     ChatSession.objects.create(tenant_id=tenant.id, visitor_id="alice")
     ChatSession.objects.create(tenant_id=tenant.id, visitor_id="bob")
     ChatSession.objects.create(tenant_id=tenant.id, visitor_id="try-only", is_test=True)

@@ -69,6 +69,8 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
             return StreamingHttpResponse(status=401)
 
     # 세션 재사용 키는 (tenant, visitor, flow) — 같은 방문자라도 흐름마다 대화가 따로다(ADR-0034).
+    # 동시 첫 연결은 부분 유일 제약(chat_session_one_open_per_visitor_flow)이 둘째 INSERT 를 막고, get_or_create 가
+    # 그 IntegrityError 를 받아 첫째 세션을 다시 조회한다(#416). 조회 키와 제약의 칸·조건을 함께 바꾼다.
     session, _ = await ChatSession.objects.aget_or_create(
         tenant_id=tenant.id,
         visitor_id=visitor_id,
