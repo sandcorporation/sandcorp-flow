@@ -23,6 +23,7 @@ export async function resolveTenant(slug: string, flowKey = ''): Promise<Resolve
 
 /** ChatWidget이 쓰는 최소 EventSource 표면(실제 EventSource·mock 둘 다 만족). */
 export interface EventSourceLike {
+  /** `error` 는 두 가지다 — 서버가 보낸 턴 실패(data 있음)와 연결 오류(data 없음). 둘 다 onerror 도 부른다. */
   addEventListener(type: string, listener: (e: { data: string }) => void): void
   close(): void
   onerror: ((ev: unknown) => void) | null
@@ -33,6 +34,7 @@ export type PostResult = void | 'closed'
 
 export interface ChatTransport {
   createEventSource(url: string): EventSourceLike
+  /** 보내지 못하면(403 밖의 4xx·5xx·네트워크) reject 한다. */
   postMessage(sessionId: string, content: string): Promise<PostResult>
 }
 
@@ -46,6 +48,7 @@ export const realTransport: ChatTransport = {
       body: JSON.stringify({ session_id: sessionId, content }),
     })
     if (res.status === 403) return 'closed'
+    if (!res.ok) throw new Error(`message post failed: ${res.status}`)
 
   },
 }
