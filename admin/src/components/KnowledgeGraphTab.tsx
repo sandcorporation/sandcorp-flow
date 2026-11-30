@@ -71,7 +71,7 @@ export default function KnowledgeGraphTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Input data-testid="kg-search" className="flex-1" placeholder="엔티티를 검색하세요 (이름·설명)"
+        <Input aria-label="엔티티 검색" data-testid="kg-search" className="flex-1" placeholder="엔티티를 검색하세요 (이름·설명)"
           value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && runSearch(e.currentTarget.value)} />
         <Button onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>

@@ -1,7 +1,15 @@
 import '@testing-library/jest-dom'
+import { afterEach, expect } from 'vitest'
+import { watchUnnamedControls } from './a11yNames'
+
+// 어느 시험이 그린 화면이든 이름 없는 입력칸이 있으면 그 시험이 실패한다(#397).
+if (typeof document !== 'undefined') {
+  const takeUnnamed = watchUnnamedControls(document)
+  afterEach(() => expect(takeUnnamed(), '접근성 이름 없는 입력칸').toEqual([]))
+}
 
 // jsdom은 scrollIntoView를 구현하지 않는다 — 채팅 히스토리의 자동 스크롤 effect용 no-op 폴리필.
-if (!window.HTMLElement.prototype.scrollIntoView) {
+if (typeof window !== 'undefined' && !window.HTMLElement.prototype.scrollIntoView) {
   window.HTMLElement.prototype.scrollIntoView = () => {}
 }
 
