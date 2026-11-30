@@ -73,6 +73,23 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(await screen.findByText('편집기')).toBeInTheDocument()
   })
 
+  it('slug 없는 같은 이름 테넌트는 짧은 식별자로 구분해 고른다(#402)', async () => {
+    const row = (tenant_id: string) => ({ tenant_id, tenant_name: '내 가게', tenant_slug: null, role: 'admin' })
+    vi.mocked(api.memberTenants).mockResolvedValue({
+      name: null, email: null,
+      tenants: [row('1a2b3c4d-0000-4000-8000-000000000001'), row('9f8e7d6c-0000-4000-8000-000000000002')],
+    })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })
+    renderClaim()
+
+    await userEvent.click(await screen.findByRole('radio', { name: '기존 테넌트에 추가' }))
+    expect(screen.getByRole('radio', { name: /#1a2b3c4d/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /#9f8e7d6c/ }))
+    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+
+    expect(api.selectTenant).toHaveBeenCalledWith('9f8e7d6c-0000-4000-8000-000000000002')
+  })
+
   it('표가 없으면(로그인 안 됨·만료) 옮기기 로그인으로 보낸다', async () => {
     vi.mocked(api.memberTenants).mockRejectedValue(new Error('401'))
     renderClaim()
