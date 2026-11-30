@@ -8,11 +8,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNS="${1:-3}"
 OUT="$(mkdir -p "${2:-$ROOT/.e2e-soak}" && cd "${2:-$ROOT/.e2e-soak}" && pwd)"
+. "$ROOT/scripts/compose-project.sh"
+flow_compose_env test
 DC=(docker compose -f "$ROOT/docker-compose.test.yml" -f "$ROOT/scripts/e2e-soak/docker-compose.soak.yml")
-PROJECT=sandcorp-flow-test
+PROJECT="${COMPOSE_PROJECT_NAME:-sandcorp-flow-test}"
 
-if [ -n "$(docker ps -q --filter name=$PROJECT)" ]; then
-  echo "시험 인프라($PROJECT)가 이미 돌고 있다 — 다른 작업이 끝난 뒤 다시." >&2; exit 2
+# 부하 측정이라 이 체크아웃뿐 아니라 어느 워크트리의 시험 스택도 돌고 있으면 안 된다
+if [ -n "$(docker ps -q --filter name=sandcorp-flow-test)$(docker ps -q --filter name="$PROJECT")" ]; then
+  echo "시험 인프라(sandcorp-flow-test*·$PROJECT)가 이미 돌고 있다 — 다른 작업이 끝난 뒤 다시." >&2; exit 2
 fi
 if [ "${SOAK_BUILD:-1}" != 0 ]; then
   "${DC[@]}" build >"$OUT/build.log" 2>&1 || { echo "빌드 실패: $OUT/build.log" >&2; exit 1; }

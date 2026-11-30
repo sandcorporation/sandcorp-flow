@@ -32,6 +32,14 @@ $default = if ($real) { 'tests/test_real_embedding.py' } else { 'tests/' }
 $pytestTarget = if ($args.Count -gt 0) { @($args) } else { @($default) }
 $code = 0
 
+# compose 프로젝트 이름은 체크아웃마다 다르다(#386). 셸이나 .env 에 COMPOSE_PROJECT_NAME 이 있으면 그것.
+$givenProject = $env:COMPOSE_PROJECT_NAME
+if (-not $givenProject -and -not (Select-String -Path '.env' -Pattern '^COMPOSE_PROJECT_NAME=' -Quiet -ErrorAction SilentlyContinue)) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($PWD.Path)
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash($bytes)).Replace('-', '').Substring(0, 8).ToLower()
+    $env:COMPOSE_PROJECT_NAME = "sandcorp-flow-test-$hash"
+}
+
 try {
     if ($real) {
         docker compose @composeFiles run --rm ollama-test-init
@@ -44,5 +52,6 @@ try {
 finally {
     Write-Host "`n[test.ps1] 테스트 인프라 중지 중..." -ForegroundColor Cyan
     docker compose @composeFiles stop @infra | Out-Null
+    $env:COMPOSE_PROJECT_NAME = $givenProject  # $env: 는 스크립트가 끝나도 세션에 남는다
 }
 exit $code

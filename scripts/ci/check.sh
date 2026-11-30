@@ -45,6 +45,7 @@ if want lint; then
   bash scripts/lint-fixed-waits.sh
   bash scripts/test-deploy.sh
   bash scripts/test-runtime-config.sh
+  bash scripts/test-compose-project.sh
   bash scripts/ci/promote_test.sh
   bash scripts/ci/test-actions-only-pipeline.sh
   lap ①
