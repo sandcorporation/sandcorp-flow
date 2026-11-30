@@ -36,7 +36,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
   }, [])
 
   const moveNow = async (who: string) => {
-    const claimed = await claimTryFlow()
+    const claimed = await claimTryFlow() // failure-ok: 부르는 쪽(afterCreate·addToExisting)이 try 로 받는다
     onLogin(who)
     nav(`/tenant/flows/${claimed.flow_id}?claimed=1`, { replace: true })
   }

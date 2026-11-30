@@ -72,7 +72,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   }, [incomingMessage])
 
   const handleClaim = async () => {
-    const res = await claimEscalation(esc.id)
+    const res = await claimEscalation(esc.id) // failure-ok: 「수락하기」 실패 처리는 #409(hold) 몫
     if (res.status === 200 || res.ok) onUpdate()
     else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
   }
@@ -258,7 +258,7 @@ export default function HitlTab() {
 
   const handleTakeover = async (sessionId: string) => {
     setTakingOver(sessionId)
-    const r = await takeoverSession(sessionId)
+    const r = await takeoverSession(sessionId) // failure-ok: 「상담 시작」 실패 처리는 #409(hold) 몫
     setTakingOver(null)
     if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); return }
     if (r.ok) refresh()

@@ -5,6 +5,7 @@ import { appsFlowsApiFlowsList } from './generated/endpoints/flows/flows'
 import { setAccess, clearAccess, getAccess, onAccessChange } from './auth'
 import { HttpError } from './mutator'
 import { getRole, registerRoleLoader, setRole } from './roleStore'
+import { settle } from './lib/failure'
 
 import {
   appsTenantsApiOperatorLogout,
@@ -103,13 +104,12 @@ export const OPERATOR_LOGIN_PATH = '/api/auth/authorize'
 export function startOperatorLogin() {
   window.location.assign(`${BASE}${OPERATOR_LOGIN_PATH}`)
 }
+// 로그아웃은 서버가 거절해도(네트워크·5xx·만료 401) 이 기기의 로그인을 지운다(#413). 실패는 다시 던져 부르는 쪽이 안다.
 export async function operatorLogout() {
-  await appsTenantsApiOperatorLogout()
-  clearAccess('operator')
+  try { await appsTenantsApiOperatorLogout() } finally { clearAccess('operator') }
 }
 export async function operatorLogoutAll() {
-  await appsTenantsApiOperatorLogoutAll()
-  clearAccess('operator')
+  try { await appsTenantsApiOperatorLogoutAll() } finally { clearAccess('operator') }
 }
 export async function listTenants() {
   return (await appsTenantsApiListTenants()).data
@@ -198,14 +198,10 @@ export async function getTrial() {
   return (await appsTenantsApiGetTrial()).data as { state: TrialState; remaining: number; limit: number }
 }
 export async function agentLogout() {
-  await appsTenantsApiMemberLogout()
-  clearAccess('agent')
-  setRole(null)
+  try { await appsTenantsApiMemberLogout() } finally { clearAccess('agent'); setRole(null) }
 }
 export async function agentLogoutAll() {
-  await appsTenantsApiMemberLogoutAll()
-  clearAccess('agent')
-  setRole(null)
+  try { await appsTenantsApiMemberLogoutAll() } finally { clearAccess('agent'); setRole(null) }
 }
 // sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다).
 export const ACCOUNT_URL = 'https://auth.sandcorp.co.kr/account'
@@ -392,13 +388,11 @@ export async function claimEscalation(escalationId: string): Promise<{ status: n
     throw e
   }
 }
-/** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398). */
+/** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398).
+ *  화면 버튼 동작의 runAction 과 같은 settle 을 쓴다(#413). */
 async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
-  try {
-    return { status: (await call()).status, ok: true }
-  } catch (e) {
-    return { status: e instanceof HttpError ? e.status : 0, ok: false }
-  }
+  const r = await settle(call)
+  return { status: r.status, ok: r.ok }
 }
 export async function sendEscalationMessage(escalationId: string, content: string) {
   return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))

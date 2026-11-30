@@ -3,6 +3,7 @@ import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminIn
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
 import { useLoad } from '@/lib/useLoad'
+import { runAction } from '@/lib/failure'
 import LoadError from '@/components/LoadError'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -23,26 +24,23 @@ export default function OperatorTenants() {
   const [loading, setLoading] = useState(false)
   const [ownerlessOnly, setOwnerlessOnly] = useState(false)
   const [invite, setInvite] = useState<AdminInvite | null>(null)
+  const [error, setError] = useState('')
 
   const load = list.reload
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
-    setLoading(true)
-    try {
-      const data = await createTenant(newName.trim())
-      setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
-      setNewName('')
-      await load()
-    } finally {
-      setLoading(false)
-    }
+    const r = await runAction(() => createTenant(newName.trim()), setError, { fallback: '조직을 만들지 못했습니다. 다시 시도하세요.', setBusy: setLoading })
+    if (!r.ok) return
+    setCreatedKey({ name: r.value.name, key: r.value.tenant_key, inviteUrl: r.value.admin_invite_url })
+    setNewName('')
+    await load()
   }
 
   const handleInvite = async (t: TenantOut) => {
-    const data = await operatorAdminInvite(t.id)
-    setInvite({ name: t.name, url: data.url })
+    const r = await runAction(() => operatorAdminInvite(t.id), setError, { fallback: `${label(t)} 초대 링크를 만들지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) setInvite({ name: t.name, url: r.value.url })
   }
   const ownerless = (t: TenantOut) => t.is_active && t.active_admin_count === 0
   const ownerlessCount = tenants.filter(ownerless).length
@@ -51,17 +49,18 @@ export default function OperatorTenants() {
   const label = (t: TenantOut) => `「${t.name}」(${tenantMark(t.id, t.slug)}) 조직`
   const handleSuspend = async (t: TenantOut) => {
     if (!confirm(`${label(t)}을 정지할까요?`)) return
-    await suspendTenant(t.id)
-    await load()
+    const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) await load()
   }
   const handleDelete = async (t: TenantOut) => {
     if (!confirm(`${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`)) return
-    await deleteTenant(t.id)
-    await load()
+    const r = await runAction(() => deleteTenant(t.id), setError, { fallback: `${label(t)}을 삭제하지 못했습니다. 다시 시도하세요.` })
+    if (r.ok) await load()
   }
 
   return (
     <div className="max-w-4xl space-y-6">
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {createdKey && (
         <Card className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">

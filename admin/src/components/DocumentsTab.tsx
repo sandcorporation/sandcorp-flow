@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
-import { LOAD_FAILED, failureMessage, settle } from '../lib/failure'
+import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
 import { useLoad } from '../lib/useLoad'
 import LoadError from './LoadError'
 
@@ -34,6 +34,7 @@ export default function DocumentsTab() {
   const [editLabel, setEditLabel] = useState('')
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
   const [graphFreshness, setGraphFreshness] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
 
   const loadGraphStatus = async () => {
     try {
@@ -43,7 +44,8 @@ export default function DocumentsTab() {
   }
 
   const handleRebuildGraph = async () => {
-    await rebuildGraph()
+    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식그래프 재구축을 시작하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setGraphFreshness('rebuilding')
     setTimeout(loadGraphStatus, 1500)
   }
@@ -95,7 +97,9 @@ export default function DocumentsTab() {
   const saveEdit = async (id: string) => {
     const name = editLabel.trim()
     if (!name) return
-    await updateDocument(id, name)
+    // 실패하면 편집칸을 열어 둔 채 문구를 보인다(#413).
+    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '레이블을 저장하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setEditingId(null)
     setEditLabel('')
     await load()
@@ -103,7 +107,8 @@ export default function DocumentsTab() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('삭제하시겠습니까?')) return
-    await deleteDocument(id)
+    const r = await runAction(() => deleteDocument(id), setActionError, { fallback: '문서를 삭제하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) return
     setExpandedChunks(prev => { const n = { ...prev }; delete n[id]; return n })
     await load()
   }
@@ -159,6 +164,7 @@ export default function DocumentsTab() {
         </Card>
       )}
 
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {docList.error && <LoadError message={docList.error} onRetry={docList.reload} />}
 
       <Table>

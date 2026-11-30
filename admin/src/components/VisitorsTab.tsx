@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { useLoad } from '@/lib/useLoad'
+import { runAction } from '@/lib/failure'
 import LoadError from './LoadError'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
@@ -89,8 +90,8 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   const [error, setError] = useState('')
 
   const handleDelete = async (memId: string) => {
-    await deleteMemory(visitorId, memId)
-    setMemories(m => m.filter(x => x.id !== memId))
+    const r = await runAction(() => deleteMemory(visitorId, memId), setError, { fallback: 'Memory를 삭제하지 못했습니다. 다시 시도하세요.' })
+    if (r.ok) setMemories(m => m.filter(x => x.id !== memId))
   }
 
   const startEditing = (next: MemoryOut | null) => {

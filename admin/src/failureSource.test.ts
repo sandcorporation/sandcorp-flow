@@ -17,6 +17,10 @@ import { describe, it, expect } from 'vitest'
 const SRC = fileURLToPath(new URL('.', import.meta.url))
 const HELPERS = new Set(['settle', 'runAction', 'useLoad'])
 const isApiModule = (spec: string) => /(^|\/)api$/.test(spec) || /(^|\/)generated\//.test(spec)
+/** api.ts 에서 실패를 값({status, ok})으로 정규화해 돌려주는 함수 — 던지지 않으니 받는 쪽 갈래가 필요 없다. */
+const NEVER_THROWS = new Set(
+  [...readFileSync(join(SRC, 'api.ts'), 'utf8').matchAll(/export async function (\w+)\([^)]*\)[^{]*\{\s*return (?:escalationAction|settle)\(/g)].map((m) => m[1]),
+)
 
 function sources(dir: string, exts = ['.tsx', '.ts']): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -36,7 +40,7 @@ export function unhandledInSource(fileName: string, code: string): string[] {
   for (const st of file.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || !isApiModule(st.moduleSpecifier.text)) continue
     const b = st.importClause?.namedBindings
-    if (b && ts.isNamedImports(b)) for (const el of b.elements) if (!el.isTypeOnly) apiNames.add(el.name.text)
+    if (b && ts.isNamedImports(b)) for (const el of b.elements) if (!el.isTypeOnly && !NEVER_THROWS.has(el.name.text)) apiNames.add(el.name.text)
   }
   const lineOf = (n: ts.Node) => file.getLineAndCharacterOfPosition(n.getStart()).line
   const waived = (n: ts.Node) => /\/\/\s*failure-ok:\s*\S/.test(lines[lineOf(n)] ?? '')
@@ -109,9 +113,13 @@ describe('API 실패 처리(소스)', () => {
     ])
   })
 
+  it('정규화된 상담 동작은 던지지 않는 함수로 안다', () => {
+    expect([...NEVER_THROWS].sort()).toEqual(['resolveEscalation', 'sendEscalationMessage', 'sendTypingIndicator'])
+  })
+
   it('화면 소스의 모든 API 호출은 실패 갈래를 가진다', () => {
     const files = screenSources()
     expect(files.length).toBeGreaterThan(30)
-    expect(files.flatMap((f) => unhandledInSource(relative(SRC, f), readFileSync(f, 'utf8'))).filter((x) => x.includes('.then'))).toEqual([])
+    expect(files.flatMap((f) => unhandledInSource(relative(SRC, f), readFileSync(f, 'utf8')))).toEqual([])
   })
 })

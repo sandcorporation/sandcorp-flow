@@ -595,7 +595,7 @@ export default function ConfigTab() {
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {
                 // 허용 사이트만 따로 저장한다(#248) — 검증 거절은 칸 안에 그대로 보인다. 아래 전체 저장도 같은 값을 되돌려 보낸다.
-                const saved = ((await updateTenantConfig({ embed_origins: origins })) as TenantConfigOut).embed_origins ?? []
+                const saved = ((await updateTenantConfig({ embed_origins: origins })) as TenantConfigOut).embed_origins ?? [] // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
                 setConfig(c => ({ ...c, embed_origins: saved }))
                 return saved
               }} />
