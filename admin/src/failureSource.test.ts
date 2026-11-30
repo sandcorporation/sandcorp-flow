@@ -6,6 +6,9 @@
  * 1. `api.ts`·`generated` 함수 호출을 `.then(` 으로 받으면 같은 사슬에 `.catch` 가 있어야 한다.
  * 2. 그 함수를 `await` 하면 catch 가 있는 try 안이거나, 공용 헬퍼(`settle`·`runAction`·`useLoad`)에 넘긴 함수 안이어야 한다.
  * 3. `new EventSource(` 는 `api.ts` 의 `openEscalationStream` 한 곳뿐이다(끊김·재연결을 한 곳에서 다룬다).
+ * 4. `settle(...)` 의 결과를 버리지 않는다 — 버리면 실패를 성공처럼 지나간다(#424).
+ * 5. 실패를 삼키는 빈 갈래(`.catch(() => {})`·`.catch(() => null)`·빈 `catch {}`)는 왜 괜찮은지 적는다(#424) —
+ *    `.catch` 는 그 줄의 면제 주석, 빈 `catch {}` 는 블록 안 주석.
  * 예외는 같은 줄 주석 `// failure-ok: 이유` 로만 둔다.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -67,6 +70,20 @@ export function unhandledInSource(fileName: string, code: string): string[] {
     return false
   }
 
+  /** 결과가 어디에도 쓰이지 않는 호출: 문장 그 자체이거나, await·void 를 거쳐 문장이 된다. */
+  const discarded = (call: ts.Node): boolean => {
+    let p = call.parent
+    while (ts.isAwaitExpression(p) || ts.isParenthesizedExpression(p) || ts.isVoidExpression(p)) p = p.parent
+    return ts.isExpressionStatement(p)
+  }
+  /** 실패를 받아 아무것도 하지 않는 처리기: `() => {}`·`() => null`·`() => undefined`. */
+  const swallows = (fn: ts.Node): boolean => {
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false
+    const body = fn.body
+    if (ts.isBlock(body)) return body.statements.length === 0
+    return body.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(body) && body.text === 'undefined')
+  }
+
   const found: string[] = []
   const report = (n: ts.Node, what: string) => { if (!waived(n)) found.push(`${fileName}:${lineOf(n) + 1} ${what}`) }
   const visit = (node: ts.Node) => {
@@ -85,6 +102,9 @@ export function unhandledInSource(fileName: string, code: string): string[] {
       }
     }
     if (ts.isAwaitExpression(node) && callsApi(node.expression) && !guardedAwait(node)) report(node, 'try·헬퍼 없는 await')
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'settle' && discarded(node)) report(node, '버린 settle 결과')
+    if (ts.isCallExpression(node) && chainMethod(node) === 'catch' && node.arguments.length === 1 && swallows(node.arguments[0])) report((node.expression as ts.PropertyAccessExpression).name, '실패를 삼키는 빈 .catch')
+    if (ts.isCatchClause(node) && node.block.statements.length === 0 && !/\/[/*]/.test(node.block.getText())) report(node, '실패를 삼키는 빈 catch')
     ts.forEachChild(node, visit)
   }
   visit(file)
@@ -97,7 +117,7 @@ describe('API 실패 처리(소스)', () => {
       "import { listA, delA } from '../api'",
       "import { gen } from '../generated/endpoints/x/x'",
       'listA().then(setA)',
-      'listA().then(setA).catch(() => {})',
+      'listA().then(setA).catch(onFail)',
       'Promise.all([listA(), gen()]).then(setA).finally(done)',
       'const f = async () => { await delA() }',
       'const g = async () => { try { await delA() } catch { bad() } }',
@@ -113,6 +133,30 @@ describe('API 실패 처리(소스)', () => {
     ])
   })
 
+  it('버린 settle 결과와 실패를 삼키는 빈 갈래를 잡고, 쓴 결과·면제 주석은 넘긴다 (#424)', () => {
+    const code = [
+      'const a = async () => { await settle(logout); done() }',
+      'const b = async () => { const r = await settle(logout); if (r.ok) done() }',
+      'const c = () => { void settle(logout) }',
+      'load().catch(() => {})',
+      'load().catch(() => null)',
+      'load().catch(() => setError(x))',
+      'const d = async () => { try { await x() } catch {} }',
+      'load().catch(() => {}) // failure-ok: 없어도 화면이 같다',
+      'const e = async () => { try { await x() } catch { /* 표시만 빠진다 */ } }',
+      'load()',
+      '  .catch(() => {})',
+    ].join('\n')
+    expect(unhandledInSource('b.tsx', code)).toEqual([
+      'b.tsx:1 버린 settle 결과',
+      'b.tsx:3 버린 settle 결과',
+      'b.tsx:4 실패를 삼키는 빈 .catch',
+      'b.tsx:5 실패를 삼키는 빈 .catch',
+      'b.tsx:7 실패를 삼키는 빈 catch',
+      'b.tsx:11 실패를 삼키는 빈 .catch',
+    ])
+  })
+
   it('정규화된 상담 동작은 던지지 않는 함수로 안다', () => {
     expect([...NEVER_THROWS].sort()).toEqual(['resolveEscalation', 'sendEscalationMessage', 'sendTypingIndicator'])
   })
@@ -121,6 +165,12 @@ describe('API 실패 처리(소스)', () => {
     const files = screenSources()
     expect(files.length).toBeGreaterThan(30)
     expect(files.flatMap((f) => unhandledInSource(relative(SRC, f), readFileSync(f, 'utf8')))).toEqual([])
+  })
+
+  it('화면 밖(lib·hooks)도 settle 결과를 버리거나 실패를 말없이 삼키지 않는다 (#424)', () => {
+    const files = [...sources(join(SRC, 'lib')), ...sources(join(SRC, 'hooks'))]
+    const found = files.flatMap((f) => unhandledInSource(relative(SRC, f), readFileSync(f, 'utf8')))
+    expect(found.filter((x) => /버린 settle|삼키는/.test(x))).toEqual([])
   })
 
   it('new EventSource 는 api.ts 에만 있다', () => {

@@ -92,7 +92,7 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
         const why = tryRefusal(d.code, d.note)
         if (why) setRefusal(why)
         let trial: string | null = null
-        if (!why && backend.askTrial && d.errors.length === 0) trial = await appsTenantsApiGetTrial().then((r) => (r.data as { state?: string }).state ?? null).catch(() => null)
+        if (!why && backend.askTrial && d.errors.length === 0) trial = await appsTenantsApiGetTrial().then((r) => (r.data as { state?: string }).state ?? null).catch(() => null) // failure-ok: 체험 상태 없이 일반 「실행되지 않음」 문구를 보인다
         patchLast((t) => ({ ...t, failure: why ? '' : notRunMessage(d.errors, d.note, trial) }))
       }
     } catch (err) {

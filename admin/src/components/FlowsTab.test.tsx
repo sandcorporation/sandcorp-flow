@@ -139,6 +139,14 @@ describe('FlowsTab — 배포 요청', () => {
     await waitFor(() => expect(fake.calls.some((c) => c.path.endsWith('/r1/approve/'))).toBe(true))
   })
 
+  it('배포 요청 목록을 못 받으면 「없음」처럼 숨기지 않고 알린다(#424)', async () => {
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ()], me })
+    vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).includes('/deploy-requests/') ? Promise.resolve(new Response('{}', { status: 500 })) : fake.fetch(url, init))
+    renderList()
+    expect(await screen.findByRole('alert')).toHaveTextContent('배포 요청 목록을 불러오지 못했습니다.')
+  })
+
   it('대기 요청이 없으면 구획을 숨긴다', async () => {
     fakeFlowsApi({ graph: { nodes: [], edges: [] }, me })
     renderList()

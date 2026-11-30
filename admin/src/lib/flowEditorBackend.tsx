@@ -66,7 +66,7 @@ const tenantBackend: FlowEditorBackend = {
   streamTest: (flowId, message, sessionId, onEvent) => streamTestTurn(flowId, message, sessionId, onEvent),
   loadAccount: async () => {
     const [me, cfg] = await Promise.all([
-      appsTenantsApiMemberMe().then((r) => ({ user_id: r.data.user_id })).catch(() => null),
+      appsTenantsApiMemberMe().then((r) => ({ user_id: r.data.user_id })).catch(() => null), // failure-ok: 본인 요청 표시만 빠진다 — 승인 권한은 서버가 판정한다
       appsTenantsApiGetConfig().then((r) => !!(r.data as unknown as { deploy_requires_approval?: boolean }).deploy_requires_approval).catch(() => false),
     ])
     return { me, requiresApproval: cfg }
@@ -193,7 +193,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
   }
   const create = (): Promise<string> => (creating ??= (async () => {
     const sent = pending.length // 이 그래프에 이미 담긴 연산 수(생성 중에 더 쌓일 수 있다)
-    const existing = (await appsTenantsTryApiTrySessionGet().catch(() => null))?.data
+    const existing = (await appsTenantsTryApiTrySessionGet().catch(() => null))?.data // failure-ok: 못 읽으면 새 체험을 시작한다
     if (existing && existing.template === template) {
       // 다른 탭이 먼저 만들었다 — 새로 만들지 않고(IP 한도 낭비·두 사본 방지) 그 사본을 내 지역 그래프로 덮는다.
       const r = await appsTenantsTryApiTryPutDraft(existing.flow_id, { graph: local as unknown as DraftPutInGraph })

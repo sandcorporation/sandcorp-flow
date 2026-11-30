@@ -42,7 +42,7 @@ export default function DocumentsTab() {
     try {
       const data = await getGraphStatus()
       setGraphFreshness(data.freshness)
-    } catch { /* ignore */ }
+    } catch { /* 3초마다 다시 묻는다 — 그동안 지난 신선도를 그대로 보인다(처음이면 배지가 늦게 뜬다) */ }
   }
 
   const handleRebuildGraph = async () => {
