@@ -230,8 +230,8 @@ function DraftText({ value, onCommit, multiline, readOnly, id, invalid, describe
   const commit = () => { if (!readOnly && text !== value) onCommit(text) }
   const shared = { id, value: text, readOnly, placeholder, 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy, onBlur: commit }
   return multiline
-    ? <Textarea {...shared} className="min-h-[72px] w-full" onChange={(e) => setText(e.target.value)} />
-    : <Input {...shared} type={type} min={min} max={max} onChange={(e) => setText(e.target.value)} />
+    ? <Textarea {...shared} id={id} className="min-h-[72px] w-full" onChange={(e) => setText(e.target.value)} />
+    : <Input {...shared} id={id} type={type} min={min} max={max} onChange={(e) => setText(e.target.value)} />
 }
 
 /** 헤더 표(이름-값). 비밀 원문이 들어가면 저장 전에 참조를 쓰라고 알린다(최종 판정은 서버 검증). */

@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useRef, ChangeEvent } from 'react'
 import { listDocuments, uploadDocument, updateDocument, deleteDocument, listDocumentChunks, getGraphStatus, rebuildGraph } from '../api'
 import type { DocumentOut, ChunkOut } from '../generated/model'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { cn } from '@/lib/utils'
 import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
@@ -119,10 +118,10 @@ export default function DocumentsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
-          onChange={handleFileSelect} className="hidden" id="file-upload" />
-        <label htmlFor="file-upload" className={cn(buttonVariants({ variant: 'default' }), 'cursor-pointer')}>
+          onChange={handleFileSelect} id="file-upload" hidden />
+        <Button type="button" onClick={() => fileRef.current?.click()}>
           {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
-        </label>
+        </Button>
         <span className="text-xs text-muted-foreground">3초마다 상태 자동 갱신</span>
         {graphFreshness && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
@@ -136,9 +135,9 @@ export default function DocumentsTab() {
       {pendingFile && (
         <Card className="border-primary/30" data-testid="upload-modal">
           <CardContent className="space-y-2 pt-5">
-            <Label>Document Label (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
+            <Label htmlFor="upload-label">문서 레이블 (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
             <div className="flex items-center gap-2">
-              <Input data-testid="upload-label-input" className="flex-1" value={uploadLabel}
+              <Input id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
                 onChange={e => setUploadLabel(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && confirmUpload()} />
               <Button data-testid="upload-confirm" onClick={confirmUpload} disabled={uploading || !uploadLabel.trim()}>
@@ -169,7 +168,7 @@ export default function DocumentsTab() {
                   <TableCell>
                     {editingId === d.id ? (
                       <span className="flex items-center gap-2">
-                        <Input data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
+                        <Input aria-label="문서 레이블 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
                           onKeyDown={e => e.key === 'Enter' && saveEdit(d.id)} autoFocus />
                         <Button size="sm" data-testid="save-label" onClick={() => saveEdit(d.id)}>저장</Button>

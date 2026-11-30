@@ -212,21 +212,21 @@ export default function ConfigTab() {
             <p className={hint}>위젯 상단에 보일 가게/서비스 이름이에요.</p>
           </div>
           <div className="space-y-2">
-            <Label>환영 메시지</Label>
-            <Textarea value={config.welcome_message}
+            <Label htmlFor="welcome-message">환영 메시지</Label>
+            <Textarea id="welcome-message" value={config.welcome_message}
               onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
               placeholder="위젯이 열릴 때 방문자에게 표시될 메시지 (비워두면 표시 안 함)" />
             <p className={hint}>위젯이 열릴 때 손님에게 보여줄 첫인사예요.</p>
           </div>
           <div className="space-y-2">
-            <Label>Base System Prompt</Label>
-            <Textarea data-testid="system-prompt-input" className="min-h-[200px] font-mono text-xs"
+            <Label htmlFor="system-prompt">Base System Prompt</Label>
+            <Textarea id="system-prompt" data-testid="system-prompt-input" className="min-h-[200px] font-mono text-xs"
               value={config.system_prompt} onChange={e => setConfig(c => ({ ...c, system_prompt: e.target.value }))} />
             <p className={hint}>봇의 성격·말투·역할을 정하는 지시문이에요. 예: "친절한 쇼핑몰 상담원처럼 존댓말로 답하라."</p>
           </div>
           <div className="space-y-2">
-            <Label>상담원 표시 이름</Label>
-            <Input value={config.agent_display_name}
+            <Label htmlFor="agent-display-name">상담원 표시 이름</Label>
+            <Input id="agent-display-name" value={config.agent_display_name}
               onChange={e => setConfig(c => ({ ...c, agent_display_name: e.target.value }))} placeholder="상담원" />
             <p className={hint}>사람 상담원으로 전환됐을 때 손님에게 보일 이름이에요.</p>
           </div>
@@ -478,8 +478,8 @@ export default function ConfigTab() {
           </div>
           {config.webhook_type && (
             <div className="space-y-2">
-              <Label>웹훅 URL</Label>
-              <Input value={config.webhook_url} onChange={e => setConfig(c => ({ ...c, webhook_url: e.target.value }))}
+              <Label htmlFor="webhook-url">웹훅 URL</Label>
+              <Input id="webhook-url" value={config.webhook_url} onChange={e => setConfig(c => ({ ...c, webhook_url: e.target.value }))}
                 placeholder="https://hooks.slack.com/..." />
             </div>
           )}
@@ -645,7 +645,9 @@ export default function ConfigTab() {
       {/* 항상 보이는 atomic 저장 (Slug 저장·키 재발급은 별도) */}
       {section !== 'billing' && section !== 'secrets' && (
         <div className="mt-8 space-y-2 border-t border-border pt-6">
-          {saveError && <p className={errorCls}>{saveError}</p>}
+          {saveError && <p role="alert" className={errorCls}>{saveError}</p>}
+          {/* 버튼 글 바뀜은 낭독되지 않아 따로 알린다 — 영역은 늘 있어야 바뀐 글이 읽힌다(#397). */}
+          <p role="status" className="sr-only">{saved ? '설정을 저장했습니다.' : slugSaved ? 'Slug를 저장했습니다.' : ''}</p>
           <Button onClick={handleSave}>{saved ? '✓ 저장됨' : '저장'}</Button>
           <p className={hint}>모든 탭의 변경을 한 번에 저장합니다.</p>
         </div>

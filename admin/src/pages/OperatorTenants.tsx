@@ -83,7 +83,7 @@ export default function OperatorTenants() {
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">새 Tenant 추가</h2>
         <form onSubmit={handleCreate} className="flex gap-2">
-          <Input className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
+          <Input aria-label="고객사 이름" className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
         </form>
         {createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}

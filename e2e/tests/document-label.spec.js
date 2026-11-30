@@ -33,13 +33,19 @@ test.describe('Document Label', () => {
   test('파일 선택 시 Document Label 입력이 파일명으로 미리 채워진다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
 
-    await page.setInputFiles('#file-upload', {
+    // 키보드 진입(#396): 버튼에 초점을 두고 Enter 로 파일 고르기 창을 연다
+    await page.locator('a:has-text("문서")').click()
+    const uploadButton = page.getByRole('button', { name: /문서 업로드/ })
+    await uploadButton.focus()
+    await expect(uploadButton).toBeFocused()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
+    await chooser.setFiles({
       name: 'ZX900PRO-manual.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('The unit offers ten assignable footswitches.'),
     })
 
-    const labelInput = page.locator('[data-testid="upload-label-input"]')
+    const labelInput = page.getByRole('textbox', { name: /문서 레이블/ })
     await expect(labelInput).toBeVisible({ timeout: 5000 })
     await expect(labelInput).toHaveValue('ZX900PRO-manual.txt')
   })

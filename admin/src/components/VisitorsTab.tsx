@@ -23,7 +23,7 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
   return (
     <div className="w-56 flex-shrink-0 border-r border-border pr-4">
       <div className="mb-3 flex gap-1.5">
-        <Input className="h-8 flex-1 text-xs" placeholder="visitor_id 검색" value={search}
+        <Input aria-label="방문자 ID 검색" className="h-8 flex-1 text-xs" placeholder="visitor_id 검색" value={search}
           onChange={e => setSearch(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && load(e.currentTarget.value)} />
         <Button size="sm" variant="outline" onClick={() => load(search)}>검색</Button>
@@ -115,10 +115,10 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
           {memories.map(m => (
             <TableRow key={m.id}>
               <TableCell>{editing?.id === m.id
-                ? <Input className="h-8" aria-label="Memory Key" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
+                ? <Input className="h-8" aria-label="기억 키" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
                 : m.key}</TableCell>
               <TableCell>{editing?.id === m.id
-                ? <Input className="h-8" aria-label="Memory Value" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
+                ? <Input className="h-8" aria-label="기억 값" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
                 : m.value}</TableCell>
               <TableCell>
                 {editing?.id === m.id ? (

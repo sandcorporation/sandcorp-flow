@@ -79,3 +79,31 @@ describe('문서 업로드 형식·상태 표시', () => {
     expect(screen.queryByText('ready')).not.toBeInTheDocument()
   })
 })
+
+describe('문서 업로드 키보드 진입(#396)', () => {
+  it('Tab 으로 「문서 업로드」 버튼에 닿고 Enter·Space 로 파일 고르기를 연다', async () => {
+    stubServer()
+    render(<DocumentsTab />)
+    const picker = vi.spyOn(fileInput(), 'click') // 파일 고르기 창은 브라우저 경계
+    const user = userEvent.setup()
+    await user.tab()
+    expect(screen.getByRole('button', { name: /문서 업로드/ })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await user.keyboard(' ')
+    expect(picker).toHaveBeenCalledTimes(2)
+  })
+
+  it('파일을 고른 뒤의 레이블 칸에 이름이 있다', async () => {
+    stubServer()
+    render(<DocumentsTab />)
+    await userEvent.upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
+    expect(screen.getByRole('textbox', { name: /문서 레이블/ })).toHaveValue('a.txt')
+  })
+
+  it('레이블 수정 칸에 이름이 있다', async () => {
+    stubServer({ docs: [doc('d1', 'ready')] })
+    render(<DocumentsTab />)
+    await userEvent.click(await screen.findByTestId('edit-label'))
+    expect(screen.getByRole('textbox', { name: '문서 레이블 수정' })).toHaveValue('d1.txt')
+  })
+})

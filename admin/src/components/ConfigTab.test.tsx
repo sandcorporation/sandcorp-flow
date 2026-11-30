@@ -596,3 +596,27 @@ describe('ConfigTab — 새 API KEY 복사 실패 (#387)', () => {
     expect(window.getSelection()?.toString()).toBe('new-key-123')
   })
 })
+
+describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
+  it('일반 설정 칸은 보이는 이름으로 찾는다', async () => {
+    mockConfig({ topic_scope_enabled: true })
+    renderConfig('general')
+    for (const name of ['환영 메시지', 'Base System Prompt', '상담원 표시 이름']) {
+      expect(await screen.findByRole('textbox', { name })).toBeInTheDocument()
+    }
+  })
+
+  it('넘김 설정의 웹훅 URL 칸에 이름이 있다', async () => {
+    mockConfig({ webhook_type: 'slack' })
+    renderConfig('handoff')
+    expect(await screen.findByRole('textbox', { name: '웹훅 URL' })).toBeInTheDocument()
+  })
+
+  it('저장 결과를 role=status 로 알린다', async () => {
+    renderConfig('general')
+    await screen.findByRole('textbox', { name: '환영 메시지' })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    await save()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('설정을 저장했습니다.'))
+  })
+})

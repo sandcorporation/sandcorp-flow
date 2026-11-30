@@ -38,6 +38,11 @@ function ChatHistory({ messages }: { messages: ChatMsg[] }) {
   )
 }
 
+const SEND_FAILED = '보내지 못했습니다. 연결을 확인하고 다시 보내 주세요.'
+
+/** 맡은 사람이 아니거나(403) 상담 상태가 어긋난(409) 거절 — 다시 시도해도 같다. */
+const isStateRefusal = (status: number) => status === 403 || status === 409
+
 /** 상담 동작(메시지·AI에게 넘기기)이 거절됐을 때의 문구(#370). */
 export function escalationActionError(status: number): string {
   if (status === 403) return '다른 상담원이 맡은 상담입니다.'
@@ -48,6 +53,7 @@ export function escalationActionError(status: number): string {
 function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null }) {
   const [msg, setMsg] = useState('')
   const [sending, setSending] = useState(false)
+  const [sendFailed, setSendFailed] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const typingDebounceRef = useRef<number | undefined>(undefined)
   const [typingDenied, setTypingDenied] = useState(false)
@@ -73,7 +79,8 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
     if (!canSend || typingDenied) return
     typingDebounceRef.current = window.setTimeout(async () => {
       const res = await sendTypingIndicator(esc.id)
-      if (!res.ok) setTypingDenied(true) // 상태가 바뀌었다(남이 맡음·끝남) — 목록 갱신 전까지 더 보내지 않는다
+      // 403·409 는 상태가 바뀐 것(남이 맡음·끝남) — 목록 갱신 전까지 더 보내지 않는다. 일시 오류는 다음 입력에서 다시 보낸다(#398).
+      if (isStateRefusal(res.status)) setTypingDenied(true)
     }, 500)
   }
 
@@ -81,12 +88,14 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
     if (!msg.trim()) return
     clearTimeout(typingDebounceRef.current)
     setSending(true)
+    setSendFailed(false)
     const content = msg.trim()
     setMsg('')
     const res = await sendEscalationMessage(esc.id, content)
     setSending(false)
     if (!res.ok) {
       setMsg(content)
+      if (!isStateRefusal(res.status)) { setSendFailed(true); return }
       alert(escalationActionError(res.status))
       onUpdate()
       return
@@ -124,10 +133,11 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
           <div className="space-y-2">
             {!canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
             {canSend && <div className="flex gap-2">
-              <Input className="flex-1" value={msg} onChange={handleMsgChange}
+              <Input aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
                 placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
             </div>}
+            {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
             <Button size="sm" variant="outline" onClick={handleResolve}>AI에게 넘기기</Button>
           </div>
         )}
