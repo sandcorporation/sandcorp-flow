@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { useRowBusy } from '../lib/useRowBusy'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
@@ -73,6 +74,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
 }
 
 function MemoryEditor({ visitorId }: { visitorId: string }) {
+  const { isRowBusy, runRow } = useRowBusy()
   const [memories, setMemories] = useState<MemoryOut[]>([])
   const [editing, setEditing] = useState<MemoryOut | null>(null)
   const [error, setError] = useState('')
@@ -123,13 +125,13 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
               <TableCell>
                 {editing?.id === m.id ? (
                   <>
-                    <Button size="sm" onClick={() => handleUpdate(editing!)}>저장</Button>
-                    <Button size="sm" variant="ghost" className="ml-1" onClick={() => startEditing(null)}>취소</Button>
+                    <Button size="sm" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleUpdate(editing!))}>저장</Button>
+                    <Button size="sm" variant="ghost" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => startEditing(null)}>취소</Button>
                   </>
                 ) : (
                   <>
-                    <Button size="sm" variant="outline" onClick={() => startEditing({ ...m })}>수정</Button>
-                    <Button size="sm" variant="destructive" className="ml-1" onClick={() => handleDelete(m.id)}>삭제</Button>
+                    <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => startEditing({ ...m })}>수정</Button>
+                    <Button size="sm" variant="destructive" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleDelete(m.id))}>삭제</Button>
                   </>
                 )}
               </TableCell>

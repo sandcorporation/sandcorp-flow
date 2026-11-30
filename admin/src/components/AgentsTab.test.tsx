@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as api from '../api'
 import { HttpError } from '../mutator'
 import AgentsTab from './AgentsTab'
+import { deferred } from '../deferred'
+import { flushAsync } from '../flushAsync'
 
 vi.mock('../api')
 
@@ -125,5 +127,60 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     await userEvent.click(await screen.findByRole('button', { name: '초대 취소' }))
     expect(api.revokeInvite).toHaveBeenCalledWith('i9')
     expect(await screen.findByText('대기 중인 초대가 없습니다.')).toBeInTheDocument()
+  })
+})
+
+describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
+  beforeEach(() => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+  const rowOf = async (text: string) => (await screen.findByText(text)).closest('tr')!
+  const buttons = (row: HTMLElement) => within(row).getAllByRole('button')
+
+  it('역할 바꾸기 요청 중에는 그 행의 두 버튼이 비활성이고, 목록을 다시 읽은 뒤 풀린다', async () => {
+    const patch = deferred<any>()
+    vi.mocked(api.changeMemberRole).mockReturnValue(patch.promise)
+    render(<AgentsTab />)
+    const row = await rowOf('bob@example.com')
+    const reload = deferred<any>()
+    const list = await api.listMembers()
+    vi.mocked(api.listMembers).mockReturnValue(reload.promise)
+
+    await userEvent.click(within(row).getByRole('button', { name: '관리자로' }))
+    buttons(row).forEach((b) => expect(b).toBeDisabled())
+    buttons(await rowOf('김관리')).forEach((b) => expect(b).toBeEnabled())
+
+    patch.resolve({}) // 응답이 와도 목록을 다시 읽기 전에는 화면이 옛 역할이다
+    await flushAsync()
+    buttons(row).forEach((b) => expect(b).toBeDisabled())
+
+    reload.resolve(list)
+    await flushAsync()
+    buttons(row).forEach((b) => expect(b).toBeEnabled())
+  })
+
+  it('내보내기 요청 중에는 그 행의 두 버튼이 비활성이고, 실패해도 풀린다', async () => {
+    const del = deferred<any>()
+    vi.mocked(api.deactivateMember).mockReturnValue(del.promise)
+    render(<AgentsTab />)
+    const row = await rowOf('bob@example.com')
+
+    await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    buttons(row).forEach((b) => expect(b).toBeDisabled())
+
+    del.reject(new HttpError(409, '/x'))
+    await flushAsync()
+    buttons(row).forEach((b) => expect(b).toBeEnabled())
+  })
+
+  it('초대 취소 요청 중에는 그 초대의 버튼이 비활성이다', async () => {
+    vi.mocked(api.listInvites).mockResolvedValue([{ id: 'i9', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '' }] as any)
+    vi.mocked(api.revokeInvite).mockReturnValue(deferred<void>().promise)
+    render(<AgentsTab />)
+
+    const button = await screen.findByRole('button', { name: '초대 취소' })
+    await userEvent.click(button)
+    expect(button).toBeDisabled()
   })
 })

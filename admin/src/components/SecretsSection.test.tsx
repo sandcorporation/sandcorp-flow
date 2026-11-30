@@ -4,6 +4,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import ConfigTab from './ConfigTab'
 import * as api from '../api'
+import { deferred } from '../deferred'
 
 vi.mock('../api')
 
@@ -110,5 +111,32 @@ describe('ConfigTab — 비밀·허용 도메인', () => {
     await userEvent.type(await screen.findByLabelText('허용 도메인 패턴'), 'a.com')
     await userEvent.click(screen.getByRole('button', { name: '도메인 추가' }))
     expect(await screen.findByText('권한이 없습니다.')).toBeInTheDocument()
+  })
+})
+
+describe('ConfigTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
+  it('도메인 삭제 요청 중에는 그 행의 삭제 버튼이 비활성이다', async () => {
+    vi.mocked(api.listAllowedDomains).mockResolvedValue([{ id: 'd1', pattern: 'api.example.com', created_at: '' }])
+    vi.mocked(api.deleteAllowedDomain).mockReturnValue(deferred<void>().promise)
+    renderSecrets()
+    const button = await screen.findByRole('button', { name: 'api.example.com 삭제' })
+    await userEvent.click(button)
+    expect(button).toBeDisabled()
+  })
+
+  it.each([
+    ['삭제', 'CRM_TOKEN 삭제', '삭제 확인'],
+    ['교체', 'CRM_TOKEN 값 바꾸기', '교체'],
+  ])('비밀 %s 요청 중에는 그 행의 버튼이 모두 비활성이다', async (_kind, open, confirm) => {
+    vi.mocked(api.listSecrets).mockResolvedValue([{ name: 'CRM_TOKEN', created_at: '', updated_at: '' }])
+    vi.mocked(api.deleteSecret).mockReturnValue(deferred<void>().promise)
+    vi.mocked(api.putSecret).mockReturnValue(deferred<void>().promise)
+    renderSecrets()
+    await userEvent.click(await screen.findByRole('button', { name: open }))
+    const row = screen.getByText('CRM_TOKEN').closest('li')!
+    const input = within(row).queryByLabelText('CRM_TOKEN 새 값')
+    if (input) await userEvent.type(input, 'v')
+    await userEvent.click(within(row).getByRole('button', { name: confirm }))
+    within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
   })
 })

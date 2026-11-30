@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import DocumentsTab from './DocumentsTab'
@@ -105,5 +105,35 @@ describe('문서 업로드 키보드 진입(#396)', () => {
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
     expect(screen.getByRole('textbox', { name: '문서 레이블 수정' })).toHaveValue('d1.txt')
+  })
+})
+
+describe('문서 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
+  /** 읽기는 바로 답하고 쓰기(DELETE·PATCH)는 끝나지 않는다. */
+  function stubPendingWrites() {
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') return new Promise<Response>(() => {})
+      return Promise.resolve(url.endsWith('/documents/') ? json([doc('a', 'ready'), doc('b', 'ready')]) : json({ freshness: 'fresh' }))
+    }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  }
+  const rowOf = async (name: string) => (await screen.findByText(name)).closest('tr')!
+
+  it('삭제 요청 중에는 그 문서 행의 버튼이 모두 비활성이다', async () => {
+    stubPendingWrites()
+    render(<DocumentsTab />)
+    const row = await rowOf('a.txt')
+    await userEvent.click(within(row).getByRole('button', { name: '삭제' }))
+    within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
+    within(await rowOf('b.txt')).getAllByRole('button').forEach((b) => expect(b).toBeEnabled())
+  })
+
+  it('레이블 저장 요청 중에는 그 문서 행의 버튼이 모두 비활성이다', async () => {
+    stubPendingWrites()
+    render(<DocumentsTab />)
+    const row = await rowOf('a.txt')
+    await userEvent.click(within(row).getByTestId('edit-label'))
+    await userEvent.click(within(row).getByTestId('save-label'))
+    within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
   })
 })
