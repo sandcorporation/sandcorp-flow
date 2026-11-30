@@ -39,6 +39,16 @@ class ChatSession(models.Model):
         indexes = [
             models.Index(fields=["tenant_id", "visitor_id", "flow"], name="chat_session_visitor_flow_idx"),
         ]
+        constraints = [
+            # 위젯 세션 재사용 키(ADR-0034)마다 열린 세션은 하나다(#416). 첫 연결이 동시에 와도 둘째 INSERT 가 여기 걸려
+            # get_or_create 가 IntegrityError 를 받고 첫째 세션을 다시 조회한다. 흐름 없는 세션(NULL)도 같은 키로 본다.
+            models.UniqueConstraint(
+                fields=["tenant_id", "visitor_id", "flow"],
+                condition=models.Q(ended_at__isnull=True, is_test=False),
+                nulls_distinct=False,
+                name="chat_session_one_open_per_visitor_flow",
+            ),
+        ]
 
     def save(self, *args, **kwargs) -> None:
         if self._state.adding:

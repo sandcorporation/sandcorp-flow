@@ -1,4 +1,6 @@
 """AI 분류·추출 노드와 조건 노드(#25). LLM은 결정적 Fake(usage 보고 포함), 나머지는 실제 객체."""
+import uuid
+
 import pytest
 from asgiref.sync import sync_to_async
 
@@ -44,7 +46,7 @@ async def _turn(tenant, flow, message="환불하고 싶어요"):
     from apps.chat.models import ChatSession
     from apps.flows.executor import run_flow_turn_async
 
-    session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-cls")
+    session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id=f"v-cls-{uuid.uuid4().hex[:8]}")  # 턴마다 새 대화(열린 세션은 방문자마다 하나, #416)
     return await run_flow_turn_async(session, message, flow), session
 
 
