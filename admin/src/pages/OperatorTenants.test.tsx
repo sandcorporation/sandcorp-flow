@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import OperatorTenants from './OperatorTenants'
@@ -13,21 +13,29 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('OperatorTenants — 이름 중복(#369 D7)', () => {
-  it('대소문자만 다른 이름으로 만들면 409 문구를 보여 주고 목록은 그대로다', async () => {
+describe('OperatorTenants — 같은 이름 허용(#402)', () => {
+  it('이미 있는 이름으로도 만들고, 목록에서 이름이 같은 조직을 공개 주소로 구분한다', async () => {
+    const rows = [{ id: 't1', name: '모래상회', slug: 'morae-a', is_active: true, created_at: null, active_admin_count: 1 }]
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return reply(409, { detail: '이미 쓰는 조직 이름이에요.', reason: 'name_taken' })
       expect(url).toContain('/api/operator/tenants/')
-      return reply(200, [{ id: 't1', name: 'rv-테넌트A', is_active: true, created_at: null, active_admin_count: 1 }])
+      if (init?.method === 'POST') {
+        rows.push({ id: 't2', name: '모래상회', slug: null as unknown as string, is_active: true, created_at: null, active_admin_count: 0 })
+        return reply(201, {
+          id: 't2', name: '모래상회', is_active: true, tenant_key: 'k',
+          admin_invite_url: 'https://example.test/i', admin_invite_expires_at: '2026-12-07T00:00:00Z',
+        })
+      }
+      return reply(200, rows)
     }) as unknown as typeof fetch
     render(<OperatorTenants />)
-    expect(await screen.findByText('rv-테넌트A')).toBeInTheDocument()
+    expect(await screen.findByText('/morae-a')).toBeInTheDocument()
 
-    await userEvent.type(screen.getByPlaceholderText('고객사 이름'), 'RV-테넌트A')
+    await userEvent.type(screen.getByPlaceholderText('고객사 이름'), '모래상회')
     await userEvent.click(screen.getByRole('button', { name: '추가' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('이미 쓰는 조직 이름이에요.')
-    expect(screen.queryByText(/생성 완료/)).toBeNull()
-    expect(screen.getByRole('button', { name: '추가' })).toBeEnabled()
+    expect(await screen.findByText(/생성 완료/)).toBeInTheDocument()
+    const body = screen.getAllByRole('rowgroup')[1]
+    expect(await within(body).findAllByText('모래상회')).toHaveLength(2)
+    expect(within(body).getAllByText(/^\/morae-/)).toHaveLength(1)
   })
 })
