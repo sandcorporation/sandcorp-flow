@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import Markdown from './Markdown'
 import FlowFilter from './FlowFilter'
+import { useRowBusy } from '../lib/useRowBusy'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
@@ -50,8 +51,9 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null }) {
+function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null }) {
   const [msg, setMsg] = useState('')
+  const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
@@ -69,7 +71,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
 
   const handleClaim = async () => {
     const res = await claimEscalation(esc.id)
-    if (res.status === 200 || res.ok) onUpdate()
+    if (res.status === 200 || res.ok) await onUpdate()
     else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
   }
 
@@ -106,7 +108,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   const handleResolve = async () => {
     const res = await resolveEscalation(esc.id)
     if (!res.ok) alert(escalationActionError(res.status))
-    onUpdate()
+    await onUpdate()
   }
 
   const isPending = esc.status === 'pending'
@@ -127,7 +129,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
           <ChatHistory messages={messages} />
         </div>
 
-        {isPending && <Button size="sm" onClick={handleClaim}>수락하기</Button>}
+        {isPending && <Button size="sm" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>}
 
         {isClaimed && (
           <div className="space-y-2">
@@ -138,7 +140,7 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
             </div>}
             {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
-            <Button size="sm" variant="outline" onClick={handleResolve}>AI에게 넘기기</Button>
+            <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
           </div>
         )}
       </CardContent>
@@ -187,7 +189,7 @@ export default function HitlTab() {
   const flowRef = useRef('')
   const refresh = () => {
     const f = flowRef.current || undefined
-    Promise.all([listEscalations(f), listSessions(50, 0, f)]).then(([es, ss]) => {
+    return Promise.all([listEscalations(f), listSessions(50, 0, f)]).then(([es, ss]) => {
       const escs = Array.isArray(es) ? es : []
       const sess = Array.isArray(ss) ? ss : []
       setEscalations(escs)
