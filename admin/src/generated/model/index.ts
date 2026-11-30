@@ -31,6 +31,7 @@ export * from './appsRagApiGraphSearchParams';
 export * from './appsRagApiUploadDocumentBody';
 export * from './appsTenantsApiChangeMemberRole400';
 export * from './appsTenantsApiChangeMemberRole409';
+export * from './appsTenantsApiCreateTenant409';
 export * from './appsTenantsApiCreateTenantInvite400';
 export * from './appsTenantsApiDeactivateMember409';
 export * from './appsTenantsApiMemberCreateTenant400';

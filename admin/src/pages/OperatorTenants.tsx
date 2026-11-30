@@ -1,5 +1,5 @@
 import { useState, useEffect, FormEvent } from 'react'
-import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
+import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite, TenantCreateError } from '../api'
 import type { TenantOut } from '../generated/model'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ export default function OperatorTenants() {
   const [newName, setNewName] = useState('')
   const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null)
   const [loading, setLoading] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
   const [ownerlessOnly, setOwnerlessOnly] = useState(false)
   const [invite, setInvite] = useState<AdminInvite | null>(null)
 
@@ -27,11 +28,18 @@ export default function OperatorTenants() {
     e.preventDefault()
     if (!newName.trim()) return
     setLoading(true)
-    const data = await createTenant(newName.trim())
-    setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
-    setNewName('')
-    await load()
-    setLoading(false)
+    setCreateError(null)
+    try {
+      const data = await createTenant(newName.trim())
+      setCreatedKey({ name: data.name, key: data.tenant_key, inviteUrl: data.admin_invite_url })
+      setNewName('')
+      await load()
+    } catch (err) {
+      if (!(err instanceof TenantCreateError)) throw err
+      setCreateError(err.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleInvite = async (t: TenantOut) => {
@@ -78,6 +86,7 @@ export default function OperatorTenants() {
           <Input className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
         </form>
+        {createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
       </div>
 
       <div className="space-y-2">

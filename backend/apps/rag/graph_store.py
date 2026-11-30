@@ -457,6 +457,19 @@ class GraphStore:
             self._safe_delete_vec(self._tu_vec(), "unit_id", uids)
         self.set_freshness("stale")
 
+    def delete_tenant(self) -> None:
+        """이 테넌트의 그래프 전부(엣지·Mention·Text Unit·meta, 모든 차원의 vec 표)를 지운다(테넌트 삭제 #369)."""
+        from django.db import connection
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() "
+                "AND (tablename LIKE 'kg\\_text\\_unit\\_vec\\_d%%' OR tablename LIKE 'kg\\_mention\\_vec\\_d%%')"
+            )
+            tables = [r[0] for r in cur.fetchall()]
+            for table in [*tables, "kg_relation", "kg_same_as", "kg_mention", "kg_text_unit", "kg_graph_meta"]:
+                cur.execute(f"DELETE FROM {table} WHERE tenant_id=%s", [self.tenant_id])
+        self._dim_cache = None
+
     def _safe_delete_vec(self, table, id_col, ids) -> None:
         from django.db import connection, transaction
         try:
