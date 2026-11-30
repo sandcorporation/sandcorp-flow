@@ -1384,6 +1384,24 @@
         "title": "MemberTicketOut",
         "type": "object"
       },
+      "MemoryErrorOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "MemoryErrorOut",
+        "type": "object"
+      },
       "MemoryIn": {
         "properties": {
           "key": {
@@ -7036,6 +7054,16 @@
               }
             },
             "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

@@ -365,7 +365,8 @@ export async function listMemories(visitorId: string) {
   return (await appsMemoryApiListMemories(visitorId)).data
 }
 export async function updateMemory(visitorId: string, memoryId: string, data: { key: string; value: string }) {
-  return (await appsMemoryApiUpdateMemory(visitorId, memoryId, data)).data
+  try { return (await appsMemoryApiUpdateMemory(visitorId, memoryId, data)).data as MemoryOut }
+  catch (e) { throw secretsError(e, 'Memory를 저장하지 못했습니다.') }
 }
 export async function deleteMemory(visitorId: string, memoryId: string) {
   await appsMemoryApiDeleteMemoryEntry(visitorId, memoryId)

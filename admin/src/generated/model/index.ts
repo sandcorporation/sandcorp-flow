@@ -137,6 +137,7 @@ export * from './memberTenantOut';
 export * from './memberTicketOut';
 export * from './memberTicketOutEmail';
 export * from './memberTicketOutName';
+export * from './memoryErrorOut';
 export * from './memoryIn';
 export * from './memoryOut';
 export * from './messageIn';
