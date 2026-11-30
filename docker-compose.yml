@@ -32,7 +32,9 @@ services:
     # uvicorn ASGI(전면 async, ADR-0022) — async ninja view + async SSE generator를 네이티브로
     # 서빙한다. gunicorn gevent 폐기(블로킹-허브 병 원천 제거).
     command: uvicorn config.asgi:application --lifespan off --host 0.0.0.0 --port 8000 --workers 4
-    env_file: .env
+    env_file: &dotenv  # .env 없는 새 워크트리에서도 설정이 읽힌다(gen-admin-api.sh 의 admin run, #386)
+      - path: .env
+        required: false
     depends_on:
       db:
         condition: service_healthy
@@ -43,7 +45,7 @@ services:
     build:
       context: ./backend
     command: celery -A config.celery worker --loglevel=info
-    env_file: .env
+    env_file: *dotenv
     depends_on:
       db:
         condition: service_healthy
@@ -57,7 +59,7 @@ services:
     build:
       context: ./backend
     command: taskiq worker config.taskiq_worker:broker --workers 2 --max-async-tasks 25
-    env_file: .env
+    env_file: *dotenv
     depends_on:
       db:
         condition: service_healthy
@@ -74,7 +76,7 @@ services:
     build:
       context: ./backend
     command: python manage.py run_event_pipeline
-    env_file: .env
+    env_file: *dotenv
     stop_grace_period: 30s
     depends_on:
       db:
