@@ -1,4 +1,4 @@
-"""Operator 테넌트 API(#369): 대화 있는 테넌트 삭제(D1)·대소문자만 다른 이름(D7)·숨은 체험 테넌트(D12)."""
+"""Operator 테넌트 API(#369): 대화 있는 테넌트 삭제(D1)·같은 이름 허용(#402)·숨은 체험 테넌트(D12)."""
 import pytest
 
 
@@ -127,16 +127,30 @@ def test_try_tenant_delete_uses_the_same_cleanup():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("second", ["RV-테넌트A", "rv-테넌트A"])
-def test_creating_a_tenant_whose_name_differs_only_in_case_is_409(client, operator_token, second):
+def test_creating_a_tenant_with_an_existing_name_succeeds(client, operator_token, second):
+    """조직 이름은 겹쳐도 된다(대소문자만 다른 것 포함) — 서비스 전체 유일은 slug 만이다(#402)."""
     from apps.tenants.models import Tenant
 
     assert _create_tenant(client, operator_token, "rv-테넌트A").status_code == 201
 
     response = _create_tenant(client, operator_token, second)
 
-    assert response.status_code == 409
-    assert response.json() == {"detail": "이미 쓰는 조직 이름이에요.", "reason": "name_taken"}
-    assert Tenant.objects.filter(name__iexact="rv-테넌트A").count() == 1
+    assert response.status_code == 201
+    assert response.json()["name"] == second
+    assert Tenant.objects.filter(name__iexact="rv-테넌트A").count() == 2
+
+
+@pytest.mark.django_db
+def test_operator_list_shows_slug_to_tell_same_named_tenants_apart(client, operator_token):
+    from apps.tenants.models import Tenant
+
+    first = _create_tenant(client, operator_token, "같은 이름").json()["id"]
+    second = _create_tenant(client, operator_token, "같은 이름").json()["id"]
+    Tenant.objects.filter(id=first).update(slug="same-a")
+
+    listed = {t["id"]: t["slug"] for t in client.get("/api/operator/tenants/", **_auth(operator_token)).json()}
+
+    assert (listed[first], listed[second]) == ("same-a", None)
 
 
 def _hidden_ids():

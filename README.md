@@ -272,7 +272,7 @@ docker compose -f docker-compose.dev.yml up --build
 docker compose exec api python manage.py migrate
 ```
 
-Operator 비밀번호 로그인은 없다(#21). 관리 화면 Operator 로그인은 sandcorp-auth 대표 계정으로 한다 — dev용 기밀 클라이언트를 등록하고 `.env`에 `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`(admin dev 서버 주소의 `/api/auth/callback`)·`AUTH_OWNER_SUB`를 채운다. sandcorp-auth 없이 화면만 볼 때는 `docker compose exec api python manage.py seed_e2e_operator --token-file /tmp/op_token`으로 대표 Operator와 세션 토큰을 만들고, 그 값을 브라우저 sessionStorage `op_access`에 넣는다(e2e가 쓰는 방식). 고객(멤버) 화면도 같다 — `seed_e2e_member --token-file …`이 조직·Admin 멤버십과 세션 토큰을 만들고(sessionStorage `agent_access`), `--accept-invite-from <파일>`은 그 파일에 떨어진 초대 원문을 콜백처럼 수락하는 sandcorp-auth 대역이다(e2e `member-team.spec.js`). `--serve-tenants-from <디렉터리>`는 거기에 떨어진 `<id>.req`(조직 이름)마다 새 조직+Admin 멤버십을 만들고 `<id>.token`을 쓰는 대역이다 — e2e 스펙이 자기 조직을 받는 방법(`provisionTenant`, `e2e/tests/memberToken.js`). 조직 이름은 대소문자 무시 유일이라 `--repeat-each` 반복 판에서는 `provisionTenant`가 이름 뒤에 반복 번호(` r<n>`)를 붙여 돌려준다 — 같은 스펙이 나란히 돌 때 같은 ms 이름이 겹쳐 대역이 죽던 것을 막는다(#128).
+Operator 비밀번호 로그인은 없다(#21). 관리 화면 Operator 로그인은 sandcorp-auth 대표 계정으로 한다 — dev용 기밀 클라이언트를 등록하고 `.env`에 `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`(admin dev 서버 주소의 `/api/auth/callback`)·`AUTH_OWNER_SUB`를 채운다. sandcorp-auth 없이 화면만 볼 때는 `docker compose exec api python manage.py seed_e2e_operator --token-file /tmp/op_token`으로 대표 Operator와 세션 토큰을 만들고, 그 값을 브라우저 sessionStorage `op_access`에 넣는다(e2e가 쓰는 방식). 고객(멤버) 화면도 같다 — `seed_e2e_member --token-file …`이 조직·Admin 멤버십과 세션 토큰을 만들고(sessionStorage `agent_access`), `--accept-invite-from <파일>`은 그 파일에 떨어진 초대 원문을 콜백처럼 수락하는 sandcorp-auth 대역이다(e2e `member-team.spec.js`). `--serve-tenants-from <디렉터리>`는 거기에 떨어진 `<id>.req`(조직 이름)마다 새 조직+Admin 멤버십을 만들고 `<id>.token`을 쓰는 대역이다 — e2e 스펙이 자기 조직을 받는 방법(`provisionTenant`, `e2e/tests/memberToken.js`).
 
 접근 경로:
 
@@ -312,8 +312,8 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 ## 7. 사용 흐름
 
 ### 고객 로그인·Tenant 발급 (#40)
-- **로그인**: 고객은 sandcorp-auth 계정으로 로그인합니다(`/admin-ui/tenant` → **sandcorp 계정으로 로그인**). Flow에는 비밀번호가 없습니다. 콜백은 속한 조직(Membership)이 하나면 바로 그 조직 화면을, 여럿이면 **조직 선택**을, 없으면 **조직 만들기**(#41)(`TenantOnboarding`, 조직 만들기 온보딩은 #41)를 보여줍니다. 콜백 거절(`?login_error=`)은 사유별 문구로 안내하고, 상단 바에는 조직 이름·내 이름·**내 계정**(`https://auth.sandcorp.co.kr/account`)·**조직 바꾸기**가 있습니다.
-- **조직 만들기(온보딩, #41)**: 속한 조직이 없는 사람은 조직 이름과 공개 주소(`/chatbot/<slug>`, 이름에서 제안)를 넣어 조직을 만들고, 첫 관리자로 바로 들어갑니다. 계정당 조직 수(`TENANT_CREATE_LIMIT_PER_USER`)와 IP당 시도 수에 상한이 있습니다. 새 조직은 기존 챗 설정 그대로 시작하고, 기본 흐름(시작 → 지식 검색 → AI 답변 → 사람 넘김)이 배포 중·공개로 만들어집니다(#23).
+- **로그인**: 고객은 sandcorp-auth 계정으로 로그인합니다(`/admin-ui/tenant` → **sandcorp 계정으로 로그인**). Flow에는 비밀번호가 없습니다. 콜백은 속한 조직(Membership)이 하나면 바로 그 조직 화면을, 여럿이면 **조직 선택**(이름이 같은 조직은 공개 주소로 구분, #402)을, 없으면 **조직 만들기**(#41)(`TenantOnboarding`, 조직 만들기 온보딩은 #41)를 보여줍니다. 콜백 거절(`?login_error=`)은 사유별 문구로 안내하고, 상단 바에는 조직 이름·내 이름·**내 계정**(`https://auth.sandcorp.co.kr/account`)·**조직 바꾸기**가 있습니다.
+- **조직 만들기(온보딩, #41)**: 속한 조직이 없는 사람은 조직 이름과 공개 주소(`/chatbot/<slug>`, 이름에서 제안)를 넣어 조직을 만들고(이름은 다른 조직과 겹쳐도 되고 공개 주소만 유일, #402), 첫 관리자로 바로 들어갑니다. 계정당 조직 수(`TENANT_CREATE_LIMIT_PER_USER`)와 IP당 시도 수에 상한이 있습니다. 새 조직은 기존 챗 설정 그대로 시작하고, 기본 흐름(시작 → 지식 검색 → AI 답변 → 사람 넘김)이 배포 중·공개로 만들어집니다(#23).
 - **체험 한도(#41, ADR-0026)**: 자기 LLM 키가 없는 조직은 플랫폼 OpenAI 키로 방문자 대화 `TRIAL_TURNS`(기본 200)턴을 체험합니다(문서 임베딩·자료 정리 포함, 스캔 OCR 제외). 관리 화면 상단 배너가 남은 턴을 보이고, 다 쓰면 「설정에서 LLM 키를 넣어 주세요」로 바뀝니다. 방문자에게는 한도·키 이야기 없이 「상담 준비 중」 문구만 갑니다. 키를 넣으면 한도와 무관하게 자기 키(BYOK)로 돕니다. 설정의 **요금** 탭은 「요금제 준비 중」과 체험 상태를 보입니다.
 - **Operator 프로비저닝**: Operator로 로그인 → **Tenant 추가** → `TENANT_KEY`와 **첫 Admin 초대 링크**가 **1회** 표시. 링크를 고객에게 직접 전달하면, 고객이 그 링크로 로그인해 Admin이 됩니다. `TENANT_KEY`는 해시만 저장(분실 시 재발급), HMAC 신원검증 API·break-glass에만 사용(브라우저 비노출). 마지막 Admin이 탈퇴한 Tenant는 목록에 **「주인 없음」** 배지(활성 Admin 0)가 붙고, 「주인 없음만 보기」 필터와 행의 **Admin 초대 링크 만들기**(7일·1회용)로 복구합니다.
 
@@ -399,11 +399,11 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 |------------|------|------|
 | `GET /api/auth/authorize` · `GET /api/auth/authorize/member[?invite=]` · `GET /api/auth/callback` | 없음(브라우저 이동) | 관리 화면 로그인(sandcorp-auth) — Operator 진입 / 고객 진입, 콜백 공통 |
 | `GET /api/auth/member/tenants` · `POST /api/auth/member/select` | `member_ticket` 쿠키 | 콜백 뒤 조직 목록·선택(테넌트 세션 열기) |
-| `POST /api/auth/member/tenants` | `member_ticket` 쿠키 | 온보딩: 조직 만들기 → 첫 Admin 세션(400 형식·409 중복/상한·429 IP 상한) |
+| `POST /api/auth/member/tenants` | `member_ticket` 쿠키 | 온보딩: 조직 만들기 → 첫 Admin 세션(400 형식·409 `slug_taken`/상한·429 IP 상한). 이름은 겹쳐도 된다(#402) |
 | `GET /api/tenant/trial/` | 멤버 | 체험 상태 `byok`·`trial`·`exhausted`·`unavailable`·`platform_default` + 남은 턴 |
 | `POST /api/auth/webhook` | HMAC 서명(`X-Sandcorp-Signature`) | sandcorp-auth 웹훅 — `user.deleted`: 사용자·멤버십·세션 삭제(ADR-0028 「탈퇴」), `user.merged {from_sub, to_sub}`: from 사용자의 멤버십·작성 기록을 to로 옮기고 from 행 삭제(「계정 합치기」, 손으로는 `manage.py merge_auth_user --from-sub X --to-sub Y [--dry-run]`) |
 | `POST /api/operator/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / Operator | Flow 세션 회전·폐기 |
-| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 대소문자 무시 유일 — 겹치면 409 `name_taken`(온보딩과 같은 문구) |
+| `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 겹쳐도 된다(#402) — 목록(`GET`)의 `slug`로 구분 |
 | `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·Admin 초대·삭제. 넷 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
 | `GET /.well-known/oauth-protected-resource` | 없음 | 보호 리소스 메타데이터(RFC 9728) |
 | `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기 |

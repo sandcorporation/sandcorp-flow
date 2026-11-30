@@ -22,7 +22,7 @@ const UNKNOWN_ERROR = '로그인하지 못했습니다. 다시 시도하세요.'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
 
-type Tenant = { tenant_id: string; tenant_name: string; role: string }
+type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 
 export default function TenantLogin({ onLogin }: { onLogin: (name: string) => void }) {
   const params = new URLSearchParams(window.location.search)
@@ -75,7 +75,10 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string) => vo
               </p>
               {tenants.map((t) => (
                 <Button key={t.tenant_id} type="button" variant="outline" className="h-auto w-full justify-between py-3" onClick={() => choose(t)}>
-                  <span className="truncate">{t.tenant_name}</span>
+                  <span className="min-w-0 text-left">
+                    <span className="block truncate">{t.tenant_name}</span>
+                    {t.tenant_slug && <span className="block truncate text-xs text-muted-foreground">/{t.tenant_slug}</span>}
+                  </span>
                   <span className="ml-3 shrink-0 text-xs text-muted-foreground">{ROLE_LABEL[t.role] ?? t.role}</span>
                 </Button>
               ))}

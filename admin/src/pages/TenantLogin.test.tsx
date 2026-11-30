@@ -127,4 +127,21 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     expect(api.selectTenant).toHaveBeenCalledWith('t2')
     expect(onLogin).toHaveBeenCalledWith('김고객')
   })
+
+  it('이름이 같은 조직은 공개 주소로 구분해 고른다(#402)', async () => {
+    at('?select_tenant=1')
+    vi.mocked(api.memberTenants).mockResolvedValue({
+      name: '김고객', email: null,
+      tenants: [
+        { tenant_id: 't1', tenant_name: '모래상회', tenant_slug: 'morae-a', role: 'admin' },
+        { tenant_id: 't2', tenant_name: '모래상회', tenant_slug: 'morae-b', role: 'member' },
+      ],
+    })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 't' })
+    render(<TenantLogin onLogin={vi.fn()} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: /morae-b/ }))
+
+    expect(api.selectTenant).toHaveBeenCalledWith('t2')
+  })
 })
