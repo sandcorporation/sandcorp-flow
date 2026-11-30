@@ -10,8 +10,13 @@ const ORIGIN = 'https://flow.example.com'
 describe('buildIframeCode', () => {
   it('운영 표(docs/deployment.md)와 같은 iframe 문자열을 만든다', () => {
     expect(buildIframeCode(ORIGIN, 'sandcorp')).toBe(
-      '<iframe src="https://flow.example.com/chatbot/sandcorp/" width="400" height="600" style="border:none" allow="microphone"></iframe>',
+      '<iframe title="채팅 상담" src="https://flow.example.com/chatbot/sandcorp/" width="400" height="600" style="border:none" allow="microphone"></iframe>',
     )
+  })
+
+  it('slug 코드와 키 코드 모두 화면 낭독기가 읽을 이름(title)을 담는다(#415)', () => {
+    expect(buildIframeCode(ORIGIN, 'sandcorp')).toContain('title="채팅 상담"')
+    expect(buildKeyIframeCode(ORIGIN, '/chatbot/shop/k1/')).toContain('title="채팅 상담"')
   })
 })
 
@@ -72,7 +77,7 @@ describe('EmbedGuideCard — 임베드를 켠 흐름(#247)', () => {
     expect(screen.getByText('봄 이벤트')).toBeInTheDocument()
     expect(screen.queryByText('꺼진 흐름')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '봄 이벤트 코드 복사' }))
-    expect(writeText).toHaveBeenCalledWith('<iframe src="https://flow.example.com/chatbot/sandcorp/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>')
+    expect(writeText).toHaveBeenCalledWith('<iframe title="채팅 상담" src="https://flow.example.com/chatbot/sandcorp/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>')
   })
 
   it('켠 흐름이 없으면 안내와 흐름 목록 링크를 보인다', () => {

@@ -258,7 +258,7 @@ export default function ConfigTab() {
                     onChange={e => setConfig(c => ({ ...c, scope_description: e.target.value }))}
                     placeholder="예: 주문·배송·반품·상품 문의" />
                   <p className={hint}>봇이 답해도 되는 주제예요. 이 범위 밖 질문은 거절합니다. (켜려면 필수)</p>
-                  {scopeError && <p className={errorCls}>{scopeError}</p>}
+                  {scopeError && <p role="alert" className={errorCls}>{scopeError}</p>}
                 </div>
                 <div className="space-y-2">
                   <Label>거절 문구 (선택)</Label>
@@ -286,7 +286,7 @@ export default function ConfigTab() {
               </div>
               <Input type="password" aria-label="OpenAI API Key" value={oneShotKey}
                 onChange={e => setOneShotKey(e.target.value)} placeholder="sk-..." />
-              {oneShotError && <p className={errorCls}>{oneShotError}</p>}
+              {oneShotError && <p role="alert" className={errorCls}>{oneShotError}</p>}
               <Button type="button" disabled={oneShotBusy || !oneShotKey.trim()} onClick={handleQuickSetup}>
                 {oneShotBusy ? '설정 중…' : '시작하기'}
               </Button>
@@ -342,7 +342,7 @@ export default function ConfigTab() {
                 <Button size="sm" variant="outline" type="button" onClick={loadLlmModels}>LLM 모델 불러오기</Button>
                 <span className="text-xs text-muted-foreground">provider에서 사용가능 모델을 조회해 아래 AI 모델 목록에 채웁니다.</span>
               </div>
-              {llmModelError && <p className={errorCls}>{llmModelError}</p>}
+              {llmModelError && <p role="alert" className={errorCls}>{llmModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>AI 모델</Label>
@@ -399,7 +399,7 @@ export default function ConfigTab() {
             </div>
             <div>
               <Button size="sm" variant="outline" type="button" onClick={loadEmbedModels}>Embedding 모델 불러오기</Button>
-              {embedModelError && <p className={errorCls}>{embedModelError}</p>}
+              {embedModelError && <p role="alert" className={errorCls}>{embedModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>Embedding 모델</Label>
@@ -449,7 +449,7 @@ export default function ConfigTab() {
             </div>
             <div>
               <Button size="sm" variant="outline" type="button" onClick={loadOcrModels}>OCR 모델 불러오기</Button>
-              {ocrModelError && <p className={errorCls}>{ocrModelError}</p>}
+              {ocrModelError && <p role="alert" className={errorCls}>{ocrModelError}</p>}
             </div>
             <div className="space-y-2">
               <Label>OCR 모델</Label>

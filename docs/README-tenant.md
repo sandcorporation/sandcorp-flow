@@ -77,7 +77,7 @@ Operator로부터 다음을 받아야 합니다:
 흐름마다 바뀌지 않는 `embed_key`(8자)가 있어, 같은 사이트의 다른 쪽에 다른 흐름을 붙일 수 있습니다. 흐름 목록의 「임베드」 패널에서 **임베드 켜기**를 누르면(배포한 버전이 있어야 합니다) 코드가 나옵니다.
 
 ```html
-<iframe src="https://your-platform/chatbot/{slug}/{embed_key}/" width="400" height="600" style="border: none" allow="microphone"></iframe>
+<iframe title="채팅 상담" src="https://your-platform/chatbot/{slug}/{embed_key}/" width="400" height="600" style="border: none" allow="microphone"></iframe>
 ```
 
 흐름마다 대화가 따로입니다. 임베드를 끄거나 흐름을 보관하면 그 주소는 「지금 열려 있지 않은 상담입니다.」를 보입니다(기본 흐름은 끄더라도 자기 키 주소로 열려 있습니다).
