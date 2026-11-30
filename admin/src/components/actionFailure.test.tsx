@@ -1,5 +1,5 @@
 /**
- * 버튼 동작 실패(#413): 실패하면 낭독되는 문구가 보이고, 로그아웃 계열은 서버가 거절해도 이 기기 로그인을 지운다.
+ * 버튼 동작 실패(#413): 실패하면 낭독되는 문구가 보이고, 로그아웃은 서버가 거절해도 이 기기 로그인을 지운다(「모든 기기」 실패는 화면에 남아 알린다, #424).
  * fetch 경계만 대역이다 — api.ts·생성 클라이언트·mutator·auth 는 실제 코드가 돈다.
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -38,16 +38,23 @@ describe('로그아웃 — 서버가 거절해도 이 기기 로그인을 지운
     return undefined
   }
 
-  it.each([
-    ['로그아웃', json({ detail: 'boom' }, 500)],
-    ['모든 기기에서 로그아웃', json({ detail: 'expired' }, 401)],
-  ])('「%s」 API 가 실패해도 로그인 화면으로 간다', async (button, logout) => {
-    serve(tenantServer(logout))
+  it('「로그아웃」 API 가 실패해도 로그인 화면으로 간다', async () => {
+    serve(tenantServer(json({ detail: 'boom' }, 500)))
     render(<MemoryRouter initialEntries={['/tenant/documents']}><App /></MemoryRouter>)
-    await userEvent.click(await screen.findByRole('button', { name: button }))
+    await userEvent.click(await screen.findByRole('button', { name: '로그아웃' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: '로그아웃' })).not.toBeInTheDocument())
     expect(sessionStorage.getItem('agent_access')).toBeNull()
     expect(localStorage.getItem('agent_username')).toBeNull()
+  })
+
+  // 「모든 기기」는 다른 기기 세션이 끊겼다고 믿게 두지 않는다 — 화면에 남아 알린다(#424).
+  it('「모든 기기에서 로그아웃」이 만료(401)로 실패하면 화면에 남아 다시 로그인하라고 알린다', async () => {
+    serve(tenantServer(json({ detail: 'expired' }, 401)))
+    render(<MemoryRouter initialEntries={['/tenant/documents']}><App /></MemoryRouter>)
+    await userEvent.click(await screen.findByRole('button', { name: '모든 기기에서 로그아웃' }))
+    const alert = await screen.findByText(/모든 기기에서 로그아웃하지 못했습니다/)
+    expect(alert).toHaveTextContent('로그인이 만료되었습니다. 다시 로그인하세요.')
+    expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
   })
 
   it('Operator 로그아웃이 네트워크 거절이어도 로그인 화면으로 간다', async () => {

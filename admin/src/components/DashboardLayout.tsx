@@ -22,6 +22,7 @@ export default function DashboardLayout({
   onLogout,
   onLogoutAll,
   banner,
+  alert,
 }: {
   brand: string
   navItems: NavItem[]
@@ -31,6 +32,7 @@ export default function DashboardLayout({
   onLogout: () => void
   onLogoutAll: () => void
   banner?: ReactNode  // 본문 위 안내(체험 한도 등, #41)
+  alert?: string  // 셸 동작(모든 기기 로그아웃·조직 바꾸기) 실패 문구(#424)
 }) {
   const [menuOpen, setMenuOpen] = useState(false)  // 좁은 폭에서만 쓰는 메뉴 접힘(햄버거, #90)
   return (
@@ -87,6 +89,7 @@ export default function DashboardLayout({
           </Button>
         </header>
         <main className="flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6">
+          {alert && <p role="alert" className="mb-3 border-l-2 border-destructive pl-2 text-sm text-destructive">{alert}</p>}
           {banner}
           <Outlet />
         </main>

@@ -32,6 +32,19 @@ test.describe('Operator 플로우', () => {
     await expect(page.locator(`text=${tenantName}`).first()).toBeVisible({ timeout: 5000 })
   })
 
+  // #424: 서버가 「모든 기기 로그아웃」을 거절하면 화면에 남아 알린다 — 다른 기기 세션이 끊겼다고 믿게 두지 않는다.
+  test('모든 기기 로그아웃이 서버에서 실패하면 화면에 남아 알린다', async ({ page }) => {
+    await page.route('**/api/operator/auth/logout-all', (route) => route.fulfill({ status: 503, body: '{}' }))
+    await openOperatorSession(page, ADMIN_URL)
+    await expect(page.locator('text=Tenant 목록')).toBeVisible()
+
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/operator/auth/logout-all'))
+    await page.getByRole('button', { name: '모든 기기에서 로그아웃' }).click()
+    await answered
+    await expect(page.getByRole('alert')).toContainText('모든 기기에서 로그아웃하지 못했습니다')
+    await expect(page.getByRole('button', { name: '모든 기기에서 로그아웃' })).toBeVisible()
+  })
+
   // #66: 멤버 없이 만든 테넌트는 「주인 없음」이다. 목록에서 Admin 초대를 내 수락시키면 배지가 사라진다.
   test('주인 없는 테넌트에 Admin 초대를 내고 수락되면 「주인 없음」이 사라진다', async ({ page }) => {
     await openOperatorSession(page, ADMIN_URL)
