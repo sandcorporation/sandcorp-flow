@@ -256,6 +256,14 @@ def test_deploy_is_refused():
 
 
 @pytest.mark.django_db
+def test_same_origin_on_a_non_default_port_may_start(settings):
+    """#388 — Host 에 포트가 남으므로 기본 포트가 아닌 주소의 같은 출처 요청을 받는다."""
+    settings.ALLOWED_HOSTS = ["flow.example.com"]
+    r = _start(Client(), HTTP_HOST="flow.example.com:8443", HTTP_ORIGIN="http://flow.example.com:8443")
+    assert r.status_code == 201, r.content
+
+
+@pytest.mark.django_db
 def test_writes_with_a_wrong_or_missing_origin_are_refused(client):
     r = _start(client, HTTP_ORIGIN="https://evil.example")
     assert r.status_code == 403 and r.json()["code"] == "try_bad_origin"

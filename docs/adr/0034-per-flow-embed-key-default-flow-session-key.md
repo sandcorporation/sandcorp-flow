@@ -61,7 +61,7 @@ E1(#246)이 주소·기본 흐름·세션·공개 API·위젯을 했다. 허용 
   폴백 index는 `/embed/`로 내부 이동하지 않고 같은 위치의 named location `@chatbot_index`에서 낸다(이동하면 `/embed/`의 헤더가 붙는다). 정책 위치는 `internal`이고, nginx는 `/api/`·`/mcp`·`/.well-known`만 앱으로 넘기므로 바깥(NPM)에서 닿지 않는다(직접 부르면 404).
 - **실패할 때 = fail-open `*`**: 하위 요청의 4xx·5xx·연결 1초·읽기 2초 초과·이름 해석 실패(api 재시작·롤아웃)는 `proxy_intercept_errors` + `error_page … = @embed_policy_open`(204, 값 없음)이 받아 `*`가 된다. `auth_request`는 2xx·401·403 밖을 500으로 만들고 401·403은 위젯을 막으므로 모두 삼킨다. 근거: (1) 운영 테넌트는 배포 직후 목록이 비어 있어 `*`가 곧 지금 동작이다. (2) 정책이 잠깐 열리는 피해(그 몇 초 동안 다른 사이트가 붙일 수 있음)는 붙이기 통제의 일시 해제일 뿐이고, 닫는 쪽(`'self'`·500)은 운영 위젯을 portfolio에서 깨뜨린다. 처음 설계(Q9 4절 「앱이 죽으면 nginx가 오류를 낸다」)를 이렇게 바꾼다.
   바깥 직접 호출의 `internal` 404도 같은 `error_page`로 오므로 `@embed_policy_open`은 `$request_uri`가 `/_internal/`이면 404를 낸다.
-- **`/embed/`는 `*` 그대로**: slug가 없어 대화할 수 없는 페이지라 막아서 지킬 것이 없고, 운영 nginx를 이 티켓에서 덜 바꾼다.
+- **`/embed/`는 `*` 그대로**: 자산과 slug 없는 index 만 낸다. 처음 결정(「slug 가 없어 대화할 수 없다」)은 `/embed/chatbot/<slug>/`에서 위젯이 slug 를 읽어 틀렸다(#383). nginx 는 `$request_uri`에 `/chatbot/`이 든 요청을 `/embed/`에서 404 로, `/chatbot/`에서는 그 글자로 시작하지 않으면 404 로 답한다 — 위젯이 slug 를 얻는 주소와 정책이 판정하는 slug 가 같아진다.
 - **한계**: 붙이기 통제이지 접근 통제가 아니다 — 주소를 직접 열거나 API를 부르는 것은 막지 않는다.
 - **시험**: `backend/tests/test_embed_origins.py`(검증·정책·캐시·내부 엔드포인트·편집 API), `scripts/test-nginx-embed-policy.sh`(실제 nginx + 가짜 정책 서버 — 성공·500·404·403·시간 초과·앱 없음·바깥 호출·`nginx -t` 두 conf), `e2e/tests/flow-embed-origins.spec.js`(test compose의 `nginx-e2e`가 운영 conf를 그대로 올린다 — 헤더, 다른 출처 iframe 막힘, 화면 편집). e2e 스택의 다른 시험은 nginx를 거치지 않는다(admin·widget은 Vite).
 
