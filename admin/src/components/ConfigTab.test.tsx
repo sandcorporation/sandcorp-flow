@@ -578,3 +578,21 @@ describe('ConfigTab — Provider·웹훅 입력은 Admin 전용(#162)', () => {
     expect(await screen.findByLabelText('LLM API Key')).toBeEnabled()
   })
 })
+
+describe('ConfigTab — 새 API KEY 복사 실패 (#387)', () => {
+  it('클립보드가 거부하면 실패 문구를 보이고 KEY를 선택해 둔다', async () => {
+    mockConfig({ slug: 'myshop' })
+    vi.mocked(api.resetTenantKey).mockResolvedValue({ new_tenant_key: 'new-key-123' } as any)
+    renderConfig('security')
+    await userEvent.click(await screen.findByRole('button', { name: 'API KEY 재발급' }))
+    await userEvent.click(screen.getByRole('button', { name: /정말 재발급/ }))
+    await screen.findByText('new-key-123')
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) }, configurable: true })
+
+    await user.click(screen.getByRole('button', { name: '복사' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
+    expect(window.getSelection()?.toString()).toBe('new-key-123')
+  })
+})

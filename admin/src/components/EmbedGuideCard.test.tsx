@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import EmbedGuideCard, { buildIframeCode } from './EmbedGuideCard'
+import EmbedGuideCard, { buildIframeCode, buildKeyIframeCode } from './EmbedGuideCard'
+import type { FlowOut } from '../generated/model'
 import { HttpError } from '../mutator'
 
 const ORIGIN = 'https://flow.example.com'
@@ -105,5 +106,46 @@ describe('EmbedGuideCard — 허용 사이트(테넌트 목록, #248)', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin={false} flows={[]} embedOrigins={['https://sandcorp.co.kr']} onSaveOrigins={vi.fn()} />)
     expect(screen.getByText('https://sandcorp.co.kr')).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '허용 사이트' })).toBeNull()
+  })
+})
+
+const stubClipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true, writable: true })
+
+describe('EmbedGuideCard — 복사 실패', () => {
+  const flow = { id: 'f1', name: '상담', embed_enabled: true, is_public: false, embed_path: '/chatbot/shop/k1/' } as FlowOut
+
+  beforeEach(() => {
+    stubClipboard({ writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) })
+    window.getSelection()?.removeAllRanges()
+  })
+
+  it.each([
+    ['임베드 코드 복사', buildIframeCode(ORIGIN, 'sandcorp')],
+    ['URL 복사', `${ORIGIN}/chatbot/sandcorp/`],
+    ['상담 코드 복사', buildKeyIframeCode(ORIGIN, '/chatbot/shop/k1/')],
+  ])('「%s」가 거부되면 실패 문구를 보이고 복사할 글을 선택해 둔다', async (button, text) => {
+    render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[flow]} />)
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
+    expect(window.getSelection()?.toString()).toBe(text)
+    expect(screen.queryByText('✓ 복사됨')).not.toBeInTheDocument()
+  })
+
+  it('클립보드 API가 없는 환경(http)에서도 실패 문구를 보인다', async () => {
+    render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin />)
+    const user = userEvent.setup()
+    stubClipboard(undefined)
+    await user.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
+  })
+
+  it('다시 눌러 성공하면 실패 문구가 사라지고 「✓ 복사됨」이 보인다', async () => {
+    render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin />)
+    await userEvent.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    await screen.findByRole('alert')
+    stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) })
+    await userEvent.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    expect(await screen.findByText('✓ 복사됨')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

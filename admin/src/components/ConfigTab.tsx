@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getTenantConfig, updateTenantConfig, resetTenantKey, updateTenantSlug, fetchProviderModels, quickSetupOpenAI } from '../api'
 import type { FlowOut, TenantConfigOut } from '../generated/model'
@@ -16,6 +16,8 @@ import SecretsSection from './SecretsSection'
 import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
+import CopyFailed from './CopyFailed'
+import { copyText, selectContents } from '../lib/clipboard'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
 const WEEKDAYS: [string, string][] = [
@@ -59,6 +61,8 @@ export default function ConfigTab() {
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(true)
   const [newKey, setNewKey] = useState<string | null>(null)
+  const [keyCopyFailed, setKeyCopyFailed] = useState(false)
+  const newKeyRef = useRef<HTMLElement>(null)
   const [flows, setFlows] = useState<FlowOut[] | undefined>(undefined) // 「내 사이트에 붙이기」 카드의 임베드 켠 흐름(#247)
   const [resetConfirm, setResetConfirm] = useState(false)
   const [slug, setSlug] = useState('')
@@ -161,8 +165,15 @@ export default function ConfigTab() {
     try {
       const data = await resetTenantKey()
       setNewKey(data.new_tenant_key)
+      setKeyCopyFailed(false)
       setResetConfirm(false)
     } catch { alert('재발급에 실패했습니다.'); setResetConfirm(false) }
+  }
+
+  const copyNewKey = async (key: string) => {
+    const ok = await copyText(key)
+    setKeyCopyFailed(!ok)
+    if (!ok) selectContents(newKeyRef.current)
   }
 
   if (loading) return <p className="text-sm text-muted-foreground">로딩 중...</p>
@@ -610,11 +621,12 @@ export default function ConfigTab() {
               <Card className="border-primary bg-primary/15">
                 <CardContent className="space-y-2 pt-5">
                   <p className="text-xs font-semibold text-foreground">새 API KEY (지금만 표시됩니다. 반드시 복사하세요.)</p>
-                  <code className="block break-all text-sm">{newKey}</code>
+                  <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => navigator.clipboard.writeText(newKey)}>복사</Button>
+                    <Button size="sm" onClick={() => copyNewKey(newKey)}>복사</Button>
                     <Button size="sm" variant="outline" onClick={() => setNewKey(null)}>확인 완료</Button>
                   </div>
+                  {keyCopyFailed && <CopyFailed />}
                 </CardContent>
               </Card>
             ) : (

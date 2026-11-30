@@ -8,10 +8,12 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
 }
+const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing: '처리 중', ready: '사용 가능', failed: '실패' }
 const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '재구축 필요', rebuilding: '재구축 중…' }
 const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = { fresh: 'success', stale: 'secondary', rebuilding: 'default' }
 
@@ -23,6 +25,7 @@ export default function DocumentsTab() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [uploadLabel, setUploadLabel] = useState('')
+  const [uploadError, setUploadError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editLabel, setEditLabel] = useState('')
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
@@ -53,6 +56,7 @@ export default function DocumentsTab() {
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    setUploadError('')
     setPendingFile(file)
     setUploadLabel(file.name)
   }
@@ -60,16 +64,24 @@ export default function DocumentsTab() {
   const cancelUpload = () => {
     setPendingFile(null)
     setUploadLabel('')
+    setUploadError('')
     if (fileRef.current) fileRef.current.value = ''
   }
 
   const confirmUpload = async () => {
-    if (!pendingFile) return
+    if (!pendingFile || uploading) return
     setUploading(true)
-    await uploadDocument(pendingFile, uploadLabel.trim())
-    await load()
-    setUploading(false)
+    setUploadError('')
+    try {
+      await uploadDocument(pendingFile, uploadLabel.trim())
+    } catch (e) {
+      setUploadError(uploadErrorMessage(e, pendingFile.name))
+      return
+    } finally {
+      setUploading(false)
+    }
     cancelUpload()
+    await load()
   }
 
   const startEdit = (doc: DocumentOut) => {
@@ -106,10 +118,10 @@ export default function DocumentsTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <input ref={fileRef} type="file" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp"
+        <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
           onChange={handleFileSelect} className="hidden" id="file-upload" />
         <label htmlFor="file-upload" className={cn(buttonVariants({ variant: 'default' }), 'cursor-pointer')}>
-          {uploading ? '업로드 중...' : '📄 문서 업로드 (PDF/TXT/이미지)'}
+          {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
         </label>
         <span className="text-xs text-muted-foreground">3초마다 상태 자동 갱신</span>
         {graphFreshness && (
@@ -135,6 +147,7 @@ export default function DocumentsTab() {
               <Button variant="destructive" onClick={cancelUpload} disabled={uploading}>취소</Button>
             </div>
             <div className="text-xs text-muted-foreground">{pendingFile.name}</div>
+            {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
           </CardContent>
         </Card>
       )}
@@ -171,7 +184,7 @@ export default function DocumentsTab() {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={STATUS_VARIANT[d.status] || 'secondary'}>{d.status}</Badge>
+                    <Badge variant={STATUS_VARIANT[d.status] || 'secondary'}>{STATUS_LABEL[d.status] || d.status}</Badge>
                     {d.error_message && <span className="ml-2 text-xs text-destructive">{d.error_message}</span>}
                   </TableCell>
                   <TableCell>

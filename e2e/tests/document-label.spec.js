@@ -90,7 +90,7 @@ test.describe('Document Label', () => {
     await loginAsTenantAgent(page, tenant)
     const docRow = page.locator('tr', { has: page.locator(`text=editme-${ts}.txt`) })
     await expect(docRow).toBeVisible({ timeout: 10000 })
-    await expect(docRow.locator('text=ready')).toBeVisible()
+    await expect(docRow.getByText('사용 가능', { exact: true })).toBeVisible()
 
     await docRow.locator('[data-testid="edit-label"]').click()
     // 편집 모드에서는 셀의 파일명 텍스트가 input으로 대체되므로 페이지 레벨로 찾는다
