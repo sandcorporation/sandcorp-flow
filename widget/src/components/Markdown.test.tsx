@@ -42,5 +42,7 @@ describe('Markdown (위젯 AI 버블 렌더러)', () => {
     const table = container.querySelector('table')!
     expect(table).toBeInTheDocument()
     expect(table.parentElement!.style.overflowX).toBe('auto')
+    // 말풍선의 overflow-wrap 을 물려받으면 칸이 글자 단위로 찌그러지고 스크롤이 생기지 않는다(#400).
+    expect(table.style.overflowWrap).toBe('normal')
   })
 })
