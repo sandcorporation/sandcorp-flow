@@ -411,24 +411,56 @@ export async function getEscalationMessages(escalationId: string) {
 export interface StreamHandle {
   close: () => void
 }
-export function openEscalationStream(onEvent: (event: any) => void): StreamHandle {
+export type StreamStatus = 'open' | 'reconnecting'
+/** 재연결 간격(ms): 처음 1초, 실패할 때마다 두 배, 30초에서 멈춘다. */
+export const STREAM_RETRY_MS = { first: 1000, max: 30000 }
+const EVENT_SOURCE_CLOSED = 2 // EventSource.CLOSED — 시험 대역에도 같은 값
+
+/**
+ * 상담 콘솔 실시간 연결(#414). admin 에서 EventSource 를 여는 곳은 여기뿐이다(src/failureSource.test.ts).
+ * - 네트워크 끊김은 브라우저가 다시 붙지만, HTTP 오류(5xx·401) 응답이면 브라우저가 닫아 버린다 — 그때 간격을 늘려 가며
+ *   직접 다시 붙고, 붙을 때마다 최신 access 를 쓴다.
+ * - 끊기면 onStatus('reconnecting'), 다시 붙으면 onStatus('open') — 화면은 끊긴 사이의 말을 다시 받아 채운다.
+ */
+export function openEscalationStream(onEvent: (event: any) => void, onStatus?: (status: StreamStatus) => void): StreamHandle {
   let es: EventSource | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let delay = STREAM_RETRY_MS.first
+  let down = false
+  let closed = false
   const connect = () => {
+    clearTimeout(retry)
     if (es) es.close()
-    es = new EventSource(`${BASE}/api/tenant/escalations/stream?token=${getAccess('agent')}`)
-    es.onmessage = (e) => onEvent(JSON.parse(e.data))
-    es.addEventListener('hitl_new', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_new' }))
-    es.addEventListener('hitl_claimed', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_claimed' }))
-    es.addEventListener('hitl_resolved', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_resolved' }))
-    es.addEventListener('visitor_message', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'visitor_message' }))
+    if (closed) return
+    const cur = new EventSource(`${BASE}/api/tenant/escalations/stream?token=${getAccess('agent')}`)
+    es = cur
+    cur.onopen = () => {
+      delay = STREAM_RETRY_MS.first
+      if (down) { down = false; onStatus?.('open') }
+    }
+    cur.onerror = () => {
+      if (es !== cur || closed) return
+      if (!down) { down = true; onStatus?.('reconnecting') }
+      if (cur.readyState === EVENT_SOURCE_CLOSED) {
+        retry = setTimeout(connect, delay)
+        delay = Math.min(delay * 2, STREAM_RETRY_MS.max)
+      }
+    }
+    cur.onmessage = (e) => onEvent(JSON.parse(e.data))
+    cur.addEventListener('hitl_new', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_new' }))
+    cur.addEventListener('hitl_claimed', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_claimed' }))
+    cur.addEventListener('hitl_resolved', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'hitl_resolved' }))
+    cur.addEventListener('visitor_message', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'visitor_message' }))
     // presence delta(issue 138) — 세션 콘솔 활성 계층 라이브 갱신
-    es.addEventListener('session_connected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_connected' }))
-    es.addEventListener('session_disconnected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_disconnected' }))
+    cur.addEventListener('session_connected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_connected' }))
+    cur.addEventListener('session_disconnected', (e) => onEvent({ ...JSON.parse((e as MessageEvent).data), type: 'session_disconnected' }))
   }
   connect()
   const unsubscribe = onAccessChange('agent', connect)
   return {
     close() {
+      closed = true
+      clearTimeout(retry)
       if (es) es.close()
       unsubscribe()
     },

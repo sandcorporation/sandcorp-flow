@@ -122,4 +122,12 @@ describe('API 실패 처리(소스)', () => {
     expect(files.length).toBeGreaterThan(30)
     expect(files.flatMap((f) => unhandledInSource(relative(SRC, f), readFileSync(f, 'utf8')))).toEqual([])
   })
+
+  it('new EventSource 는 api.ts 에만 있다', () => {
+    const offenders = sources(SRC)
+      .filter((f) => relative(SRC, f) !== 'api.ts' && /new EventSource\(/.test(readFileSync(f, 'utf8')))
+      .map((f) => relative(SRC, f))
+    expect(offenders).toEqual([])
+    expect(readFileSync(join(SRC, 'api.ts'), 'utf8').match(/new EventSource\(/g)).toHaveLength(1)
+  })
 })

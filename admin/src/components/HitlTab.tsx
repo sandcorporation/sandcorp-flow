@@ -52,7 +52,7 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null }) {
+function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: EscalationOut; onUpdate: () => void; incomingMessage: ChatMsg | null; syncKey?: number }) {
   const [msg, setMsg] = useState('')
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
@@ -63,6 +63,9 @@ function EscalationCard({ esc, onUpdate, incomingMessage }: { esc: EscalationOut
   }, [esc.id])
   const messages = history.data ?? []
   const setMessages = (f: (prev: ChatMsg[]) => ChatMsg[]) => history.setData(prev => f(prev ?? []))
+  // 재연결·15초 재조회 때 서버의 대화로 다시 채운다(#414). 처음 그릴 때는 위 useLoad 가 받는다.
+  const reloadHistory = history.reload
+  useEffect(() => { if (syncKey > 0) void reloadHistory() }, [syncKey, reloadHistory])
   const typingDebounceRef = useRef<number | undefined>(undefined)
   const [typingDenied, setTypingDenied] = useState(false)
   useEffect(() => { setTypingDenied(false) }, [esc.status, esc.claimed_by_me])
@@ -181,6 +184,8 @@ export default function HitlTab() {
   const [takingOver, setTakingOver] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
+  const [streamDown, setStreamDown] = useState(false)
+  const [syncKey, setSyncKey] = useState(0)
 
   const toggleHistory = (sessionId: string) => {
     setHistoryOpen(prev => {
@@ -205,7 +210,9 @@ export default function HitlTab() {
   useEffect(() => {
     // presence 델타(ephemeral pub/sub)는 콘솔 미구독 순간(탭 전환·재연결·배포)에 놓칠 수 있다.
     // 자가치유 진실원천(active_sessions, TTL 20s)을 주기적으로 재조정해 stale "접속중"을 자동 보정한다.
-    const reconcile = setInterval(refresh, 15000)
+    // 같은 때 열린 카드의 대화도 다시 받는다 — 실시간 연결이 끊긴 사이에 온 방문자 말을 채운다(#414).
+    const resync = () => { void refresh(); setSyncKey(n => n + 1) }
+    const reconcile = setInterval(resync, 15000)
     esRef.current = openEscalationStream((event) => {
       if (event.type === 'visitor_message') {
         const msg: ChatMsg = { role: 'user', content: event.content, created_at: new Date().toISOString() }
@@ -217,6 +224,9 @@ export default function HitlTab() {
       } else {
         refresh() // hitl_new/claimed/resolved 등 → 목록 갱신
       }
+    }, (status) => {
+      setStreamDown(status === 'reconnecting')
+      if (status === 'open') resync()
     })
     return () => { clearInterval(reconcile); esRef.current?.close() }
   }, [])
@@ -224,13 +234,16 @@ export default function HitlTab() {
   const changeFlow = (id: string) => setFlowId(id)
 
   const header = (
-    <div className="mb-4 flex items-center justify-between">
+    <div className="mb-4">
+    <div className="flex items-center justify-between">
       <h3 className="text-sm font-semibold">상담 콘솔</h3>
       <div className="flex gap-2">
         {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
         <FlowFilter value={flowId} onChange={changeFlow} />
         <Button size="sm" variant="outline" onClick={() => void refresh()}>새로고침</Button>
       </div>
+    </div>
+    {streamDown && <p role="status" className="mt-2 text-sm text-destructive">실시간 연결이 끊겼습니다 — 다시 연결 중</p>}
     </div>
   )
 
@@ -281,7 +294,7 @@ export default function HitlTab() {
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>🔗 단독 보기</Button>
               </div>
             )}
-            <EscalationCard esc={esc} onUpdate={refresh} incomingMessage={incomingBySession[esc.session_id] ?? null} />
+            <EscalationCard esc={esc} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null} />
           </div>
         ))
       )}
