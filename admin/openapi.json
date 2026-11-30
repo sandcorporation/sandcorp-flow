@@ -717,6 +717,11 @@
       },
       "EscalationOut": {
         "properties": {
+          "claimed_by_me": {
+            "default": false,
+            "title": "Claimed By Me",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -4844,6 +4849,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/claim": {
       "post": {
+        "description": "대기 넘김을 수락한다 — 세션 → 넘김 순서로 잠가 takeover·AI 넘김과 직렬화한다(#382).",
         "operationId": "apps_escalation_api_claim_escalation",
         "parameters": [
           {
@@ -5098,6 +5104,7 @@
     },
     "/api/tenant/escalations/{escalation_id}/typing": {
       "post": {
+        "description": "「상담원 입력 중」 — message 와 같은 판정(claimed + 맡은 사람, #382). 거절이면 방문자에게 안 간다.",
         "operationId": "apps_escalation_api_send_typing_indicator",
         "parameters": [
           {
@@ -5121,6 +5128,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5130,6 +5147,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

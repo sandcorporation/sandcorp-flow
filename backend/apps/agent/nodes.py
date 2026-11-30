@@ -368,8 +368,10 @@ def _clear_transient() -> dict:
 def _create_escalation_sync(state: dict) -> dict:
     """AI escalation 전이 — 상태 변경 + SessionEscalated 이벤트를 한 트랜잭션으로 기록(issue 151). DB(sync)."""
     from django.db import transaction
-    from apps.chat.models import ChatSession, ChatMessage
+    from apps.chat.models import ChatMessage
+    from apps.escalation.locks import active_escalation, lock_session
     from apps.escalation.models import Escalation
+    from apps.escalation.transitions import decide
     from apps.events.store import record_event
     from apps.events.types import SESSION_ESCALATED
 
@@ -382,13 +384,20 @@ def _create_escalation_sync(state: dict) -> dict:
             ChatMessage.objects.create(session_id=state["session_id"], role=ChatMessage.ROLE_ASSISTANT, content=response)
         return {"messages": _turn_messages(state, response), **_clear_transient()}
     with transaction.atomic():
-        session = ChatSession.objects.get(id=state["session_id"])
-        session.is_hitl = True
-        session.save(update_fields=["is_hitl"])
-        if response:
+        # 잠금 순서(#382): 세션 먼저 — takeover·수락·끝내기와 직렬화. 이미 활성 넘김이 있으면
+        # (AI 턴 도중 상담원이 넘겨받음 등) 새로 만들지 않는다 — 활성 넘김은 세션당 하나.
+        session = lock_session(state["session_id"])
+        active = active_escalation(session) if session is not None else None
+        if response and session is not None:
             ChatMessage.objects.create(
                 session=session, role=ChatMessage.ROLE_ASSISTANT, content=response
             )
+        if session is None or decide(
+            "ai_handoff", active.status if active else None, is_assignee=False, is_admin=False
+        ) is not None:
+            return {"messages": _turn_messages(state, response), **_clear_transient()}
+        session.is_hitl = True
+        session.save(update_fields=["is_hitl"])
         escalation = Escalation.objects.create(
             session=session,
             trigger_type=Escalation.TRIGGER_AI,

@@ -105,6 +105,7 @@ export const appsEscalationApiEscalationStream = async (params: AppsEscalationAp
 
 
 /**
+ * 대기 넘김을 수락한다 — 세션 → 넘김 순서로 잠가 takeover·AI 넘김과 직렬화한다(#382).
  * @summary Claim Escalation
  */
 export type appsEscalationApiClaimEscalationResponse200 = {
@@ -302,6 +303,7 @@ export const appsEscalationApiResolveEscalation = async (escalationId: string, o
 
 
 /**
+ * 「상담원 입력 중」 — message 와 같은 판정(claimed + 맡은 사람, #382). 거절이면 방문자에게 안 간다.
  * @summary Send Typing Indicator
  */
 export type appsEscalationApiSendTypingIndicatorResponse200 = {
@@ -309,15 +311,25 @@ export type appsEscalationApiSendTypingIndicatorResponse200 = {
   status: 200
 }
 
+export type appsEscalationApiSendTypingIndicatorResponse403 = {
+  data: DetailOut
+  status: 403
+}
+
 export type appsEscalationApiSendTypingIndicatorResponse404 = {
   data: DetailOut
   status: 404
+}
+
+export type appsEscalationApiSendTypingIndicatorResponse409 = {
+  data: DetailOut
+  status: 409
 }
     
 export type appsEscalationApiSendTypingIndicatorResponseSuccess = (appsEscalationApiSendTypingIndicatorResponse200) & {
   headers: Headers;
 };
-export type appsEscalationApiSendTypingIndicatorResponseError = (appsEscalationApiSendTypingIndicatorResponse404) & {
+export type appsEscalationApiSendTypingIndicatorResponseError = (appsEscalationApiSendTypingIndicatorResponse403 | appsEscalationApiSendTypingIndicatorResponse404 | appsEscalationApiSendTypingIndicatorResponse409) & {
   headers: Headers;
 };
 

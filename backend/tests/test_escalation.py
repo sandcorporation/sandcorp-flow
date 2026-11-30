@@ -50,7 +50,7 @@ def test_list_escalations_returns_pending_and_claimed(client, tenant_with_key, t
 
     # 와이어 포맷 회귀(issue 108): Schema 정비 후에도 EscalationOut 키가 그대로
     row = next(e for e in data if e["id"] == str(esc1.id))
-    assert set(row.keys()) == {"id", "session_id", "trigger_type", "reason", "status", "created_at", "flow_id", "flow_name"}
+    assert set(row.keys()) == {"id", "session_id", "trigger_type", "reason", "status", "created_at", "flow_id", "flow_name", "claimed_by_me"}
     assert str(esc2.id) in ids
 
 
@@ -215,13 +215,15 @@ async def test_escalation_stream_delivers_visitor_message_live(tenant_with_key):
 
 
 @pytest.mark.django_db
-def test_typing_indicator_publishes_sse_event(client, tenant_with_key, tenant_admin_token, redis_subscribe):
-    """POST /api/tenant/escalations/{id}/typing → Redis에 typing 이벤트가 발행된다."""
+def test_typing_indicator_publishes_sse_event(client, tenant_with_key, redis_subscribe):
+    """맡은 상담원의 POST /typing → Redis에 typing 이벤트가 발행된다(#382 — 맡은 사람만)."""
     from utils import get_redis_message
     from apps.chat.models import ChatSession
-    from apps.escalation.models import Escalation
+    from apps.escalation.models import Escalation, EscalationClaim
+    from tests.utils import make_membership, member_token
 
     tenant, _ = tenant_with_key
+    agent = make_membership(tenant, "admin", name="상담원A")
     session = ChatSession.objects.create(
         tenant_id=tenant.id,
         visitor_id="v-typing",        is_hitl=True,
@@ -232,12 +234,13 @@ def test_typing_indicator_publishes_sse_event(client, tenant_with_key, tenant_ad
         reason="test",
         status=Escalation.STATUS_CLAIMED,
     )
+    EscalationClaim.objects.create(escalation=esc, claimed_by=agent)
 
     pubsub = redis_subscribe(f"session:{session.id}")
 
     resp = client.post(
         f"/api/tenant/escalations/{esc.id}/typing",
-        HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}",
+        HTTP_AUTHORIZATION=f"Bearer {member_token(agent)}",
     )
     assert resp.status_code == 200
 
