@@ -4,6 +4,7 @@
 호출하므로, 단위/통합 테스트에서 결정적 Fake로 교체할 수 있다(bring-up은 실제 OpenRouter).
 """
 import re
+from collections.abc import Callable
 from typing import List
 
 from pydantic import BaseModel, Field
@@ -58,9 +59,15 @@ def extract_graph(label: str, text: str, provider=None) -> GraphExtraction:
     )
 
 
-def ingest_to_graph(text: str, tenant_id: str, document_id: str, label: str) -> None:
+def ingest_to_graph(
+    text: str, tenant_id: str, document_id: str, label: str,
+    *, latest_label: Callable[[], str] | None = None,
+) -> None:
     """추출된 Entity/관계 + Text Unit(임베딩)을 GraphStore에 기여한다.
-    문서 레이블도 대표 Entity로 시드한다."""
+    문서 레이블도 대표 Entity로 시드한다.
+
+    ``latest_label``을 주면 대표 Entity는 ``label``(추출 프롬프트용)이 아니라 저장 시점의 레이블로 쓴다(#399).
+    쓰기 트랜잭션 안에서도 부르며, 여기서 난 예외(지운 문서)는 그래프 쓰기를 되돌린다."""
     from django.db import transaction
     from apps.rag.ingesters import chunk_text, get_embeddings
     from apps.tenants.models import TenantConfig
@@ -101,16 +108,33 @@ def ingest_to_graph(text: str, tenant_id: str, document_id: str, label: str) -> 
         gs.ensure_vector_index(dimensions=edim)
         chunk_embeddings = get_embeddings(chunks, provider=ep)
 
+    # 위의 외부 호출 동안 레이블이 바뀌었으면 새 레이블의 임베딩을 받는다(HTTP라 트랜잭션 밖에서).
+    embedded_label = latest_label() if latest_label else label
+    label_embedding = embed_by_name.get(label)
+    if embedded_label != label:
+        label_embedding = get_embeddings(
+            [f"{embedded_label}: Source document: {embedded_label}"], provider=ep
+        )[0]
+    entity_names = {e.name for e in valid_entities}
+
     # 재인제스션(#144): 같은 문서의 옛 산출물(Mention·관계·SAME_AS·Text Unit)을 지우고 새로 쓴다.
     # upsert만 하면 새 내용에 없는 옛 행이 남아 지운 문구로 답한다. 한 트랜잭션이라 중간 실패 시
     # 지우기도 되돌려진다(빈 문서 방지). 다른 문서의 Mention은 id 가 문서별이라 건드리지 않는다.
     with transaction.atomic():
+        final_label = latest_label() if latest_label else label
         gs.delete_document(document_id)
+
+        def mention_id(name: str) -> str:
+            # 추출 결과가 옛 레이블로 문서를 가리키면(그 이름의 Entity는 없이) 대표 Mention으로 잇는다.
+            if name == label and name not in entity_names:
+                name = final_label
+            return f"{document_id}:{name}"
 
         # 레이블 대표 Mention 시드
         gs.upsert_mention(
-            f"{document_id}:{label}", label, "document", f"Source document: {label}",
-            source_document_id=document_id, embedding=embed_by_name.get(label),  # pyright: ignore[reportArgumentType]
+            f"{document_id}:{final_label}", final_label, "document", f"Source document: {final_label}",
+            source_document_id=document_id,
+            embedding=label_embedding if final_label == embedded_label else None,  # pyright: ignore[reportArgumentType]
         )
         for e in valid_entities:
             gs.upsert_mention(
@@ -118,16 +142,14 @@ def ingest_to_graph(text: str, tenant_id: str, document_id: str, label: str) -> 
                 source_document_id=document_id, embedding=embed_by_name.get(e.name),  # pyright: ignore[reportArgumentType]
             )
             # 문서(레이블) Mention을 그 문서에서 추출된 Mention과 연결한다(고립 방지).
-            if e.name != label:
+            if e.name != final_label:
                 gs.upsert_mention_relation(
-                    f"{document_id}:{label}", f"{document_id}:{e.name}", "mentions", document_id
+                    f"{document_id}:{final_label}", f"{document_id}:{e.name}", "mentions", document_id
                 )
         for r in extraction.relations:
             if not (r.source and r.target):
                 continue
-            gs.upsert_mention_relation(
-                f"{document_id}:{r.source}", f"{document_id}:{r.target}", r.description, document_id
-            )
+            gs.upsert_mention_relation(mention_id(r.source), mention_id(r.target), r.description, document_id)
 
         # Text Unit + 임베딩 (Local Search 근거 문맥 / 벡터 검색)
         for i, (chunk, emb) in enumerate(zip(chunks, chunk_embeddings)):

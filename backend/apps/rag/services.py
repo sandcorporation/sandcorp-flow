@@ -130,7 +130,7 @@ def refetch_url_document(doc: Document) -> Document:
 
     GraphStore(str(doc.tenant_id)).delete_document(str(doc.id))
     doc.status = Document.STATUS_PENDING
-    doc.save()
+    doc.save(update_fields=["status", "updated_at"])
     ingest_document.delay(str(doc.id), str(doc.tenant_id), "text/html")
     return doc
 

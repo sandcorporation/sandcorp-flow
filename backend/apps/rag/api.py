@@ -167,7 +167,7 @@ def update_document(request, document_id: str, body: DocumentPatchIn):
 
     doc.name = name
     doc.error_message = ""
-    doc.save()
+    doc.save(update_fields=["name", "error_message", "updated_at"])
 
     # GraphRAG: 레이블 변경은 대표 Entity 재시드 + 그래프 stale (청크 재임베딩 없음)
     GraphStore(str(tenant.id)).reseed_document_label(str(doc.id), name)
