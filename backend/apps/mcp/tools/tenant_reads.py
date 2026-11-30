@@ -1,7 +1,7 @@
 """테넌트 설정·팀·비밀 이름·사용량·배포 요청·방문자 읽기 도구(#211, 우산 #207) — 모두 `flow.read`.
 
-데이터는 같은 일을 하는 HTTP 핸들러와 같은 함수·쿼리를 쓴다(권한 비트도 같다. 예외: `list_deploy_requests`는 HTTP가
-멤버 누구에게나 열어 두지만 우산 결정대로 FLOW_APPROVE).
+데이터는 같은 일을 하는 HTTP 핸들러와 같은 함수·쿼리를 쓴다(권한 비트도 같다 — `list_deploy_requests`는
+HTTP 목록과 같은 `DEPLOY_REQUEST_LIST_PERMISSION`(flow.approve), #371).
 
 **비밀 처리 원칙** — 이 모듈의 어떤 응답에도 API 키 값·가림 문자열(`********`)·base_url·webhook_url·TENANT_KEY·
 초대 토큰/URL·비밀 값/암호문이 없다. 설정은 허용 목록으로 만든다(`get_settings`): 새 설정 칸이 생겨도 기본은 빠진다.
@@ -16,7 +16,7 @@ from asgiref.sync import sync_to_async
 from django.core.serializers.json import DjangoJSONEncoder
 from pydantic import Field
 
-from apps.flows.api import deploy_request_rows
+from apps.flows.api import DEPLOY_REQUEST_LIST_PERMISSION, deploy_request_rows
 from apps.flows.schema import JSON
 from apps.mcp.access import TenantArgs
 from apps.mcp.pagination import page_of
@@ -26,7 +26,7 @@ from apps.tenants import tenant_secrets as secrets_service
 from apps.tenants.api import _config_out, _invite_out, _member_out
 from apps.tenants.members import pending_invites
 from apps.tenants.models import Membership
-from apps.tenants.permissions import AGENTS_MANAGE, FLOW_APPROVE
+from apps.tenants.permissions import AGENTS_MANAGE
 from apps.usage.api import tenant_usage_report
 
 
@@ -207,7 +207,7 @@ class ListDeployRequestsArgs(PageArgs):
     "Admin만(승인 권한). 인자: tenant?, status?, limit?, cursor?. 실패: admin_required, invalid_cursor.",
     ListDeployRequestsArgs,
     scope="flow.read",
-    permission=FLOW_APPROVE,
+    permission=DEPLOY_REQUEST_LIST_PERMISSION,  # HTTP 목록과 같은 비트(#371)
     idempotent=True,
 )
 async def list_deploy_requests(ctx: ToolContext, args: ListDeployRequestsArgs) -> JSONObject:
