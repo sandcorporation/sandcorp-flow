@@ -93,6 +93,7 @@ class Tool:
     idempotent: bool
     handler: ToolHandler
     preview: ToolHandler | None = None  # 있으면 2단계 도구(#209)
+    base_args_model: type[BaseModel] | None = None  # 2단계 도구가 `confirm_token` 칸을 붙이기 전 원래 모델(키트 엔진이 쓴다). 그 밖은 args_model 과 같다
 
     @property
     def confirm(self) -> bool:
@@ -167,7 +168,7 @@ def register[A: BaseModel](
             preview_handler = run_preview
 
         _TOOLS[name] = Tool(
-            name, description, model, scope, writes, permission, is_destructive, idempotent, handler, preview_handler,
+            name, description, model, scope, writes, permission, is_destructive, idempotent, handler, preview_handler, args_model,
         )
         return fn
 

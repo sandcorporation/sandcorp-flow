@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 from django.test import Client
+from pydantic import BaseModel
 
 from apps.mcp import registry
 from apps.mcp.access import TenantArgs
@@ -92,20 +94,80 @@ def member_of(tenant: Tenant, role: str = Membership.ROLE_MEMBER, *, sub: str = 
     return Membership.objects.create(user=user, tenant=tenant, role=role, is_active=active)
 
 
-# ── 시험용 쓰기 도구(쓰기 도구는 #76에서 생긴다) ─────────────────────────────────
+# ── 시험용 도구(등록부 두 곳: flow 등록부와, 키트 엔진용 키트 등록부) ─────────────────────
+
+
+def enable_kit_testing(settings) -> None:
+    """키트 등록부는 앱 적재 뒤 봉인된다 — 시험이 도구를 더하려면 `SANDCORP_KIT["TESTING"]`을 켜고 `TOOLS.override`를 쓴다."""
+    settings.SANDCORP_KIT = {**settings.SANDCORP_KIT, "TESTING": True}
+
+
+@pytest.fixture
+def kit_testing(settings) -> None:
+    enable_kit_testing(settings)
+
+
+@contextmanager
+def temp_tool(name: str, description: str, args_model, handler, **options) -> Iterator[None]:
+    """flow 등록부에 시험 도구를 등록하고, 같은 도구를 키트 등록부에도 다리로 얹는다(엔진 스위치와 무관하게 쓸 수 있게)."""
+    from apps.mcp.kit_bridge import bridge
+    from sandcorp_kit.mcp.registry import TOOLS
+
+    registry.register(name, description, args_model, **options)(handler)
+    tool = registry.get_tool(name)
+    assert tool is not None
+    try:
+        with TOOLS.override({name: bridge(tool)}):
+            yield
+    finally:
+        registry.unregister(name)
 
 
 class _EchoArgs(TenantArgs):
     text: str = ""
 
 
+ECHO_CALLS: list[str] = []  # 시험용 쓰기 도구 처리기가 실제로 돈 횟수(거부된 호출에서 안 도는지 본다)
+
+
 @pytest.fixture
-def write_tool() -> Iterator[str]:
+def write_tool(settings) -> Iterator[str]:
+    enable_kit_testing(settings)
+    ECHO_CALLS.clear()
+
     async def echo(ctx: ToolContext, args: _EchoArgs) -> JSONObject:
+        ECHO_CALLS.append(args.text)
         assert ctx.membership is not None
         return {"tenant": ctx.membership.tenant.slug, "text": args.text}
 
     name = "test_echo_write"
-    registry.register(name, "시험용 쓰기 도구.", _EchoArgs, scope="flow.write", permission=FLOW_EDIT, writes=True)(echo)
-    yield name
-    registry.unregister(name)
+    with temp_tool(name, "시험용 쓰기 도구.", _EchoArgs, echo, scope="flow.write", permission=FLOW_EDIT, writes=True):
+        yield name
+
+
+class _NoArgs(BaseModel):
+    pass
+
+
+@pytest.fixture
+def boom_tool(settings) -> Iterator[str]:
+    """처리기가 예상 못 한 예외를 던지는 읽기 도구(D15)."""
+    enable_kit_testing(settings)
+
+    async def boom(ctx: ToolContext, args: _NoArgs) -> JSONObject:
+        raise RuntimeError("secret-internal-detail")
+
+    with temp_tool("test_boom_read", "시험용: 처리기 예외.", _NoArgs, boom, scope="flow.read", permission=None):
+        yield "test_boom_read"
+
+
+@pytest.fixture
+def admin_read_tool(settings) -> Iterator[str]:
+    """`flow.admin` 스코프가 필요한 읽기 도구 — 읽기 도구의 스코프 거부(D10·D14)를 보려는 시험용."""
+    enable_kit_testing(settings)
+
+    async def peek(ctx: ToolContext, args: _NoArgs) -> JSONObject:
+        return {"ran": True}
+
+    with temp_tool("test_admin_read", "시험용: flow.admin 읽기.", _NoArgs, peek, scope="flow.admin", permission=None, idempotent=True):
+        yield "test_admin_read"

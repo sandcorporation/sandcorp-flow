@@ -179,11 +179,15 @@ async def _run(
 
 
 async def _two_step(tool: Tool, ctx: ToolContext, args: BaseModel) -> JSONObject:
-    """2단계 도구(#209): 토큰이 없으면 미리보기 + 토큰, 있으면 검사 → 소비 → 실행. 권한·스코프 검사는 이미 지났다."""
+    return await run_two_step(tool, ctx, args, getattr(args, confirm.CONFIRM_FIELD, None))
+
+
+async def run_two_step(tool: Tool, ctx: ToolContext, args: BaseModel, given: object) -> JSONObject:
+    """2단계 도구(#209): 토큰이 없으면 미리보기 + 토큰, 있으면 검사 → 소비 → 실행. 권한·스코프 검사는 이미 지났다.
+    두 엔진이 같이 쓴다 — `given`은 legacy는 입력의 `confirm_token`, 키트 엔진은 `ToolContext.confirm_token`."""
     assert tool.preview is not None
     membership = ctx.require_membership()
     binding = confirm.binding_for(tool.name, str(membership.tenant_id), ctx.token.sub, args)
-    given = getattr(args, confirm.CONFIRM_FIELD, None)
     if not isinstance(given, str):
         preview = await tool.preview(ctx, args)
         issued = confirm.issue(binding)

@@ -63,6 +63,18 @@ def reset_usage_context():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _forget_kit_security_log():
+    """키트 보안 기록(SECURITY)은 업무 트랜잭션과 별도 연결로 커밋돼 시험 롤백에 안 쓸려 간다 — 이 시험이 그렇게 남겼으면 치운다."""
+    from sandcorp_kit.audit.security import separate_writes
+    from sandcorp_kit.audit.testing import forget_committed_security_log
+
+    before = separate_writes()
+    yield
+    if separate_writes() != before:
+        forget_committed_security_log()
+
+
 # ── Event pipeline test helpers (issues 142-151) ─────────────────────────────
 
 @pytest.fixture(autouse=True)

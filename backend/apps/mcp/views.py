@@ -18,6 +18,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
 
+from apps.mcp import auth_log
 from apps.mcp.kit_token import authenticate_kit
 from apps.mcp.protocol import (
     INVALID_REQUEST,
@@ -39,6 +40,7 @@ from sandcorp_authkit.django import (
 from sandcorp_authkit.tokens import AccessToken, InsufficientScope, TokenRejected
 from sandcorp_kit.core.errors import error_response as kit_error_response
 from sandcorp_kit.mcp import conf as kit_mcp_conf
+from sandcorp_kit.mcp import http as kit_http
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,10 @@ async def _authenticate_authkit(request: HttpRequest) -> AccessToken | HttpRespo
         # JWKS 조회가 동기 HTTP라 스레드에서 돈다.
         return await sync_to_async(authenticate)(request, BASE_SCOPE, config)
     except (AuthNotConfigured, MissingToken, TokenRejected, InsufficientScope) as exc:
+        if isinstance(exc, TokenRejected):
+            auth_log.log_rejection(request, auth_log.authkit_reason(str(exc)))
+        elif isinstance(exc, InsufficientScope):
+            auth_log.log_rejection(request, "scope")
         return deny(request, exc, resource_metadata_url=config.resource_metadata_url)
 
 
@@ -89,6 +95,9 @@ async def mcp_endpoint(request: HttpRequest) -> HttpResponse:
     token = await _authenticate(request)
     if isinstance(token, HttpResponse):
         return token
+
+    if settings.FLOW_MCP_ENGINE == "kit":  # 프로토콜·인자·스코프 문지기는 키트 — 인증 결과는 request.flow_mcp_token 으로 건넨다
+        return await kit_http.async_endpoint(request)
 
     version = request.headers.get("MCP-Protocol-Version")
     if version is not None and version not in SUPPORTED_PROTOCOL_VERSIONS:
