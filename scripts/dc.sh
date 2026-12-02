@@ -11,4 +11,8 @@ esac
 cd "$(dirname "$0")/.."
 . scripts/compose-project.sh
 flow_compose_env "$kind"
+# dev 에서 컨테이너를 띄우는 명령 앞에는 node_modules 볼륨·마운트 소유를 맞춘다(#451). 다른 서비스만 부를 때도 한 번 도는 일회용이다.
+if [ "$kind" = dev ]; then
+  case "${1:-}" in run|up|start|create|exec|restart) flow_dev_prepare ;; esac
+fi
 MSYS_NO_PATHCONV=1 exec docker compose -f "docker-compose.$kind.yml" "$@"

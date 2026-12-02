@@ -55,6 +55,9 @@ services:
 
   widget:
     image: node:20-alpine
+    # root 로 돌면 마운트에 dist·package-lock.json 이 root 소유로 남아 워크트리를 못 지운다(#451).
+    # UID·GID 는 scripts/compose-project.sh 가 내보낸다(맥 bash 는 UID 를 내보내지 않는다).
+    user: "${UID:-1000}:${GID:-1000}"
     working_dir: /app
     volumes:
       - ./widget:/app
@@ -62,6 +65,8 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
     ports:
       - "5173:5173"
     depends_on:
@@ -69,6 +74,9 @@ services:
 
   admin:
     image: node:20-alpine
+    # root 로 돌면 마운트에 dist·package-lock.json 이 root 소유로 남아 워크트리를 못 지운다(#451).
+    # UID·GID 는 scripts/compose-project.sh 가 내보낸다(맥 bash 는 UID 를 내보내지 않는다).
+    user: "${UID:-1000}:${GID:-1000}"
     working_dir: /app
     volumes:
       - ./admin:/app
@@ -77,10 +85,28 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
     ports:
       - "5174:5174"
     depends_on:
       - api
+
+  # admin·widget 이 호스트 사용자로 돌 수 있게 node_modules 볼륨·마운트 소유를 맞추는 일회용(#451).
+  # scripts/dc.sh·gen-admin-api.sh 가 admin·widget 을 띄우기 전에 `run --rm --no-deps node-init` 으로 부른다(profile 이라 up 에는 안 뜬다).
+  node-init:
+    image: node:20-alpine
+    profiles: ["init"]
+    user: "0:0"
+    entrypoint: ["sh", "/init.sh"]
+    environment:
+      OWNER: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./scripts/dev-node-init.sh:/init.sh:ro
+      - ./admin:/host/admin
+      - ./widget:/host/widget
+      - admin_node_modules:/app/admin/node_modules
+      - widget_node_modules:/app/widget/node_modules
 
   # 기본 임베딩은 결정적 가짜(fake-llm /v1/embeddings, #260)라 GPU·모델 내려받기 없이 어디서나 뜬다.
   # 낱말이 겹치는 글끼리만 가까운 가짜이므로 의미 검색 품질을 보려면 실제 bge-m3를 켠다:
