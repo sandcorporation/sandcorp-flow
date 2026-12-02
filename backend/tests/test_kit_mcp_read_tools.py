@@ -11,7 +11,6 @@ import uuid
 from datetime import date
 
 import pytest
-from django.utils import timezone
 
 from apps.chat.models import ChatMessage, ChatSession
 from apps.flows.models import DecisionTrace

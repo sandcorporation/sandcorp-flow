@@ -9,7 +9,6 @@ import logging
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from django.conf import settings
 
 from authkit_fakes import ISSUER, MEMBER_SUB, FixedClock, Signer
 from mcp_helpers import API, MCP, clock, flow_validator, mcp_token, post, rpc, signer  # noqa: F401 — 픽스처

@@ -13,7 +13,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import urlsplit
 
-import pytest
 from django.conf import settings
 
 from authkit_fakes import FakeJwks, FixedClock

@@ -23,11 +23,9 @@ from django.test import RequestFactory
 
 from apps.mcp import registry
 from apps.mcp.kit_bridge import FlowCallAudit, resolve_principal
-from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership, User
 from authkit_fakes import MEMBER_SUB, FixedClock, Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·툴 픽스처
-    MCP,
     MCP_METADATA,
     admin_read_tool,
     boom_tool,

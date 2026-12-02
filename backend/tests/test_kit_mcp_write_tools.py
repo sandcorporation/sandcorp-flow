@@ -16,7 +16,6 @@ from contextlib import ExitStack
 import pytest
 from asgiref.sync import sync_to_async
 
-from apps.flows.models import Flow
 from apps.mcp import confirm
 from apps.mcp.access import TenantArgs
 from apps.mcp.models import McpAuditEvent, McpConfirmUse
