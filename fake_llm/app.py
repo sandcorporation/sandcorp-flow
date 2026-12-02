@@ -4,11 +4,13 @@
 HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 않는다.
 
 판정 규칙:
-- **방문자가 한 말**에 사람 연결 낱말(``상담원``·``사람``·``직원``, ``FAKE_LLM_HITL_KEYWORD`` 에 쉼표로 덮는다)이 있으면 needs_hitl=true.
+- **방문자가 한 말**에 사람 연결을 청하는 말(``사람(과|이랑|하고|한테)``·``직원``·``상담원``·``담당자`` — 「몇 사람까지」 같은 보통 질문은 아니다,
+  ``FAKE_LLM_HITL_KEYWORD`` 에 쉼표로 낱말을 주면 그것으로 덮는다)이 있으면 needs_hitl=true.
   스키마에 ``needs_hitl`` 칸이 없으면(사람 넘김을 쓸 수 없는 단계) 넘기지 않고 평소처럼 답한다.
 - 방문자가 한 말 = 마지막 user 메시지에서 서버가 앞에 붙인 것(운영 안내·비신뢰 데이터 구역)을 뺀 글. system 프롬프트와 지식 조각은
   판정에서 제외한다(상담원 안내문·「직원」이 든 문서가 포함될 수 있으므로).
-- 답: 프롬프트에 ``### Knowledge Base`` 구역이 있으면 첫 지식 조각의 첫 문장(앞 ``SNIPPET_CHARS``자)을 넣어 답한다. 문서 이름만 든
+- 답: 프롬프트에 ``### Knowledge Base`` 구역이 있으면 지식 조각들의 문장 가운데 **방문자 말과 낱말이 가장 많이 겹치는** 문장(앞
+  ``SNIPPET_CHARS``자)을 넣어 답한다 — 겹침이 같으면 앞 문장, 겹치는 문장이 없으면 첫 조각의 첫 문장. 문서 이름만 든
   대표 조각(``Source document:``)과 관계 줄(``A —설명→ B``)은 건너뛴다. 구역이 없으면 고정 답(위젯 환영 인사와 다른 문장).
 - 지식 그래프 추출(``GraphExtraction``): 고정 Entity 둘에 더해 문서 글의 문장(앞 ``FACT_LIMIT``개)을 그대로 Entity 이름으로 낸다 —
   지식 검색이 올린 문서의 문장을 조각으로 돌려주게 된다(#565).
@@ -46,9 +48,16 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HUMAN_AGENT_KEYWORDS = tuple(
-    k.strip() for k in os.environ.get("FAKE_LLM_HITL_KEYWORD", "상담원,사람,직원").split(",") if k.strip()
-)
+def _human_agent_pattern() -> re.Pattern:
+    """사람 연결을 청하는 말. 「사람」 낱말 하나가 아니라 「사람과·사람이랑…」 같은 구와 직원·상담원·담당자 — 「몇 사람까지」 같은
+    보통 질문은 넘기지 않는다. ``FAKE_LLM_HITL_KEYWORD`` 에 쉼표로 낱말을 주면 그 낱말들로 바꾼다."""
+    custom = [k.strip() for k in os.environ.get("FAKE_LLM_HITL_KEYWORD", "").split(",") if k.strip()]
+    if custom:
+        return re.compile("|".join(re.escape(k) for k in custom))
+    return re.compile(r"사람(?:과|이랑|하고|한테)|직원|상담원|담당자")
+
+
+HUMAN_AGENT_PATTERN = _human_agent_pattern()
 NORMAL_REPLY = os.environ.get("FAKE_LLM_NORMAL_REPLY", "네, 말씀 확인했어요. 궁금한 점을 조금 더 알려 주세요.")
 KNOWLEDGE_REPLY = "안내드립니다. {snippet}"
 SNIPPET_CHARS = 200
@@ -59,6 +68,8 @@ _OPERATIONAL_NOTICE = re.compile(r"\A\[운영 안내\][^\n]*\n\n")
 _KNOWLEDGE_SECTION = re.compile(r"^### Knowledge Base\n(.*?)(?=^UNTRUSTED_DATA>>>|^### |\Z)", re.DOTALL | re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n+")
 _DOCUMENT_TEXT = "Document text:\n"
+_WORD = re.compile(r"[0-9A-Za-z가-힣]+")
+_PARTICLES = "은는이가을를에의도로과와요나예"  # 낱말 끝의 조사·어미 한 글자씩 — 「배송은」→「배송」, 「걸리나요」→「걸리」
 
 
 def _last_user_message(messages):
@@ -67,7 +78,7 @@ def _last_user_message(messages):
 
 
 def _asks_for_human(text: str) -> bool:
-    return any(k in text for k in HUMAN_AGENT_KEYWORDS)
+    return HUMAN_AGENT_PATTERN.search(text) is not None
 
 
 def _visitor_text(content: str) -> str:
@@ -77,9 +88,26 @@ def _visitor_text(content: str) -> str:
     return _OPERATIONAL_NOTICE.sub("", content)
 
 
-def _knowledge_snippet(messages: list) -> str:
-    """system·마지막 user 의 「### Knowledge Base」 구역에서 첫 지식 조각의 첫 문장. 없으면 ""."""
+def _stems(text: str) -> set[str]:
+    """글 속 낱말의 어간(끝 조사를 벗긴 두 글자 이상 낱말). 질문과 지식 문장의 겹침을 세는 데 쓴다."""
+    stems = set()
+    for word in _WORD.findall(text):
+        while len(word) > 2 and word[-1] in _PARTICLES:
+            word = word[:-1]
+        if len(word) >= 2:
+            stems.add(word)
+    return stems
+
+
+def _knowledge_snippet(messages: list, question: str = "") -> str:
+    """system·마지막 user 의 「### Knowledge Base」 구역 지식 조각들 가운데 질문과 가장 많이 겹치는 문장. 없으면 "".
+
+    겹침 = 질문 어간이 문장에 든 것들의 글자 수 합(긴 낱말이 더 알려 준다). 같으면 앞 문장 — 결정적이다.
+    겹치는 문장이 하나도 없으면 첫 조각의 첫 문장이다.
+    """
+    stems = _stems(question)
     system = [m.get("content", "") for m in messages if m.get("role") == "system"]
+    best, best_score = "", -1
     for content in [*system, _last_user_message(messages)]:
         section = _KNOWLEDGE_SECTION.search(content) if isinstance(content, str) else None
         if not section:
@@ -88,8 +116,16 @@ def _knowledge_snippet(messages: list) -> str:
             chunk = chunk.strip()
             if not chunk or "Source document:" in chunk or ("—" in chunk and "→" in chunk):
                 continue
-            return _SENTENCE_END.split(chunk)[0][:SNIPPET_CHARS]
-    return ""
+            for sentence in _SENTENCE_END.split(chunk):
+                sentence = sentence.strip()
+                if not sentence:
+                    continue
+                score = sum(len(stem) for stem in stems if stem in sentence)
+                if score > best_score:
+                    best, best_score = sentence, score
+        if best:
+            break
+    return best[:SNIPPET_CHARS]
 
 
 def _document_facts(messages: list) -> list[str]:
@@ -236,7 +272,7 @@ def build_completion(body: dict) -> dict:
         can_hand_off = properties is None or "needs_hitl" in properties
         visitor = _visitor_text(last_user) if isinstance(last_user, str) else ""
         needs_hitl = can_hand_off and _asks_for_human(visitor)
-        snippet = _knowledge_snippet(messages)
+        snippet = _knowledge_snippet(messages, visitor)
         reply = KNOWLEDGE_REPLY.format(snippet=snippet) if snippet else NORMAL_REPLY
         content = json.dumps(
             {
