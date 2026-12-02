@@ -85,6 +85,15 @@ describe('Privacy·Terms — 틀린 말·개발 낱말 (#550)', () => {
   })
 })
 
+describe('Privacy (처리방침) — 탈퇴 회원 이메일 해시 (#600)', () => {
+  it('보유 기간 절에 목적·1년 보관 뒤 삭제를 밝히고 개정 이력을 남긴다', () => {
+    render(<Privacy />)
+    const heading = screen.getByRole('heading', { name: '3. 보유 및 이용 기간' })
+    expect(heading.nextElementSibling?.nextElementSibling).toHaveTextContent('부정 이용 방지 목적으로 탈퇴 회원의 이메일 해시를 1년 보관한 뒤 삭제합니다.')
+    expect(screen.getByText(/개정 이력: 2026\. 12\. 3\. — 탈퇴 회원 이메일 해시 보관 항목 추가/)).toBeInTheDocument()
+  })
+})
+
 describe('Privacy (처리방침) — 낱말(#510)', () => {
   it('「상담원 연결(HITL)」·영어 괄호 낱말이 없다', () => {
     render(<Privacy />)
