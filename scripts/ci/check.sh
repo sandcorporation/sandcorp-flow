@@ -9,7 +9,7 @@
 # - compose 프로젝트 이름을 이 실행만의 것(flow-check-…)으로 덮어 dev·로컬 시험 스택, 다른 검사와 겹치지 않는다.
 #   끝나면(성공·실패·Ctrl-C 모두, trap EXIT) 그 프로젝트의 컨테이너·볼륨을 `down -v` 로 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
 # - 구운 이미지는 실행마다 바뀌는 프로젝트 이름이 아니라 고정 이름(docker-compose.ci.yml, FLOW_CHECK_IMG)이다(#521) — 다음 실행이 덮어쓰니
-#   같은 이름 이미지가 쌓이지 않고, Actions 에서는 앞 job 이 구워 `docker save` 한 것을 `docker load` 로 받아 쓴다(FLOW_IMAGES_LOADED=1 이면 빌드를 건너뛴다).
+#   같은 이름 이미지가 쌓이지 않는다. 단계마다 필요한 이미지만 굽는다(백엔드: test·fake-llm / OpenAPI: test / e2e: fake-llm·api-e2e·admin-e2e·widget-e2e·e2e).
 # - 소스는 bind mount 하지 않고 이미지에 굽거나(tar로) 컨테이너에 넣는다.
 # - sandcorp-authkit 은 공개 sandcorp-auth 에서 git+https 로 받는다(ssh 전달 불필요, #320).
 set -euo pipefail
@@ -22,11 +22,10 @@ want() { case "$only" in *" $1 "*) return 0 ;; esac; return 1; }
 export FLOW_CHECK_IMG="${FLOW_CHECK_IMG:-flow-check-$(pwd -P | cksum | cut -d' ' -f1)}"
 # e2e backend 이미지(api-e2e 가 굽고 worker·events 가 같이 쓴다, #332)
 export E2E_BACKEND_IMAGE="$FLOW_CHECK_IMG-backend-e2e:ci"
-loaded="${FLOW_IMAGES_LOADED:-}"
 T=(docker compose -p "$run_id" -f docker-compose.test.yml -f docker-compose.ci.yml)
 started="$(date +%s)"
 lap() { echo "== $1 끝: $(( $(date +%s) - t0 ))초"; }
-build() { [ -n "$loaded" ] || "${T[@]}" build "$@"; }
+build() { "${T[@]}" build "$@"; }
 
 cleanup() {
   if [ -n "${nginx_pid:-}" ]; then kill "$nginx_pid" >/dev/null 2>&1 || true; fi

@@ -1,6 +1,6 @@
+# docker-compose.yml 위에 겹쳐 쓴다: docker compose -f docker-compose.yml -f docker-compose.dev.yml … (= bash scripts/dc.sh dev …).
+# `include:` 로 불러 같은 서비스를 덮는 꼴은 compose v2.33 이 거절한다(services.* conflicts with imported resource) — 겹치기는 옛 compose 도 받는다.
 name: sandcorp-flow-dev
-include:
-  - path: docker-compose.yml
 
 services:
   db:
@@ -120,7 +120,7 @@ services:
 
   # 기본 임베딩은 결정적 가짜(fake-llm /v1/embeddings, #260)라 GPU·모델 내려받기 없이 어디서나 뜬다.
   # 낱말이 겹치는 글끼리만 가까운 가짜이므로 의미 검색 품질을 보려면 실제 bge-m3를 켠다:
-  #   OLLAMA_BASE_URL=http://ollama:11434 docker compose -f docker-compose.dev.yml --profile ollama up -d
+  #   OLLAMA_BASE_URL=http://ollama:11434 bash scripts/dc.sh dev --profile ollama up -d
   # GPU(nvidia)가 있으면 `ollama` 서비스에 runtime: nvidia·NVIDIA_VISIBLE_DEVICES=all을 겹쳐 쓴다(기본에는 두지 않는다).
   fake-llm:
     build:

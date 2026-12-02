@@ -15,4 +15,5 @@ flow_compose_env "$kind"
 if [ "$kind" = dev ]; then
   case "${1:-}" in run|up|start|create|exec|restart) flow_dev_prepare ;; esac
 fi
-MSYS_NO_PATHCONV=1 exec docker compose -f "docker-compose.$kind.yml" "$@"
+flow_compose_files "$kind"
+MSYS_NO_PATHCONV=1 exec docker compose "${FLOW_COMPOSE_FILES[@]}" "$@"

@@ -7,6 +7,14 @@ FLOW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # 기계 공용 의존성 store(#520) — dev 의 admin·widget node_modules 를 워크트리마다 새로 받지 않고 한 트리를 마운트한다
 . "$(dirname "${BASH_SOURCE[0]}")/dep-store.sh"
 
+# flow_compose_files <test|dev> → FLOW_COMPOSE_FILES. dev 는 docker-compose.yml 위에 겹친다(include 가 아니라 -f 두 개 — compose v2.33 도 받는다).
+flow_compose_files() {
+  case "$1" in
+    dev) FLOW_COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.dev.yml) ;;
+    *) FLOW_COMPOSE_FILES=(-f "docker-compose.$1.yml") ;;
+  esac
+}
+
 flow_compose_env() {
   # dev 의 admin·widget 컨테이너가 호스트 사용자로 돈다(#451) — 맥 bash 는 UID 를 내보내지 않고 GID 는 없다.
   # 이미 값이 있으면(셸 설정·CI) 그대로 둔다.
@@ -33,5 +41,6 @@ flow_compose_env() {
 flow_dev_prepare() {
   mkdir -p admin/node_modules widget/node_modules
   flow_dep_prepare || return 1
-  MSYS_NO_PATHCONV=1 docker compose -f docker-compose.dev.yml run --rm --no-deps node-init >/dev/null
+  flow_compose_files dev
+  MSYS_NO_PATHCONV=1 docker compose "${FLOW_COMPOSE_FILES[@]}" run --rm --no-deps node-init >/dev/null
 }

@@ -226,7 +226,7 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | 프론트 | React 18 + Vite. 그래프 시각화: `react-force-graph-2d` |
 | 인증 | Operator: sandcorp-auth Resource Token(EdDSA, PyJWT — ADR-0028) + 옛 Operator JWT(python-jose, #21에서 걷어냄). 고객(멤버): 같은 sandcorp-auth 로그인 → Membership으로 Flow 테넌트 세션(JWT, python-jose — #40). Visitor는 공개 slug URL + opt-in HMAC 신원검증. TENANT_KEY는 HMAC API·break-glass Admin 초대용 |
 
-> **GPU**: 필요 없다. dev·시험의 기본 임베딩은 `fake_llm`의 결정적 가짜라 GPU·모델 내려받기 없이 mac·리눅스 어디서나 뜬다. 실제 bge-m3가 필요하면 `docker compose -f docker-compose.dev.yml --profile ollama up -d`와 `OLLAMA_BASE_URL=http://ollama:11434`(CPU로 돈다). GPU 호스트에서 쓰려면 `ollama` 서비스에 `runtime: nvidia`·`NVIDIA_VISIBLE_DEVICES=all`을 직접 겹치고, bge-m3가 GPU flash-attention에서 NaN을 내는 이슈로 `OLLAMA_FLASH_ATTENTION=0`을 그대로 둔다.
+> **GPU**: 필요 없다. dev·시험의 기본 임베딩은 `fake_llm`의 결정적 가짜라 GPU·모델 내려받기 없이 mac·리눅스 어디서나 뜬다. 실제 bge-m3가 필요하면 `bash scripts/dc.sh dev --profile ollama up -d`와 `OLLAMA_BASE_URL=http://ollama:11434`(CPU로 돈다). GPU 호스트에서 쓰려면 `ollama` 서비스에 `runtime: nvidia`·`NVIDIA_VISIBLE_DEVICES=all`을 직접 겹치고, bge-m3가 GPU flash-attention에서 NaN을 내는 이슈로 `OLLAMA_FLASH_ATTENTION=0`을 그대로 둔다.
 
 ---
 
@@ -278,10 +278,10 @@ cp .env.example .env
 
 # 2. 인프라 + 앱 기동 (dev 스택: db, redis, fake-llm(가짜 임베딩; 실제 bge-m3는 --profile ollama),
 #    api(uvicorn), worker(Celery 배치), worker-chat(taskiq chat), widget, admin)
-docker compose -f docker-compose.dev.yml up --build
+bash scripts/dc.sh dev up --build   # = docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 # 3. 최초 1회: 마이그레이션
-docker compose exec api python manage.py migrate
+bash scripts/dc.sh dev exec api python manage.py migrate
 ```
 
 Operator 비밀번호 로그인은 없다(#21). 관리 화면 Operator 로그인은 sandcorp-auth 대표 계정으로 한다 — dev용 기밀 클라이언트를 등록하고 `.env`에 `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`(admin dev 서버 주소의 `/api/auth/callback`)·`AUTH_OWNER_SUB`를 채운다. sandcorp-auth 없이 화면만 볼 때는 `docker compose exec api python manage.py seed_e2e_operator --token-file /tmp/op_token`으로 대표 Operator와 세션 토큰을 만들고, 그 값을 브라우저 sessionStorage `op_access`에 넣는다(e2e가 쓰는 방식). 고객(멤버) 화면도 같다 — `seed_e2e_member --token-file …`이 조직·Admin 멤버십과 세션 토큰을 만들고(sessionStorage `agent_access`), `--accept-invite-from <파일>`은 그 파일에 떨어진 초대 원문을 콜백처럼 수락하는 sandcorp-auth 대역이다(e2e `member-team.spec.js`). `--serve-tenants-from <디렉터리>`는 거기에 떨어진 `<id>.req`(조직 이름)마다 새 조직+Admin 멤버십을 만들고 `<id>.token`을 쓰는 대역이다 — e2e 스펙이 자기 조직을 받는 방법(`provisionTenant`, `e2e/tests/memberToken.js`).
@@ -457,6 +457,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 ## 9. 테스트
 
 - **단위/통합**: `docker-compose.test.yml`의 `test` 서비스(pytest). **실제 Postgres(pgvector)·실제 Redis**를 사용(결정적). 비결정적 외부 경계인 **LLM·Vision OCR·임베딩 호출만 결정적 Fake로 교체**합니다(`apps/agent/llm` 경계 + conftest Fake, OCR은 `vision_ocr` 픽스처가 `transcribe_image`를 대체, 임베딩은 아래) — 외부 모델 판단이 아니라 우리 코드 동작을 검증.
+  - **검사 이미지는 고정 이름, 스택은 끝에 지운다(#521)**: `scripts/ci/check.sh` 는 구운 이미지를 실행마다 바뀌는 프로젝트 이름이 아니라 `docker-compose.ci.yml` 의 고정 이름(`FLOW_CHECK_IMG`, 기본은 체크아웃 경로 해시 하나)으로 둬 다음 실행이 덮어쓰고 같은 이름 이미지가 쌓이지 않으며, 단계마다 필요한 이미지만 굽는다(백엔드 test·fake-llm / OpenAPI test / e2e 는 test 를 뺀 나머지). 컨테이너를 띄우는 스크립트(`check.sh`·`test.sh`·`repro-cold-worker.sh`·`e2e-soak/soak.sh`)는 `trap EXIT`(+INT·TERM)로 성공·실패·Ctrl-C 어느 쪽에도 자기 스택을 지운다 — `check.sh`·`repro`·`soak` 는 `down -v`, `test.sh` 는 자기가 띄운 test·db·redis·fake-llm 만 `rm -s -f -v`(같은 체크아웃의 e2e 스택과 실제 bge-m3 모델 볼륨 `ollama_test_data` 는 건드리지 않는다). 이미지를 한 job 에서 구워 `docker save`·artifact 로 뒤 job 에 `load` 시키는 방식은 측정해서 버렸다 — 백엔드 묶음 310MB 를 받는 데 33초 + 압축 풀기 2분 30초, e2e 묶음 1.5GB 는 더 길어 gha 층 캐시로 job 마다 굽는 것(백엔드 17~39초)보다 느렸다.
   - **인증 패키지 받기**: backend 이미지는 `sandcorp-authkit`을 공개 저장소 sandcorp-auth에서 git+https로 받는다(`requirements.txt`, #320) — ssh-agent·자격이 필요 없다. 시험·e2e·운영 이미지 빌드 모두 같다.
   - **실행**: `./scripts/test.ps1` (PowerShell) 또는 `bash scripts/test.sh` — 호스트 `backend/`를 마운트해 코드 변경을 즉시 반영하고, **종료 시 테스트 전용 인프라(db·redis·fake-llm)를 자동 `stop`** 합니다(다음 실행은 `start`로 빠르게 재개). 인자로 특정 테스트 경로를 넘길 수 있습니다(예: `bash scripts/test.sh tests/test_rag.py`).
   - **compose 프로젝트 이름(#386)**: `test.sh`·`test.ps1`·`gen-admin-api.sh`·`e2e-soak`는 체크아웃(워크트리)마다 다른 프로젝트 이름(`sandcorp-flow-<test|dev>-<저장소 경로 해시>`, `scripts/compose-project.sh`)을 써서 한 기계에서 동시에 돌려도 서로의 스택·e2e 이미지를 건드리지 않습니다. compose를 직접 부를 때는 `bash scripts/dc.sh test run --rm e2e`·`bash scripts/dc.sh test down -v`처럼 씁니다(맨 `docker compose -f …`는 파일의 고정 `name:`). 셸이나 `.env`에 `COMPOSE_PROJECT_NAME`이 있으면 그것을 씁니다. 워크트리를 지우기 전에는 `bash scripts/dc.sh test down -v --rmi local`과 `bash scripts/dc.sh dev down -v`로 그 체크아웃의 컨테이너·볼륨을 지웁니다. 계약 시험: `bash scripts/test-compose-project.sh`(PR 검사 ① 단계).
