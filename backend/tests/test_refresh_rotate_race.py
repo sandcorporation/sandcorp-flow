@@ -5,6 +5,8 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.tenants.models import Tenant
+
 from tests.race_helpers import Checkpoint, Rendezvous, Worker, run_together, wait_blocked_or_done
 
 
@@ -87,3 +89,34 @@ def _rejected(raw: str) -> None:
 
     with pytest.raises(RefreshRejected):
         rotate(raw)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("target_exists", [False, True], ids=["renamed", "moved"])
+def test_an_account_merge_during_a_rotation_also_revokes_the_new_token(settings, target_exists):
+    """계정 합치기의 폐기도 회전이 끝나길 기다린다 — 옮겨 간 멤버십에 살아 있는 refresh 가 남지 않는다."""
+    from apps.tenants.merge import merge_auth_user
+    from apps.tenants.models import RefreshToken, User
+    from apps.tenants.refresh_tokens import issue_session, rotate
+    from tests.utils import make_membership
+
+    iss = "https://issuer.test"
+    settings.AUTH_OWNER_SUB = "m_owner"
+    tenant = Tenant.objects.create_with_key(name="합치기", raw_key="merge-race-key")
+    membership = make_membership(tenant, "admin", name="합칠 사람")
+    User.objects.filter(pk=membership.user_id).update(iss=iss, sub="m_from")
+    if target_exists:
+        User.objects.create(iss=iss, sub="m_to")
+    current = issue_session(membership)
+    paused = Checkpoint()
+
+    rotating = Worker(lambda: rotate(current, check=lambda subject: paused.reach())).start()
+    paused.wait_reached()
+    merging = Worker(lambda: merge_auth_user(iss, "m_from", "m_to")).start()
+    wait_blocked_or_done(merging)
+    paused.release()
+    _, new_raw = rotating.join()
+    assert merging.join().outcome == ("moved" if target_exists else "renamed")
+
+    assert not RefreshToken.objects.filter(membership=membership, revoked=False).exists()
+    _rejected(new_raw)

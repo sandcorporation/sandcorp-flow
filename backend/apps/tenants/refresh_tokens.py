@@ -5,6 +5,9 @@ deep module: 해시·family 추적·회전·재사용 감지·절대 캡·폐기
 - rotate(raw_refresh)   -> (subject, raw)      : 회전. 재사용/만료/폐기/미존재 시 RefreshRejected
 - revoke_family(family_id)                     : 한 기기 세션 폐기
 - revoke_all(subject)                          : 주체의 전 기기 세션 폐기
+- revoke_memberships(memberships)              : 여러 멤버십의 전 기기 세션 폐기(계정 합치기)
+
+폐기는 모두 `_revoke` 를 거친다 — 다른 모듈에서 `RefreshToken` 을 직접 `update(revoked=True)` 하지 않는다(회전의 새 토큰이 남는다, #569).
 """
 import hashlib
 import secrets
@@ -113,6 +116,10 @@ def revoke_family(family_id) -> None:
 
 def revoke_all(subject) -> None:
     _revoke(**_subject_kwargs(subject))
+
+
+def revoke_memberships(memberships) -> None:
+    _revoke(membership__in=memberships)
 
 
 def revoke_session(raw: str) -> None:
