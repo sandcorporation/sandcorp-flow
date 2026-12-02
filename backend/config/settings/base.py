@@ -233,6 +233,9 @@ FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
 # MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
 FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "kit")
 
+# 테넌트 비밀(공급자 API 키·TenantSecret) 암호화 키(#439) — Fernet 키를 쉼표로, 첫 키가 쓰기 키. 비면 SECRET_KEY 파생 키로 쓴다(옛 암호문은 늘 풀린다).
+TENANT_SECRET_KEYS = env_list("TENANT_SECRET_KEYS", [])
+
 # 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
 MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}
 
