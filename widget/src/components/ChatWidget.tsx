@@ -18,7 +18,7 @@ export const NOT_READY_NOTICE = '아직 준비 중입니다. 조금 뒤에 다�
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
 const ENDED_NOTICE = '대화를 마쳤습니다.'
-const DISCONNECTED_NOTICE = '연결이 끊어졌습니다. 새로고침해 주세요.'
+const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
 // 처음부터 못 붙은 연결은 주소 설정 탓일 수 있다 — 신원 확인을 켠 조직의 챗봇 주소에는 hash 가 있어야 한다(서버는 401).
 const NEVER_CONNECTED_NO_HASH_NOTICE = '연결하지 못했습니다. 이 챗봇 주소에 hash 가 있어야 하는지 확인해 주세요(신원 확인을 쓰는 조직은 주소 끝에 ?hash=값 이 필요합니다).'
 const NEVER_CONNECTED_NOTICE = '연결하지 못했습니다. 주소의 hash 값이 맞는지 확인해 주세요.'
@@ -59,6 +59,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [brandName, setBrandName] = useState('')
   const [typingActor, setTypingActor] = useState<TypingActor>(null)
   const [errorNotice, setErrorNotice] = useState('')
+  // 연결을 다시 맺는 사건(「다시 연결」·「새 대화 시작」·브라우저 online). 타이머 재시도는 쓰지 않는다(#508).
+  const [connectEpoch, setConnectEpoch] = useState(0)
+  const statusRef = useRef<Status>('connecting')
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const eventSourceRef = useRef<EventSourceLike | null>(null)
@@ -167,6 +171,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     es.onerror = (ev) => {
       if (isServerError(ev)) return
+      // 사람이 끝낸 대화는 서버가 연결을 닫아도 「끝남」으로 둔다 — 「새 대화 시작」이 다음 길이다.
+      if (statusRef.current === 'ended') { es.close(); return }
       setTypingActor(null)
       setStreamingText('')
       setErrorNotice(connectedOnce.current ? DISCONNECTED_NOTICE : hash ? NEVER_CONNECTED_NOTICE : NEVER_CONNECTED_NO_HASH_NOTICE)
@@ -178,7 +184,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       es.close()
       clearTimeout(typingTimerRef.current)
     }
-  }, [slug, visitorId, hash, flowKey, transport])
+  }, [slug, visitorId, hash, flowKey, transport, connectEpoch])
 
   useEffect(() => {
     // 위젯 내부 메시지 영역만 맨 아래로 — scrollIntoView는 임베드 시 호스트 페이지까지 스크롤해
@@ -186,6 +192,28 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     const el = messagesRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [messages, streamingText])
+
+  statusRef.current = status
+
+  /** 연결을 새로 맺는다. fresh 면 앞 대화를 비운다(끝난 대화 뒤 새 대화). */
+  const reconnect = useCallback((fresh: boolean) => {
+    clearTimeout(typingTimerRef.current)
+    setTypingActor(null)
+    setStreamingText('')
+    setErrorNotice('')
+    setSessionId(null)
+    if (fresh) { setMessages([]); setIsHitl(false); setAgentJoined(false); setInput('') }
+    setStatus('connecting')
+    setConnectEpoch(n => n + 1)
+  }, [])
+
+  // 브라우저가 다시 온라인이 되면 끊긴 연결을 되살린다(#508).
+  useEffect(() => {
+    if (status !== 'error') return
+    const onOnline = () => reconnect(false)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [status, reconnect])
 
   const sendMessage = useCallback(async (explicitText?: string) => {
     const userMsg = (explicitText ?? input).trim()
@@ -229,6 +257,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
   const headerStatus = status === 'ended' ? '대화 종료' : isHitl ? (agentJoined ? '상담원 상담 중' : '상담원 연결 중') : 'AI 상담'
   const blocked = status === 'connecting' || status === 'error' || status === 'closed' || status === 'ended'
+  const placeholder = status === 'connecting' ? '연결 중…' : status === 'ended' ? '대화가 끝났습니다' : status === 'error' ? '연결이 끊겼습니다' : '메시지를 입력하세요...'
 
   return (
     <div style={styles.container}>
@@ -277,7 +306,12 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
         {status === 'closed' && <div role="status" style={styles.closedNotice}>{closedNotice}</div>}
       </div>
 
-      {errorNotice && <div role="alert" style={styles.errorNotice}>{errorNotice}</div>}
+      {errorNotice && (
+        <div role="alert" style={styles.errorNotice}>
+          <span>{errorNotice}</span>
+          {status === 'error' && <button type="button" style={styles.retryBtn} onClick={() => reconnect(false)}>다시 연결</button>}
+        </div>
+      )}
 
       <div style={styles.inputArea}>
         <textarea
@@ -287,18 +321,21 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          ref={inputRef}
           aria-label="메시지"
-          placeholder="메시지를 입력하세요..."
+          placeholder={placeholder}
           disabled={blocked}
           rows={2}
         />
         <button
           style={styles.sendBtn(!blocked && !!input.trim())}
-          onClick={() => sendMessage()}
+          // 단추로 보내면 입력이 비며 단추가 꺼진다 — 초점을 입력칸에 둬 body 로 빠지지 않게 한다(#508).
+          onClick={() => { void sendMessage(); inputRef.current?.focus() }}
           disabled={blocked || !input.trim()}
         >
           전송
         </button>
+        {status === 'ended' && <button type="button" style={styles.newChatBtn} onClick={() => reconnect(true)}>새 대화 시작</button>}
       </div>
     </div>
   )
@@ -410,9 +447,38 @@ const styles = {
     background: '#fff5f5',
     fontSize: '13px',
     textAlign: 'center',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '8px',
+  } as CSSProperties,
+  // 손가락으로 누르는 크기(44px).
+  retryBtn: {
+    minHeight: '44px',
+    padding: '0 16px',
+    borderRadius: '8px',
+    border: '1px solid #c53030',
+    background: '#fff',
+    color: '#c53030',
+    fontWeight: 600,
+    fontSize: '14px',
+    cursor: 'pointer',
+  } as CSSProperties,
+  newChatBtn: {
+    flexBasis: '100%',
+    minHeight: '44px',
+    borderRadius: '8px',
+    border: '1px solid #4299e1',
+    background: '#fff',
+    color: '#2b6cb0',
+    fontWeight: 600,
+    fontSize: '14px',
+    cursor: 'pointer',
   } as CSSProperties,
   inputArea: {
     display: 'flex',
+    flexWrap: 'wrap',
     gap: '8px',
     padding: '12px 16px',
     borderTop: '1px solid #e2e8f0',

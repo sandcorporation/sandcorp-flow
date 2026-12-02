@@ -22,13 +22,13 @@ describe('App — 무효 slug 진입 가드', () => {
     setPath('/chatbot/ghost-shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'notfound'} />)
     expect(await screen.findByText(/존재하지 않는 챗봇/)).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
   })
 
   it('유효한 slug면 챗 위젯을 렌더한다', async () => {
     setPath('/chatbot/real-shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'valid'} />)
-    expect(await screen.findByPlaceholderText('메시지를 입력하세요...')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '메시지' })).toBeInTheDocument()
   })
 })
 
@@ -78,7 +78,7 @@ describe('흐름 키 주소 /chatbot/<slug>/<key>/ (#246)', () => {
     const calls: [string, string][] = []
     render(<App transport={mockTransport} resolveTenant={async (slug, key) => { calls.push([slug, key]); return 'notfound' }} />)
     expect(await screen.findByText('지금 열려 있지 않은 상담입니다.')).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
     expect(calls).toEqual([['shop', 'ab12cd34']])
   })
 
@@ -86,7 +86,7 @@ describe('흐름 키 주소 /chatbot/<slug>/<key>/ (#246)', () => {
     setPath('/chatbot/shop/')
     const calls: [string, string][] = []
     render(<App transport={mockTransport} resolveTenant={async (slug, key) => { calls.push([slug, key]); return 'valid' }} />)
-    expect(await screen.findByPlaceholderText('메시지를 입력하세요...')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '메시지' })).toBeInTheDocument()
     expect(calls).toEqual([['shop', '']])
   })
 })
@@ -96,6 +96,6 @@ describe('배포 전 흐름(#463)', () => {
     setPath('/chatbot/shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'notready'} />)
     expect(await screen.findByText(/아직 준비 중입니다/)).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
   })
 })

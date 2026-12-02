@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef } from 'react'
-import { render, act, screen } from '@testing-library/react'
+import { render, act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ChatWidget from './ChatWidget'
 import type { ChatWidgetHandle } from './ChatWidget'
@@ -212,15 +212,16 @@ describe('ChatWidget — 전송 실패·턴 실패(#384)', () => {
     expect(screen.queryByText(/AI가 응답 중/)).toBeNull()
   })
 
-  it('연결이 끊기면(data 없는 error) 연결 문구를 알리고 입력을 막는다', () => {
+  it('연결이 끊기면(data 없는 error) 연결 문구를 알리고 입력을 막고, 「다시 연결」을 보인다', () => {
     const { es, transport } = makeTransport()
     renderConnected(transport, es)
 
     act(() => { es.disconnect() })
 
-    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊겼습니다.')
     expect(textbox()).toBeDisabled()
     expect(es.closed).toBe(true)
+    expect(screen.getByRole('button', { name: '다시 연결' })).toBeInTheDocument()
   })
 })
 
@@ -322,7 +323,7 @@ describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
 
     expect(screen.queryByText(/반쯤 온/)).toBeNull()
     expect(screen.queryByText(/AI가 응답 중/)).toBeNull()
-    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊겼습니다.')
   })
 
   describe('처음부터 연결하지 못했을 때(신원 확인 값 hash)', () => {
@@ -345,7 +346,7 @@ describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
       const { es, transport } = makeTransport()
       renderConnected(transport, es)
       act(() => { es.disconnect() })
-      expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+      expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊겼습니다.')
     })
   })
 })
@@ -408,3 +409,136 @@ describe('ChatWidget — 배포 전 흐름(#463)', () => {
   })
 })
 
+
+
+// 연결을 다시 맺을 때마다 새 EventSource 를 돌려주는 트랜스포트.
+function makeReconnectable() {
+  const sources: MockEventSource[] = []
+  const sent: string[] = []
+  const transport: ChatTransport = {
+    createEventSource: () => { const es = new MockEventSource(); sources.push(es); return es },
+    postMessage: async (_id, content) => { sent.push(content) },
+  }
+  return { sources, sent, transport }
+}
+
+describe('ChatWidget — 연결이 끊기면 다시 연결(#508)', () => {
+  it('「다시 연결」을 누르면 새 연결을 맺고, 붙으면 입력이 다시 열린다', async () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1', history: [{ role: 'assistant', content: '안녕하세요' }] }) })
+    act(() => { sources[0].disconnect() })
+    expect(textbox()).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: '다시 연결' }))
+    expect(sources).toHaveLength(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(textbox()).toBeDisabled() // 붙기 전
+    expect(textbox()).toHaveAttribute('placeholder', '연결 중…')
+
+    act(() => { sources[1].emit('connected', { session_id: 's1', history: [{ role: 'assistant', content: '안녕하세요' }] }) })
+    expect(textbox()).toBeEnabled()
+    expect(screen.getAllByText('안녕하세요')).toHaveLength(1)
+  })
+
+  it('다시 연결도 실패하면 안내와 「다시 연결」이 다시 보인다', async () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].disconnect() })
+    await userEvent.click(screen.getByRole('button', { name: '다시 연결' }))
+    act(() => { sources[1].disconnect() })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊겼습니다.')
+    expect(screen.getByRole('button', { name: '다시 연결' })).toBeInTheDocument()
+  })
+
+  it('브라우저가 다시 온라인이 되면(online) 저절로 다시 연결한다', () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].disconnect() })
+
+    act(() => { window.dispatchEvent(new Event('online')) })
+
+    expect(sources).toHaveLength(2)
+  })
+
+  it('끊기지 않았을 때의 online 은 아무것도 하지 않는다', () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(sources).toHaveLength(1)
+  })
+
+  it('끊김 안내 단추는 손가락 크기(44px)다', () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].disconnect() })
+    expect(screen.getByRole('button', { name: '다시 연결' }).style.minHeight).toBe('44px')
+  })
+})
+
+describe('ChatWidget — 전송 단추 초점·연결 중·끝난 대화(#508)', () => {
+  it('Tab 으로 「전송」 단추에 가서 Enter 로 보내면 초점이 입력칸으로 간다', async () => {
+    const { sources, sent, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    await userEvent.type(textbox(), '안녕')
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '전송' })).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(sent).toEqual(['안녕']))
+    expect(textbox()).toHaveFocus()
+  })
+
+  it('연결되기 전에는 입력칸 안내가 「연결 중…」이다', () => {
+    const { transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    expect(textbox()).toBeDisabled()
+    expect(textbox()).toHaveAttribute('placeholder', '연결 중…')
+  })
+
+  it('사람이 대화를 마치면 입력칸 안내가 「대화가 끝났습니다」이고 「새 대화 시작」이 있다', () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].emit('hitl_closed', {}) })
+
+    expect(textbox()).toHaveAttribute('placeholder', '대화가 끝났습니다')
+    expect(screen.getByRole('button', { name: '새 대화 시작' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '새 대화 시작' }).style.minHeight).toBe('44px')
+  })
+
+  it('끝난 뒤 서버가 연결을 닫아도 「끝남」으로 남는다(끊김 오류로 바뀌지 않는다)', () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].emit('hitl_closed', {}) })
+    act(() => { sources[0].disconnect() })
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: '새 대화 시작' })).toBeInTheDocument()
+  })
+
+  it('「새 대화 시작」은 앞 대화를 비우고 새 연결로 새 대화를 연다', async () => {
+    const { sources, sent, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1', history: [{ role: 'user', content: '앞 대화 질문' }] }) })
+    act(() => { sources[0].emit('hitl_closed', {}) })
+
+    await userEvent.click(screen.getByRole('button', { name: '새 대화 시작' }))
+    expect(sources).toHaveLength(2)
+    expect(screen.queryByText('앞 대화 질문')).toBeNull()
+    expect(screen.queryByRole('button', { name: '새 대화 시작' })).toBeNull()
+
+    act(() => { sources[1].emit('connected', { session_id: 's2', history: [] }) })
+    expect(textbox()).toBeEnabled()
+    await userEvent.type(textbox(), '새 질문{Enter}')
+    await waitFor(() => expect(sent).toEqual(['새 질문']))
+  })
+})
