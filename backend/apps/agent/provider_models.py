@@ -30,9 +30,7 @@ class ProviderUnreachable(ProviderError):
 
 def _failure(prefix: str, e: HttpClientError) -> ProviderError:
     """HTTP 실패를 「키를 의심할 일」과 「공급자·망 문제」로 가른다. 상태를 알 수 없는 응답 오류는 키 거절 쪽(보수적)으로 둔다."""
-    import httpx
-
-    if isinstance(e, httpx.HTTPStatusError):
+    if hasattr(e, "response"):  # HTTPStatusError — 응답을 받았다(httpx 를 직접 부르지 않는다: 바깥 연결은 안전 계층만 연다)
         status = getattr(e.response, "status_code", None)
         unreachable = status is not None and (status >= 500 or status == 429)
     else:
