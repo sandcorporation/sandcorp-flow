@@ -1,6 +1,6 @@
 """스위치 설정 검증(#428 리뷰) — `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE`은 허용 값만 받는다.
 
-환경변수가 아예 없으면 기본값(token `kit`, engine `legacy`), 있으면 허용 값(token `authkit`|`kit`, engine `legacy`|`kit`)만이고
+환경변수가 아예 없으면 기본값(token `kit`, engine `kit`), 있으면 허용 값(token `authkit`|`kit`, engine `legacy`|`kit`)만이고
 빈 문자열·오타는 시작 때 `ImproperlyConfigured`다 — 조용히 옛 경로로 내려가지 않는다. `authkit` 롤백은 명시했을 때만 켜진다.
 """
 

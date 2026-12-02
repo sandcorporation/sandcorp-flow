@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from pathlib import Path
 
@@ -56,7 +57,7 @@ from sandcorp_kit.mcp.registry import all_tools as kit_all_tools
 pytestmark = pytest.mark.django_db
 
 GOLDEN = Path(__file__).parent / "mcp_golden"
-RECORD = (GOLDEN / ".record").exists()
+RECORD = (GOLDEN / ".record").exists()  # 골든 다시 기록 표식 — .gitignore에 있고, CI에서 켜져 있으면 아래에서 실패한다(단언 없이 통과하는 것을 막는다)
 TOOL_COUNT = 43
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -110,6 +111,12 @@ def _send(name: str, token: str):
     body, headers = CASES[name]
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
     return post(None, token, raw=raw, headers=headers)
+
+
+@pytest.fixture(autouse=True)
+def _golden_record_never_in_ci() -> None:
+    if RECORD and (os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI")):
+        pytest.fail("mcp_golden/.record 가 켜져 있다 — 골든을 다시 쓰기만 하고 단언하지 않는다. 표식 파일을 지운다.")
 
 
 def _golden(engine_name: str) -> dict[str, object]:
@@ -530,3 +537,14 @@ async def test_db_connections_closed_after_call(settings, signer: Signer) -> Non
         assert status == 200 and body["result"]["isError"] is False
 
     assert await _in_thread(_backends) == before
+
+
+def test_engine_typo_is_a_configuration_error(settings, signer: Signer) -> None:  # noqa: F811
+    """엔진 값이 허용 값이 아니면 조용히 legacy로 가지 않고 설정 오류로 멈춘다(토큰 스위치와 같다)."""
+    from django.core.exceptions import ImproperlyConfigured
+
+    token = member_setup(signer)
+    settings.FLOW_MCP_ENGINE = "Kit"
+
+    with pytest.raises(ImproperlyConfigured, match="FLOW_MCP_ENGINE"):
+        post(rpc("ping"), token)

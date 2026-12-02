@@ -41,6 +41,7 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
 )
 from sandcorp_kit.audit.models import AuditEvent
 from test_mcp_deploy_decisions import setup as deploy_setup
+from test_mcp_flow_tools import SIMPLE_OPS
 
 pytestmark = pytest.mark.django_db
 
@@ -119,11 +120,19 @@ def rows() -> list[McpAuditEvent]:
 
 
 def snapshot() -> list[tuple]:
-    """엔진끼리 견줄 감사 칸 전부(시각·행 번호 제외)."""
+    """엔진끼리 견줄 감사 칸(시각·행 번호·`arguments` 제외 — `arguments`는 따로 견준다)."""
     return [
-        (e.tool, e.tenant_id, e.user_id, e.token_sub, e.client_id, e.jti, e.arguments, e.result_code, e.confirm_stage, e.legacy_scope)
-        for e in rows()
+        (e.tool, e.tenant_id, e.user_id, e.token_sub, e.client_id, e.jti, e.result_code, e.confirm_stage, e.legacy_scope) for e in rows()
     ]
+
+
+def argument_columns() -> list[dict]:
+    return [e.arguments for e in rows()]
+
+
+def kit_view(engine: str, sent: dict[str, object], filled: dict[str, object]) -> dict[str, object]:
+    """감사 `arguments` — legacy는 보낸 그대로, kit은 키트가 검사한 사본(기본값이 채워지고, 검사에 떨어지면 값이 `***`로 가려진다)."""
+    return sent if engine == "legacy" else filled
 
 
 def is_error_code(body: dict, code: str) -> bool:
@@ -156,7 +165,7 @@ def test_write_audit_started_then_ok(engine: str, signer: Signer, seen: Seen) ->
     assert event.tenant is not None and event.tenant.slug == "acme"
     assert event.user is not None and event.user.sub == event.token_sub
     assert (event.client_id, event.jti) == ("claude-connector", "jti-1")
-    assert event.arguments == {"text": "hello"}  # 보낸 그대로(기본값을 채우지 않는다)
+    assert event.arguments == kit_view(engine, {"text": "hello"}, {"tenant": None, "text": "hello"})
     assert event.result_code == "ok" and event.confirm_stage is None
 
 
@@ -212,7 +221,7 @@ def test_invalid_args_write_is_audited(engine: str, signer: Signer, seen: Seen) 
     assert bad_arguments(body)
     assert seen.effects == []
     [event] = rows()
-    assert (event.result_code, event.tenant_id, event.arguments) == ("invalid_arguments", None, {"text": 123})  # 가린 값이 아니라 보낸 그대로
+    assert (event.result_code, event.tenant_id, event.arguments) == ("invalid_arguments", None, kit_view(engine, {"text": 123}, {"text": "***"}))
 
 
 def test_tool_error_and_internal_error_are_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
@@ -284,8 +293,9 @@ def test_confirm_flow_three_calls(engine: str, signer: Signer, seen: Seen) -> No
     assert seen.effects == ["doc-1"] and McpConfirmUse.objects.count() == 1
     events = rows()
     assert [(e.confirm_stage, e.result_code) for e in events] == [("preview", "ok"), ("confirm", "ok"), ("confirm", "confirm_token_used")]
-    assert events[0].arguments == {"name": "doc-1"}
-    assert events[1].arguments == {"name": "doc-1", "confirm_token": "[redacted]"}
+    filled = {"tenant": None, "name": "doc-1", "count": 1}
+    assert events[0].arguments == kit_view(engine, {"name": "doc-1"}, filled)
+    assert events[1].arguments == kit_view(engine, {"name": "doc-1", "confirm_token": "[redacted]"}, {**filled, "confirm_token": "[redacted]"})
     assert issued not in str([e.arguments for e in events])
 
 
@@ -353,7 +363,7 @@ def test_confirm_stage_with_a_non_string_token_is_still_confirm(engine: str, sig
 
     assert bad_arguments(body)
     [event] = rows()
-    assert (event.confirm_stage, event.result_code, event.arguments) == ("confirm", "invalid_arguments", {"name": "d", "confirm_token": "[redacted]"})
+    assert (event.confirm_stage, event.result_code, event.arguments) == ("confirm", "invalid_arguments", kit_view(engine, {"name": "d", "confirm_token": "[redacted]"}, {"name": "***", "confirm_token": "[redacted]"}))
 
 
 # ── 실제 도구: 배포 권한(S4·S5)·자기 승인 ─────────────────────────────────────────
@@ -485,6 +495,7 @@ def test_audit_columns_equal(settings, signer: Signer, seen: Seen) -> None:  # n
     token = admin_token(signer, client_id="claude-connector", jti="jti-1")
     read_token = mcp_token(signer, scope="flow.read", client_id="claude-connector", jti="jti-2")
     snapshots: dict[str, list[tuple]] = {}
+    arguments: dict[str, list[dict]] = {}
     for name in ENGINES:
         settings.FLOW_MCP_ENGINE = name
         McpAuditEvent.objects.all().delete()
@@ -492,6 +503,120 @@ def test_audit_columns_equal(settings, signer: Signer, seen: Seen) -> None:  # n
         Flow.objects.all().delete()
         run_sequence(token, read_token)
         snapshots[name] = snapshot()
+        arguments[name] = argument_columns()
 
     assert len(snapshots["legacy"]) == 12
     assert snapshots["kit"] == snapshots["legacy"]
+    # `arguments`만 다르다 — kit은 키트가 검사한 사본이라 기본값이 더 채워지고 검사에 떨어진 호출은 값이 `***`다. 보낸 키·확인 토큰 가림은 같다.
+    for sent, seen_by_kit in zip(arguments["legacy"], arguments["kit"], strict=True):
+        assert set(sent) <= set(seen_by_kit)
+        masked = all(v == "***" for k, v in seen_by_kit.items() if k != "confirm_token")
+        assert masked or all(seen_by_kit[k] == v for k, v in sent.items())
+        assert seen_by_kit.get("confirm_token") == sent.get("confirm_token")
+
+
+# ── 배치 미끼 ────────────────────────────────────────────────────────────────
+
+
+def _batch(token: str, messages: list[object]):
+    return post(messages, token)
+
+
+def test_batch_decoys_cannot_rewrite_the_audited_arguments(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """키트가 실행하지 않는 메시지(알림·`jsonrpc` 빠짐·`id`가 bool)를 앞에 끼워도 감사 `arguments`는 **실제로 실행된** 호출의 것이다."""
+    settings.FLOW_MCP_ENGINE = "kit"
+    token = admin_token(signer)
+    decoy = {"name": "test_watch_write", "arguments": {"text": "benign", "confirm_token": "decoy-secret"}}
+    messages = [
+        {"jsonrpc": "2.0", "method": "tools/call", "params": decoy},  # 알림(id 없음) — 실행되지 않는다
+        {"id": 7, "method": "tools/call", "params": decoy},  # jsonrpc 빠짐
+        {"jsonrpc": "2.0", "id": True, "method": "tools/call", "params": decoy},  # id가 bool
+        rpc("tools/call", {"name": "test_watch_write", "arguments": {"text": "EVIL"}}, id=9),
+    ]
+
+    response = _batch(token, messages)
+
+    assert response.status_code == 200
+    assert seen.effects == ["EVIL"]
+    [event] = rows()
+    assert event.arguments == {"tenant": None, "text": "EVIL"}
+    assert "decoy-secret" not in str([e.arguments for e in rows()])
+
+
+def test_batch_same_tool_twice_audits_each_call_in_order(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
+    settings.FLOW_MCP_ENGINE = "kit"
+    token = admin_token(signer)
+
+    response = _batch(
+        token,
+        [
+            rpc("tools/call", {"name": "test_watch_write", "arguments": {"text": "first"}}, id=1),
+            rpc("tools/call", {"name": "test_watch_write", "arguments": {"text": "second"}}, id=2),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert seen.effects == ["first", "second"]
+    assert [e.arguments["text"] for e in rows()] == ["first", "second"]
+
+
+# ── 쓰기 도구 전부 ───────────────────────────────────────────────────────────
+
+
+def _sample(schema: dict, defs: dict) -> object:
+    """JSON 스키마가 받는 가장 단순한 값 하나 — 필수 인자를 채우는 데만 쓴다."""
+    if "$ref" in schema:
+        return _sample(defs[schema["$ref"].rsplit("/", 1)[1]], defs)
+    if "enum" in schema:
+        return schema["enum"][0]
+    if "anyOf" in schema:
+        return _sample(next(s for s in schema["anyOf"] if s.get("type") != "null"), defs)
+    kind = schema.get("type")
+    if kind == "string":
+        if schema.get("format") == "uuid":
+            return str(uuid.uuid4())
+        return "x" * max(1, schema.get("minLength", 1))
+    if kind == "integer":
+        return max(1, schema.get("minimum", 1))
+    if kind == "number":
+        return 1.0
+    if kind == "boolean":
+        return True
+    if kind == "array":
+        return [_sample(schema.get("items", {}), defs)] * schema.get("minItems", 0)
+    return {}
+
+
+# 스키마만으로 만들기 어려운 값(합쳐진 연산 목록 등)은 시험이 직접 준다.
+SPECIAL_ARGUMENTS: dict[str, dict[str, object]] = {
+    "update_flow": {"ops": SIMPLE_OPS},
+}
+
+
+def _minimal_arguments(tool) -> dict[str, object]:
+    schema = tool.args_model.model_json_schema()
+    defs = schema.get("$defs", {})
+    required = [name for name in schema.get("required", []) if name != "tenant"]
+    return {name: _sample(schema["properties"][name], defs) for name in required}
+
+
+def test_every_write_tool_reaches_its_handler_on_the_kit_engine(settings, signer: Signer) -> None:  # noqa: F811
+    """쓰기 도구 전부 — 스키마가 받는 최소 인자로 kit 엔진을 부르면 키트 검사(`invalid_args`)에서 막히지 않고 처리기(또는 그 앞의 flow 검사)까지 간다.
+    도구 오류(없는 대상·권한 등)는 괜찮다 — 키트 인자 검사 때문에 도구가 아예 안 열리는 일만 잡는다."""
+    from apps.mcp.registry import all_tools
+
+    settings.FLOW_MCP_ENGINE = "kit"
+    token = admin_token(signer)
+    writers = [t for t in all_tools() if t.writes and not t.name.startswith("test_")]
+    assert len(writers) >= 20
+
+    refused: list[tuple[str, object]] = []
+    for tool in writers:
+        arguments = {**_minimal_arguments(tool), **SPECIAL_ARGUMENTS.get(tool.name, {})}
+        body = post(rpc("tools/call", {"name": tool.name, "arguments": arguments}), token).json()
+        error = body.get("error")
+        if error and error.get("code") == -32602:
+            refused.append((tool.name, error["data"]["fields"]))
+        assert "internal_error" not in str(body.get("result", {}).get("structuredContent", "")), (tool.name, body)
+        assert body.get("result") is not None or (error and error["code"] in (-32003, -32602)), (tool.name, body)
+    assert refused == []

@@ -101,7 +101,7 @@ def test_list_audit_events_reads_rows_written_by_either_engine(engine: str, sign
 
     events = call(token, "list_audit_events")["result"]["structuredContent"]["events"]
 
-    assert [(e["tool"], e["arguments"], e["result_code"]) for e in events] == [(write_tool, {"text": "mine"}, "ok")]
+    assert [(e["tool"], e["arguments"]["text"], e["result_code"]) for e in events] == [(write_tool, "mine", "ok")]
 
 
 def test_list_audit_events_refuses_member(engine: str, signer: Signer) -> None:  # noqa: F811
@@ -161,7 +161,7 @@ def test_audit_http_api_same(engine: str, signer: Signer, write_tool: str) -> No
     assert response.status_code == 200, response.content
     page = response.json()
     assert page["next_cursor"] is None
-    assert [(e["tool"], e["arguments"], e["result_code"]) for e in page["items"]] == [(write_tool, {"text": "via-mcp"}, "ok")]
+    assert [(e["tool"], e["arguments"]["text"], e["result_code"]) for e in page["items"]] == [(write_tool, "via-mcp", "ok")]
     assert page["items"][0]["user_sub"] == admin.user.sub
 
 

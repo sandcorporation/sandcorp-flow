@@ -116,6 +116,49 @@ def test_wrong_alg(mode: str, signer: Signer, caplog) -> None:  # noqa: F811
     _expect(caplog, token, reason="alg", kid="rsa-key", alg="RS256")
 
 
+@pytest.mark.parametrize("case", ["unknown_acct", "foreign_owner_sub"])
+def test_account_rule(case: str, mode: str, signer: Signer, caplog) -> None:  # noqa: F811
+    """계정 규칙 거절(모르는 `acct`·대표가 아닌 `acct` 없는 sub)은 두 검증기 모두 사유 `account` — authkit 문구가 바뀌면 이 시험이 먼저 깨진다."""
+    if case == "unknown_acct":
+        token = signer.token(aud=MCP, scope="flow.read", acct="robot", sub=MEMBER_SUB)
+    else:
+        token = signer.token(aud=MCP, scope="flow.read", sub="someone-else")  # `acct` 없음 = 대표여야 한다
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert _ping(token).status_code == 401
+
+    _expect(caplog, token, reason="account", kid=signer.jwks.key.kid, iss=ISSUER, aud=MCP)
+
+
+def test_other_typ_header_reason_is_typ(mode: str, signer: Signer, settings, caplog) -> None:  # noqa: F811
+    """`typ` 헤더가 다른 토큰은 키트 검증기만 거절한다(authkit은 `typ`을 보지 않는다) — 사유 `typ`."""
+    claims = signer.claims(sub=MEMBER_SUB, acct="member", aud=MCP, scope="flow.read")
+    token = signer.sign(claims, headers={"kid": signer.jwks.key.kid, "typ": "at+jwt"})
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        status = _ping(token).status_code
+
+    if mode == "authkit":
+        assert status == 200 and _lines(caplog) == []
+        return
+    assert status == 401
+    _expect(caplog, token, reason="typ", kid=signer.jwks.key.kid, iss=ISSUER, aud=MCP)
+
+
+def test_future_nbf_reason_is_not_yet_valid(mode: str, signer: Signer, clock: FixedClock, caplog) -> None:  # noqa: F811
+    """`nbf`가 미래인 토큰은 키트 검증기만 거절한다(D2) — 사유 `not_yet_valid`."""
+    token = mcp_token(signer, nbf=int(clock.now().timestamp()) + 3600)
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        status = _ping(token).status_code
+
+    if mode == "authkit":
+        assert status == 200 and _lines(caplog) == []
+        return
+    assert status == 401
+    _expect(caplog, token, reason="not_yet_valid", kid=signer.jwks.key.kid, iss=ISSUER, aud=MCP)
+
+
 def test_malformed_token_has_no_header_fields(mode: str, caplog) -> None:
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert _ping("not-a-jwt").status_code == 401

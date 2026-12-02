@@ -12,7 +12,6 @@ flow가 맡는 것: **인증**(뷰가 토큰을 한 번 검증해 `request.flow_
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 
@@ -140,39 +139,6 @@ def bridge_all() -> None:
 
 # ── 호출 감사 자리(MCP["CALL_AUDIT"]) ──────────────────────────────────────────────
 
-_CALLS_KEY = "_flow_mcp_calls"
-_USED_KEY = "_flow_mcp_calls_used"
-
-
-def _raw_arguments(request: HttpRequest | None, tool_name: str) -> dict[str, object] | None:
-    """이 호출이 **보낸 그대로의** 인자 — 키트가 `begin`에 주는 것은 검사를 거친 사본(기본값이 채워지고, 검사에 떨어지면 값이 전부 가려진다)이라
-    legacy 감사 행과 같은 `arguments`를 남기려면 요청 본문에서 다시 읽는다. 배치면 같은 이름의 아직 안 쓴 호출을 차례로 쓴다.
-    못 찾으면 None(그때는 키트가 준 사본을 쓴다)."""
-    if request is None:
-        return None
-    calls = request.__dict__.get(_CALLS_KEY)
-    if calls is None:
-        try:
-            payload = json.loads(request.body)
-        except ValueError:
-            payload = None
-        messages = payload if isinstance(payload, list) else [payload]
-        calls = []
-        for message in messages:
-            params = message.get("params") if isinstance(message, dict) and message.get("method") == "tools/call" else None
-            name = params.get("name") if isinstance(params, dict) else None
-            arguments = params.get("arguments", {}) if isinstance(params, dict) else None
-            calls.append((name, arguments) if isinstance(arguments, dict) else (None, None))
-        request.__dict__[_CALLS_KEY] = calls
-        request.__dict__[_USED_KEY] = set()
-    used: set[int] = request.__dict__[_USED_KEY]
-    for index, (name, arguments) in enumerate(calls):
-        if index not in used and name == tool_name:
-            used.add(index)
-            return arguments
-    return None
-
-
 @dataclass(frozen=True)
 class _AuditHandle:
     event_id: int
@@ -198,12 +164,11 @@ class FlowCallAudit:
         if entry.read_only:
             return None
         token = _token_of(context.request)
-        raw = _raw_arguments(context.request, entry.name)
-        recorded: dict[str, object] = dict(raw if raw is not None else arguments)
+        recorded: dict[str, object] = dict(arguments)  # 키트가 검사한 사본(기본값이 채워지고, 검사에 떨어지면 값이 가려진다) — 요청 본문을 다시 읽지 않는다(배치 미끼 방지)
         if entry.confirm == "app" and context.confirm_token is not None:  # 토큰 값은 기록하지 않는다
             recorded[CONFIRM_FIELD] = "[redacted]"
         recorded = redact(recorded)  # type: ignore[assignment]  # 키트의 비밀 필드 가림(flow 쓰기 인자에는 해당 이름이 없다)
-        tenant = (raw if raw is not None else arguments).get("tenant")
+        tenant = arguments.get("tenant")
         event_id = audit.write_begin(entry.name, token, settings.AUTH_ISSUER, recorded)  # type: ignore[arg-type]
         return _AuditHandle(event_id, tenant, _stage_of(entry, context))
 

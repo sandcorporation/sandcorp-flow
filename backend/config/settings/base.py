@@ -77,6 +77,8 @@ LOGGING = {
     # root엔 핸들러가 없어 prod는 한 줄만, 테스트는 pytest caplog(root)가 캡처한다.
     "loggers": {
         "apps.events": {"handlers": ["console"], "level": "INFO", "propagate": True},
+        # MCP 토큰 거절 사유 경고(`apps.mcp.auth_log`)를 시각·수준과 함께 찍는다 — 운영 확인 장치가 이 줄을 읽는다.
+        "apps.mcp": {"handlers": ["console"], "level": "INFO", "propagate": True},
     },
 }
 
@@ -261,6 +263,7 @@ SANDCORP_KIT = {
         # 엔진 스위치 FLOW_MCP_ENGINE=kit 일 때만 쓰인다. 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
         "PRINCIPAL_RESOLVER": "apps.mcp.kit_bridge.resolve_principal",
         "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다) — legacy 와 같다
+        # `AUDIT_ARGS`(도구별 호출 감사 인자 제한)는 쓰지 않는다 — 키트 호출 감사 행이 없고, flow 는 `McpAuditEvent.arguments`를 4000자로 자른다.
         "CALL_AUDIT": "apps.mcp.kit_bridge.FlowCallAudit",  # 키트 호출 감사 행(mcp.tool.called) 대신 flow 의 McpAuditEvent 자리
     },
 }

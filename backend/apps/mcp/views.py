@@ -78,6 +78,7 @@ async def _authenticate(request: HttpRequest) -> AccessToken | HttpResponse:
 
 
 _TOKEN_VALIDATORS = {"authkit": _authenticate_authkit, "kit": authenticate_kit}
+_ENGINES = ("legacy", "kit")
 
 
 @csrf_exempt
@@ -92,11 +93,14 @@ async def mcp_endpoint(request: HttpRequest) -> HttpResponse:
     if origin is not None and origin not in kit_mcp_conf.allowed_origins():
         return kit_error_response("origin_forbidden", "허용되지 않은 Origin", 403)
 
+    engine = settings.FLOW_MCP_ENGINE
+    if engine not in _ENGINES:  # 오타가 조용히 legacy로 내려가지 않게(토큰 스위치와 같다)
+        raise ImproperlyConfigured(f"FLOW_MCP_ENGINE={engine!r} — legacy | kit")
     token = await _authenticate(request)
     if isinstance(token, HttpResponse):
         return token
 
-    if settings.FLOW_MCP_ENGINE == "kit":  # 프로토콜·인자·스코프 문지기는 키트 — 인증 결과는 request.flow_mcp_token 으로 건넨다
+    if engine == "kit":  # 프로토콜·인자·스코프 문지기는 키트 — 인증 결과는 request.flow_mcp_token 으로 건넨다
         return await kit_http.async_endpoint(request)
 
     version = request.headers.get("MCP-Protocol-Version")

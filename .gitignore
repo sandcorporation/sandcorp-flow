@@ -23,3 +23,4 @@ async-smoke-widget.png
 
 # 시험 junit(scripts/test.sh) — 느린 시험 찾기용 산출물
 backend/.junit/
+backend/tests/mcp_golden/.record

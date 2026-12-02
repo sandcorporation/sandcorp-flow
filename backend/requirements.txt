@@ -36,5 +36,6 @@ psycopg[binary]>=3.0,<4.0
 django-types>=0.19
 celery-types>=0.22
 # MCP·운영자 인증(sandcorp-auth #54). 공개 저장소에서 git+https로 받는다(인증·ssh 전달 불필요, #320).
-sandcorp-authkit[django] @ git+https://github.com/sandcorporation/sandcorp-auth.git@authkit-v0.3.0#subdirectory=clients/python
-sandcorp-kit[auth,mcp] @ git+https://github.com/sandcorporation/sandcorp-kit.git@django-v0.3.0#subdirectory=django
+# 태그는 옮길 수 있어 커밋 SHA로 고정한다 — authkit-v0.3.0 · django-v0.3.0(키트).
+sandcorp-authkit[django] @ git+https://github.com/sandcorporation/sandcorp-auth.git@f60a5680576feda3badc75b54fdb654674129414#subdirectory=clients/python
+sandcorp-kit[auth,mcp] @ git+https://github.com/sandcorporation/sandcorp-kit.git@1c519f4b39b36d23d78462eba8d31b724d706bd5#subdirectory=django
