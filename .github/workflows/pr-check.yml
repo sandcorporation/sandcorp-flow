@@ -65,15 +65,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 공개 저장소 dev-kit 의 검사기를 커밋 sha 로 고정해 받는다(#590) — matrix 샤드·xdist·--shard 를 잡는다(#561).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: farrar142/dev-kit
-          ref: 82a02d7946a787aed510433b2ab84f8baeab3cf6
-          path: .dev-kit
-          sparse-checkout: ops-shared
-          persist-credentials: false
-      - run: python3 .dev-kit/ops-shared/split-lint.py .
+      # matrix 샤드·xdist·--shard 를 잡는다(#561, #590). 검사기는 저장소 안에 고정해 둔다(#621).
+      - run: python3 scripts/ci/split-lint.py .
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck

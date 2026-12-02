@@ -45,6 +45,7 @@ flow_dep_ensure() {
     # 동시에 같은 트리를 만든 쪽이 먼저 끝났으면 그것을 쓴다(mv 가 폴더 안으로 들어가는 것을 막는다)
     if [ -e "$dest/node_modules/.flow-ready" ]; then rm -rf "$tmp"; else rm -rf "$dest"; mv "$tmp" "$dest"; fi
   fi
+  touch "$dest/node_modules/.flow-ready" 2>/dev/null || true  # 쓸 때마다 갱신 — prune 의 「최근 N일 안에 씀」이 만든 날이 아니라 마지막으로 쓴 날을 본다
   FLOW_DEP_NM="$(flow_dep_hostpath "$dest/node_modules")"
 }
 

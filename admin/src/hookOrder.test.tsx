@@ -7,22 +7,21 @@
  */
 import { render } from '@testing-library/react'
 import { useEffect } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 
-const order: string[] = []
+let order: string[] = []
 function Probe() {
   useEffect(() => () => { order.push('화면 치움') }, [])
   return <p>화면</p>
 }
 
+beforeEach(() => { order = [] })
 afterEach(() => { order.push('파일 afterEach') }) // 전역 대역을 푸는 자리와 같은 쪽
 
 describe('afterEach 순서', () => {
-  it('앞 시험: 화면을 그린다', () => {
+  it('화면 치움이 파일의 afterEach 보다 먼저 돈다', () => {
+    // onTestFinished 는 afterEach 훅이 다 돈 뒤에 불린다 — 한 시험 안에서 순서를 단언한다(다른 시험에 기대지 않는다).
+    onTestFinished(() => { expect(order).toEqual(['화면 치움', '파일 afterEach']) })
     render(<Probe />)
-  })
-
-  it('뒤 시험: 앞 시험에서 화면이 치워진 다음에 파일의 afterEach 가 돌았다', () => {
-    expect(order).toEqual(['화면 치움', '파일 afterEach'])
   })
 })
