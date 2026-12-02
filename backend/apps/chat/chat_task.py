@@ -24,6 +24,9 @@ async def chat_task(session_id: str, user_message: str) -> None:
         return  # 같은 세션이 이미 실행 중(직렬화) — 드롭. at-most-once.
     try:
         session = await sync_to_async(ChatSession.objects.get)(id=session_id)
+        if session.ended_at is not None or session.is_hitl:
+            # 큐에서 기다리는 사이 상담이 끝났거나 사람이 넘겨받았다(#488) — 늦게 시작한 AI 턴은 버린다.
+            return
         if not await sync_to_async(_admit_turn)(session):
             await _pause_politely(session)
             return
