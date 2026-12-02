@@ -25,9 +25,12 @@ def publish_error(session_id: str, message: str) -> None:
     r.publish(f"session:{session_id}", json.dumps({"type": "error", "message": message}))
 
 
-def publish_hitl_start(session_id: str) -> None:
+def publish_hitl_start(session_id: str, agent_joined: bool = False) -> None:
     r = get_redis_client()
-    r.publish(f"session:{session_id}", json.dumps({"type": "hitl_start"}))
+    payload: dict[str, Any] = {"type": "hitl_start"}
+    if agent_joined:
+        payload["agent_joined"] = True  # 상담원이 먼저 넘겨받았다 — 위젯은 「연결 중」 기다림 안내를 건너뛴다(#529)
+    r.publish(f"session:{session_id}", json.dumps(payload))
 
 
 def publish_hitl_joined(session_id: str) -> None:
@@ -139,7 +142,7 @@ def publish_session_disconnected(tenant_id: str, session_id: str) -> None:
     r.publish(f"hitl:{tenant_id}", json.dumps({"type": "session_disconnected", "session_id": session_id}))
 
 
-def sse_event_stream(session_id: str, welcome_message: str = "", history=None, is_hitl: bool = False, brand_name: str = "", tenant_id: str = ""):
+def sse_event_stream(session_id: str, welcome_message: str = "", history=None, is_hitl: bool = False, brand_name: str = "", tenant_id: str = "", agent_joined: bool = False):
     import uuid
     from apps.chat import presence
 
@@ -165,6 +168,8 @@ def sse_event_stream(session_id: str, welcome_message: str = "", history=None, i
         connected_payload["history"] = history
         if is_hitl:
             connected_payload["is_hitl"] = True
+            if agent_joined:
+                connected_payload["agent_joined"] = True  # 다시 붙어도 「상담원 연결 중」으로 돌아가지 않게(#529)
     elif welcome_message:
         connected_payload["welcome_message"] = welcome_message
     try:
@@ -198,7 +203,7 @@ def sse_event_stream(session_id: str, welcome_message: str = "", history=None, i
                 publish_presence(VISITOR_DISCONNECTED, tenant_id, session_id)
 
 
-async def asse_event_stream(session_id: str, welcome_message: str = "", history=None, is_hitl: bool = False, brand_name: str = "", tenant_id: str = ""):
+async def asse_event_stream(session_id: str, welcome_message: str = "", history=None, is_hitl: bool = False, brand_name: str = "", tenant_id: str = "", agent_joined: bool = False):
     """ASGI용 async SSE generator (issue 195) — sse_event_stream의 async 대응.
 
     pubsub은 async redis, presence·publish_presence(sync)는 sync_to_async로. uvicorn 이벤트루프를
@@ -225,6 +230,8 @@ async def asse_event_stream(session_id: str, welcome_message: str = "", history=
         connected_payload["history"] = history
         if is_hitl:
             connected_payload["is_hitl"] = True
+            if agent_joined:
+                connected_payload["agent_joined"] = True  # 다시 붙어도 「상담원 연결 중」으로 돌아가지 않게(#529)
     elif welcome_message:
         connected_payload["welcome_message"] = welcome_message
     try:

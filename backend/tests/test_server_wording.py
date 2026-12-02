@@ -39,8 +39,8 @@ def test_public_widget_resolve_404_is_korean(client):
 
 
 @pytest.mark.django_db
-def test_flow_not_ready_keeps_the_contract_string_and_adds_a_code(tenant_with_key):
-    """위젯이 이 글자로 「준비 중」을 가른다 — 한국어로 바꾸기 전에 코드가 먼저 실린다."""
+def test_flow_not_ready_is_korean_and_carries_a_code(tenant_with_key):
+    """위젯은 code 로 「준비 중」을 가르고(#529), detail 은 한국어다."""
     from django.test import Client
 
     from apps.chat.models import ChatSession
@@ -60,7 +60,7 @@ def test_flow_not_ready_keeps_the_contract_string_and_adds_a_code(tenant_with_ke
     )
 
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "Flow not ready", "code": "flow_not_ready"}
+    assert resp.json() == {"detail": "아직 준비 중인 상담입니다.", "code": "flow_not_ready"}
 
 
 @pytest.mark.django_db

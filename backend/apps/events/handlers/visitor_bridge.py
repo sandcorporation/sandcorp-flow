@@ -17,9 +17,12 @@ def handle(envelope: dict) -> None:
     session_id = envelope["aggregate_id"]
     event_type = envelope.get("type")
     if event_type in (SESSION_ESCALATED, SESSION_TAKEN_OVER):
-        publish_hitl_start(session_id)
-        if event_type == SESSION_TAKEN_OVER:
-            publish_hitl_joined(session_id)  # 넘겨받음은 곧 상담원이 함께하는 것 — 수락 단계가 따로 없다
+        # 넘겨받음은 곧 상담원이 함께하는 것 — 수락 단계가 따로 없어, 손님이 요청하지 않은 기다림 안내가 먼저 가지 않게
+        # hitl_start 에 agent_joined 를 싣는다(#529).
+        taken_over = event_type == SESSION_TAKEN_OVER
+        publish_hitl_start(session_id, agent_joined=taken_over)
+        if taken_over:
+            publish_hitl_joined(session_id)
     elif event_type == ESCALATION_CLAIMED:
         publish_hitl_joined(session_id)
     elif event_type == ESCALATION_RESOLVED:
