@@ -28,6 +28,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
   const [error, setError] = useState('')
   const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me) })
   const rootRef = useRef<HTMLDivElement>(null)
+  const reasonId = `deploy-request-reason-${request.id}`
   const openerRef = useRef<HTMLElement | null>(null)
   // 승인은 실제로 배포를 일으킨다 — 요청자와 같게 가짜 API 를 부르는 단계가 있으면 한 번 더 확인한다(#537).
   const [confirming, setConfirming] = useState<string[] | null>(null)
@@ -84,14 +85,13 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
       </p>
       <p className="break-all text-xs text-muted-foreground">{request.requested_by_name ?? '알 수 없음'} 요청 · {fmtTime(request.created_at)}</p>
       <div className="flex flex-wrap gap-1.5">
-        <span title={approve.reason}>
-          <Button type="button" size="sm" disabled={approve.disabled} aria-disabled={busy || undefined} onClick={(e) => { if (!busy) void ask(e.currentTarget) }}>승인</Button>
-        </span>
-        <span title={canApprove ? '' : approve.reason}>
-          <Button type="button" size="sm" variant="outline" disabled={!canApprove} aria-disabled={busy || undefined} onClick={() => { if (!busy) void decide('reject') }}>거절</Button>
-        </span>
+        {/* disabled 는 초점을 받지 못한다 — 막힌 단추도 키보드·낭독기가 닿아 이유를 듣도록 aria-disabled 로 두고 이유 글과 잇는다(#603) */}
+        <Button type="button" size="sm" aria-disabled={busy || approve.disabled || undefined} aria-describedby={approve.reason ? reasonId : undefined}
+          onClick={(e) => { if (!busy && !approve.disabled) void ask(e.currentTarget) }}>승인</Button>
+        <Button type="button" size="sm" variant="outline" aria-disabled={busy || !canApprove || undefined} aria-describedby={!canApprove && approve.reason ? reasonId : undefined}
+          onClick={() => { if (!busy && canApprove) void decide('reject') }}>거절</Button>
       </div>
-      {approve.reason && <p className="text-xs text-muted-foreground">{approve.reason}</p>}
+      {approve.reason && <p id={reasonId} className="text-xs text-muted-foreground">{approve.reason}</p>}
       {confirming && <DeployConfirm version={request.version} mode="승인" demo={confirming} untested={false} busy={busy} confirmLabel="가짜 API 그대로 승인"
         onConfirm={() => void decide('approve')} onCancel={cancelConfirm} scope={rootRef.current} />}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

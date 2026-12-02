@@ -213,7 +213,11 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     await versions.getByRole('button', { name: 'v3 배포 요청' }).click()
     await versions.getByRole('button', { name: '그래도 배포 요청' }).click()
     await expect(versions.getByText('v3 승인 대기')).toBeVisible()
-    await expect(versions.getByRole('button', { name: '승인' })).toBeDisabled()
+    const approve = versions.getByRole('button', { name: '승인' })
+    await expect(approve).toHaveAttribute('aria-disabled', 'true')
+    await expect(approve).toHaveAccessibleDescription(/다른 관리자가 승인/)
+    await approve.focus()
+    await expect(approve).toBeFocused() // 초점을 받아 이름과 이유가 함께 읽힌다(#603)
     await expect(versions.getByText(/다른 관리자가 승인/)).toBeVisible()
     await shot(page, 'request', { both: true })
     expect(await visitorSays(browser, ctx.slug, 'v-pending')).toContain('답변-ONE') // 아직 배포 전

@@ -321,8 +321,24 @@ describe('배포 승인 옵션이 켜진 조직', () => {
     renderEditor()
     const p = await panel()
     const b = (await p.findByRole('button', { name: '승인' })) as HTMLButtonElement
-    expect(b.disabled).toBe(true)
+    expect(b.getAttribute('aria-disabled')).toBe('true')
     expect(p.getByText(/다른 관리자가 승인/)).toBeTruthy()
+  })
+
+  it('본인 요청의 「승인」은 키보드 초점을 받고 이름과 이유가 함께 읽히며 눌러도 승인하지 않는다(#603)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ({ requested_by_id: 'u-me', requested_by_name: '나' }), requests: [REQ({ requested_by_id: 'u-me', requested_by_name: '나' })], me: { name: '나', email: 'me@x.kr' } })
+    renderEditor()
+    const p = await panel()
+    const b = await p.findByRole('button', { name: '승인' })
+    b.focus()
+    expect(document.activeElement).toBe(b) // disabled 면 초점을 받지 못한다
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    const reason = document.getElementById(b.getAttribute('aria-describedby') ?? '')
+    expect(reason?.textContent).toBe('본인이 올린 요청은 다른 관리자가 승인해야 합니다.')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(b)
+    expect(posts(fake, '/approve/')).toHaveLength(0)
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
   })
 
   it('표시 이름이 같은 다른 Admin 의 요청은 승인 버튼이 켜진다(#421)', async () => {
