@@ -229,7 +229,7 @@ FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude
 # MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
 FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
 # MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
-FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "legacy")
+FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "kit")
 
 # 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
 MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}

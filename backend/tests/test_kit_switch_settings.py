@@ -37,7 +37,7 @@ def load_settings(monkeypatch: pytest.MonkeyPatch):
 def test_unset_means_defaults(load_settings) -> None:
     loaded = load_settings()
 
-    assert (loaded.FLOW_MCP_TOKEN, loaded.FLOW_MCP_ENGINE) == ("kit", "legacy")
+    assert (loaded.FLOW_MCP_TOKEN, loaded.FLOW_MCP_ENGINE) == ("kit", "kit")
 
 
 def test_explicit_authkit_is_the_rollback(load_settings) -> None:

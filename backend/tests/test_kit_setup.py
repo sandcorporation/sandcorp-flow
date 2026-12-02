@@ -30,6 +30,7 @@ from authkit_fakes import (
     flow_auth_server,
 )
 from mcp_helpers import clock, flow_validator, mcp_token, owner_token, post, rpc, signer  # noqa: F401 — 픽스처
+from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.auth import tokens as kit_tokens
 from sandcorp_kit.core.mail import GUARDED_BACKEND, GuardedBackend, inner_backend_path
 from sandcorp_kit.core.models import OpsSettings
@@ -154,7 +155,11 @@ def test_kit_tables_unchanged_by_flow_smoke(signer, clock, settings, monkeypatch
         denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
         assert denied.status_code == 403
 
-    assert _snapshot() == before
+    # 기본 엔진이 kit이라(F09) 도구 스코프 거부는 키트 보안 행(SECURITY) 1건씩만 남긴다(D10) — 위 루프의 두 번. 다른 키트 표는 그대로다.
+    after = _snapshot()
+    assert after["counts"].pop("kit_audit.AuditEvent") == before["counts"].pop("kit_audit.AuditEvent") + 2  # type: ignore[union-attr]
+    assert AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY, result=AuditEvent.Result.DENIED, action="flow.deploy").count() == 2
+    assert after == before
 
 
 @pytest.mark.django_db(transaction=True)
