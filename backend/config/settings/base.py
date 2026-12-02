@@ -174,21 +174,21 @@ GRAPH_EXTRACTION_MODEL = os.environ.get("GRAPH_EXTRACTION_MODEL", OPEN_ROUTER_DE
 JWT_SIGNING_KEY = SECRET_KEY
 
 # sandcorp-auth Resource Token 검증(ADR-0028, #20). 규칙: sandcorp-auth docs/resource-server-token-validation.md
-AUTH_ISSUER = os.environ.get("AUTH_ISSUER", "https://auth.sandcorp.co.kr")
+# 인증·계정 주소는 기본값이 없다(#465) — 운영(prod.py)은 `config.settings.required.REQUIRED_ENV` 가 비어 있으면 부팅을 막고,
+# 개발·시험(dev.py)은 가짜 값을 채운다. 환경 변수가 빠진 배포가 조용히 다른 환경의 값을 쓰지 않게.
+AUTH_ISSUER = os.environ.get("AUTH_ISSUER", "")
 AUTH_JWKS_URL = os.environ.get("AUTH_JWKS_URL", f"{AUTH_ISSUER}/.well-known/jwks.json")
 # 이 서비스의 리소스(`aud`). 사이트 원점(메타데이터 주소)은 여기서 뽑는다.
-AUTH_RESOURCE = os.environ.get("AUTH_RESOURCE", "https://flow.sandcorp.co.kr/api")
+AUTH_RESOURCE = os.environ.get("AUTH_RESOURCE", "")
 # MCP 서버(`/mcp`, #74)의 리소스(`aud`). API와 다른 리소스라 API 토큰은 /mcp에서, MCP 토큰은 /api에서 거부된다.
-AUTH_MCP_RESOURCE = os.environ.get("AUTH_MCP_RESOURCE", "https://flow.sandcorp.co.kr/mcp")
+AUTH_MCP_RESOURCE = os.environ.get("AUTH_MCP_RESOURCE", "")
 # 대표 계정 username. 비어 있으면 대표 토큰(acct 없음)은 모두 거부된다.
 AUTH_OWNER_SUB = os.environ.get("AUTH_OWNER_SUB", "")
 # 관리 화면 Operator 로그인 — sandcorp-auth 기밀 클라이언트(#21, 규칙 문서 7절).
 AUTH_CLIENT_ID = os.environ.get("AUTH_CLIENT_ID", "")
 AUTH_CLIENT_SECRET = os.environ.get("AUTH_CLIENT_SECRET", "")
 # sandcorp-auth에 등록한 값과 문자 하나까지 같아야 한다.
-AUTH_REDIRECT_URI = os.environ.get(
-    "AUTH_REDIRECT_URI", "https://flow.sandcorp.co.kr/api/auth/callback"
-)
+AUTH_REDIRECT_URI = os.environ.get("AUTH_REDIRECT_URI", "")
 AUTH_AUTHORIZE_URL = os.environ.get("AUTH_AUTHORIZE_URL", f"{AUTH_ISSUER}/authorize")
 AUTH_TOKEN_URL = os.environ.get("AUTH_TOKEN_URL", f"{AUTH_ISSUER}/token")
 # 콜백이 끝나면 돌아갈 관리 화면(거절이면 ?login_error=<사유>를 붙인다).

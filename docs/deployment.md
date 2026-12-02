@@ -192,6 +192,8 @@ relay·bridge 5개는 #290에서 `events` 하나로 합쳤다(그룹을 다시 �
 | `DB_HOST`·`DB_NAME`·`DB_USER`·`DB_PASSWORD`·`DB_PORT` | ✅ | `DB_HOST=db`, `DB_PORT=5432`. |
 | `REDIS_URL` | ✅ | `redis://redis:6379/0`. |
 | `EVENTS_TOPIC` | ✅ | EventBus(Streams) 토픽. |
+| `AUTH_ISSUER`·`AUTH_RESOURCE`·`AUTH_MCP_RESOURCE`·`AUTH_REDIRECT_URI` | ✅ | sandcorp-auth 발급자·이 서비스의 API 리소스·MCP 리소스·로그인 콜백 주소(#465). **기본값이 없다** — 하나라도 비면 `config.settings.prod` 가 부팅 때 이름을 알리고 멈춘다. 값은 아래 「sandcorp-auth 등록」·README 환경변수 표. |
+| `VITE_ACCOUNT_URL` | ○(빌드) | 어드민 「내 계정」이 가리킬 sandcorp-auth 계정 화면 주소. **빌드 때** 받는다 — GitHub Actions 저장소 변수 `VITE_ACCOUNT_URL`을 `image.yml`이 admin 이미지 `build-arg`로 넘긴다(비밀 아님). 비면 링크가 안 보인다. |
 | `CSRF_TRUSTED_ORIGINS` | ○ | `https://flow.sandcorp.co.kr`(JWT API라 비필수). |
 | `NGINX_PORT` | ○ | 호스트에 여는 nginx 포트(기본 8080). **이 박스는 컨테이너가 많으니 비어 있는 포트를 고르고** NPM Forward에 같은 값을 쓴다. |
 | `CHAT_STREAMING_ENABLED` | ○ | 기본 on. 토큰 스트리밍 킬스위치. |
@@ -318,7 +320,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 6. [x] **Jenkins 잡** `sandcorp-flow`: 위 「Jenkins」 절의 파이프라인 잡(SCM `git@github.com:sandcorporation/sandcorp-flow.git`, 브랜치 `*/production`, Script Path `Jenkinsfile` — [config.xml](./ops/jenkins-sandcorp-flow.config.xml)). 저장소 웹훅은 push 이벤트만 전달한다.
 7. **sandcorp-auth 등록**(ADR-0028):
    - [x] **리소스**(auth 리소스 id 6): sandcorp-auth에 Flow 리소스 `https://flow.sandcorp.co.kr/api`(스코프 `admin`·`login`)가 등록돼 있는지 확인한다. 토큰의 `aud`가 이 값과 정확히 같아야 한다(끝 `/` 없음).
-   - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB=farrar142`(대표 username). `AUTH_ISSUER`(기본 `https://auth.sandcorp.co.kr`)·`AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)·`AUTH_RESOURCE`(기본 `https://flow.sandcorp.co.kr/api`)는 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
+   - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB=farrar142`(대표 username). `AUTH_ISSUER`·`AUTH_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다). `AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)은 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
    - [ ] **확인**: `curl -s https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource`가 `resource`=`https://flow.sandcorp.co.kr/api`인 JSON을 돌려주고, `curl -sI https://flow.sandcorp.co.kr/api/operator/tenants/`가 401 + `WWW-Authenticate: Bearer resource_metadata="https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource"`인지 본다(nginx `location = /.well-known/oauth-protected-resource`가 api로 넘긴다).
    - [ ] **로그인 클라이언트**(#21, sandcorp-auth 규칙 문서 7절) — 아래 순서대로 한다.
      1. **기밀(confidential) 클라이언트 등록**: 토큰 엔드포인트 인증 `client_secret_basic`, 인가 코드 + PKCE(S256).
@@ -365,7 +367,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     1. **리소스**: sandcorp-auth에 Flow MCP 리소스 `https://flow.sandcorp.co.kr/mcp`(끝 `/` 없음)를 API 리소스(`…/api`)와 **따로** 등록하고 스코프 `flow.read`(읽기 도구)·`flow.write`(편집·시험·설정·문서 URL)·`flow.deploy`(배포·되돌리기·승인)·`flow.admin`(팀·삭제·토글)을 둔다(`flow.deploy`·`flow.admin`은 #210에서 추가 — 16번).
     2. **일반 사용자 스코프 허용**: auth의 「일반 사용자(member)가 받을 수 있는 스코프」(지금 `login`·`openid`·`profile`·`email`)에 `flow.read`·`flow.write`·`flow.deploy`·`flow.admin`을 더한다. 빠지면 멤버 토큰에 스코프가 없어 `/mcp`가 403이다. 실제 판정은 Flow 역할과 도구별 권한 비트다(README 「MCP」 도구 표).
     3. **claude.ai 클라이언트**: claude.ai 커넥터는 CIMD(Client ID Metadata Document)로 접속한다. 그 클라이언트가 위 리소스·스코프를 받을 수 있게 하고 「일반 사용자 허용」(`allows_members`)을 켠다.
-    4. **운영 `.env`**: `AUTH_MCP_RESOURCE`(기본 `https://flow.sandcorp.co.kr/mcp`)는 기본값이면 적지 않는다.
+    4. **운영 `.env`**: `AUTH_MCP_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다).
     5. **확인**: `curl -s https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource/mcp`가 `resource`=`https://flow.sandcorp.co.kr/mcp`, `scopes_supported`=`["flow.read","flow.write","flow.deploy","flow.admin"]`인 JSON, `curl -si -X POST https://flow.sandcorp.co.kr/mcp`가 401 + `WWW-Authenticate: Bearer resource_metadata="https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource/mcp"`. 그다음 claude.ai → 설정 → 커넥터에 `https://flow.sandcorp.co.kr/mcp`를 더해 로그인하고 `list_tenants`가 내 테넌트를 돌려주는지 본다.
 
 12. [x] **Try Session 체험 도서관·정리**(#134, ADR-0030) — 10번 플랫폼 키가 들어간 뒤.

@@ -205,8 +205,9 @@ export async function agentLogout() {
 export async function agentLogoutAll() {
   try { await appsTenantsApiMemberLogoutAll() } finally { clearAccess('agent'); setRole(null) }
 }
-// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다).
-export const ACCOUNT_URL = 'https://auth.sandcorp.co.kr/account'
+// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다). 주소는 빌드 때 환경 값(VITE_ACCOUNT_URL)으로 받는다 —
+// 코드에 환경 주소를 박지 않는다(#465). 비어 있으면 「내 계정」 링크를 보이지 않는다.
+export const ACCOUNT_URL: string | undefined = import.meta.env.VITE_ACCOUNT_URL || undefined
 
 export async function memberMe() {
   return (await appsTenantsApiMemberMe()).data
@@ -254,12 +255,17 @@ export async function updateTenantConfig(data: any) {
 export async function quickSetupOpenAI(apiKey: string) {
   return (await appsTenantsApiProviderQuickSetup({ api_key: apiKey })).data
 }
-/** slug 저장. 400(형식·중복·예약어)만 그 이유를 한국어로 말하는 Error 로 바꾼다. 그 밖(응답 없음·5xx·401·403)은 그대로 던져
+/** slug 저장. 409 `slug_taken`(중복, 가입과 같은 문구)과 400(형식·예약어)만 그 이유를 한국어로 말하는 Error 로 바꾼다. 그 밖(응답 없음·5xx·401·403)은 그대로 던져
  *  화면이 `failureMessage` 로 일반 문구를 보이게 한다 — 연결 실패를 「형식·중복 확인」으로 안내하지 않는다(#474). */
 export async function updateTenantSlug(slug: string) {
   try {
     return (await appsTenantsApiUpdateSlug({ slug })).data
   } catch (e) {
+    if (e instanceof HttpError && e.status === 409) {
+      // 가입과 같은 409 · code=slug_taken — 서버 문구(「이미 쓰는 주소예요.」)를 그대로 보인다(#464).
+      const body = (e.body ?? {}) as { detail?: unknown; code?: unknown }
+      if (body.code === 'slug_taken' && typeof body.detail === 'string' && body.detail) throw new Error(body.detail)
+    }
     if (e instanceof HttpError && e.status === 400) {
       const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
       if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소(slug)입니다. 다른 주소를 입력하세요.')

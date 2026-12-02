@@ -98,9 +98,11 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
       <Button type="submit" className="w-full" disabled={busy || !name.trim() || !slug.trim()}>
         {busy ? '만드는 중…' : submitLabel}
       </Button>
-      <a className="inline-block text-foreground underline decoration-primary decoration-2 underline-offset-4" href={ACCOUNT_URL} target="_blank" rel="noreferrer">
-        내 계정
-      </a>
+      {ACCOUNT_URL && (
+        <a className="inline-block text-foreground underline decoration-primary decoration-2 underline-offset-4" href={ACCOUNT_URL} target="_blank" rel="noreferrer">
+          내 계정
+        </a>
+      )}
     </form>
   )
 }

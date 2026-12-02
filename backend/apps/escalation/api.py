@@ -94,6 +94,7 @@ def list_escalations(request, flow_id: str | None = None):
     escalations = (
         Escalation.objects.filter(
             session__tenant_id=tenant.id,
+            session__is_test=False,  # 시험 한 턴 세션은 넘김 콘솔에 섞지 않는다(#460)
             status__in=[Escalation.STATUS_PENDING, Escalation.STATUS_CLAIMED],
         )
         .select_related("session__flow", "claim__claimed_by__user")

@@ -13,6 +13,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/setupTests.js',
+    // 빌드 때 받는 계정 화면 주소(VITE_ACCOUNT_URL, #465) — 시험은 기존 단언과 같은 값으로 고정한다.
+    env: { VITE_ACCOUNT_URL: 'https://auth.sandcorp.co.kr/account' },
   },
   server: {
     port: 5174,

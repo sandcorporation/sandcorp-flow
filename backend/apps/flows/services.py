@@ -23,6 +23,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.core.db_errors import violated_constraint
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
@@ -175,6 +176,8 @@ def create_flow(tenant_id: uuid.UUID, name: str, graph: JSON | None = None) -> F
             flow = Flow.objects.create(tenant_id=tenant_id, name=name)
             FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(EMPTY_GRAPH))
     except IntegrityError as exc:
+        if violated_constraint(exc) != "flow_unique_name_per_tenant":
+            raise  # 이름 유일 제약이 아닌 위반은 「이름 중복」이 아니다(#459)
         raise FlowServiceError(f"이름이 '{name}'인 흐름이 이미 있습니다.", code="duplicate_name") from exc
     return flow
 
@@ -655,8 +658,12 @@ def _decide(
     note = (note or "").strip()
     if len(note) > VERSION_NOTE_MAX:
         raise FlowServiceError(f"결정 메모는 {VERSION_NOTE_MAX}자 이내여야 합니다.", code="note_too_long")
+    found = _get_request(tenant_id, request_id)
     with transaction.atomic():
-        request = DeployRequest.objects.select_for_update().get(pk=_get_request(tenant_id, request_id).pk)
+        # 잠금 순서는 흐름 → 요청(#457) — 새 요청·보관(submit_deploy·archive_flow)과 같다. 요청 → 흐름 순으로 잠그면
+        # 승인(_apply_deploy 가 흐름을 잠금)과 겹칠 때 서로를 기다려 교착한다.
+        Flow.objects.select_for_update().only("id").get(pk=found.flow_id)
+        request = DeployRequest.objects.select_for_update().get(pk=found.pk)
         if request.status != DeployRequest.PENDING:
             raise FlowServiceError("이미 처리됐거나 새 요청으로 대체된 배포 요청입니다.", code="request_not_pending")
         if status == DeployRequest.APPROVED:

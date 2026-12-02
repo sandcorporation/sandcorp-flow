@@ -12,6 +12,14 @@ OPENAI_EMBED_DIM = 1536
 OPENAI_OCR_MODEL = "gpt-4o-mini"
 
 
+# 빠른 설정이 쓰는 칸 — 이 칸만 저장해 검증(몇 초) 사이 다른 경로가 바꾼 칸을 되돌리지 않는다(#456).
+QUICK_SETUP_FIELDS = (
+    "llm_provider_type", "llm_base_url", "llm_api_key", "model_id", "extraction_model",
+    "embed_provider_type", "embed_base_url", "embed_api_key", "embed_model", "embed_dim",
+    "ocr_provider_type", "ocr_base_url", "ocr_api_key", "ocr_model",
+)
+
+
 def openai_quick_setup(config, api_key: str) -> None:
     """OpenAI 키 1개로 3종 Provider를 기본값으로 설정한다.
 
@@ -39,4 +47,4 @@ def openai_quick_setup(config, api_key: str) -> None:
     config.ocr_base_url = ""
     config.ocr_api_key = enc
     config.ocr_model = OPENAI_OCR_MODEL
-    config.save()
+    config.save(update_fields=[*QUICK_SETUP_FIELDS, "updated_at"])

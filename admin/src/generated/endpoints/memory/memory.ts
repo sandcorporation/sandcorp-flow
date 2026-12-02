@@ -146,6 +146,11 @@ export type appsMemoryApiUpdateMemoryResponse200 = {
   status: 200
 }
 
+export type appsMemoryApiUpdateMemoryResponse404 = {
+  data: DetailOut
+  status: 404
+}
+
 export type appsMemoryApiUpdateMemoryResponse409 = {
   data: MemoryErrorOut
   status: 409
@@ -154,7 +159,7 @@ export type appsMemoryApiUpdateMemoryResponse409 = {
 export type appsMemoryApiUpdateMemoryResponseSuccess = (appsMemoryApiUpdateMemoryResponse200) & {
   headers: Headers;
 };
-export type appsMemoryApiUpdateMemoryResponseError = (appsMemoryApiUpdateMemoryResponse409) & {
+export type appsMemoryApiUpdateMemoryResponseError = (appsMemoryApiUpdateMemoryResponse404 | appsMemoryApiUpdateMemoryResponse409) & {
   headers: Headers;
 };
 

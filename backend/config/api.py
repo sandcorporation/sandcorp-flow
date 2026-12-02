@@ -1,6 +1,7 @@
 from typing import TypedDict
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI
 from apps.tenants.secrets_api import domain_router, secret_router
@@ -35,7 +36,21 @@ api = NinjaAPI(title="Sandcorp Flow API", version="1.0.0", **docs_routes(setting
 def _flow_service_error(request: HttpRequest, exc: FlowServiceError) -> HttpResponse:
     """흐름 서비스 오류 → ``{detail, code, ...}`` + 상태 코드(``apps.flows.api.error_body``)."""
     status, body = error_body(exc)
-    return api.create_response(request, body, status=status)
+    response = api.create_response(request, body, status=status)
+    retry_after = getattr(exc, "retry_after", None)
+    if retry_after:
+        response["Retry-After"] = str(retry_after)
+    return response
+
+
+@api.exception_handler(DjangoValidationError)
+def _django_validation_error(request: HttpRequest, exc: DjangoValidationError) -> HttpResponse:
+    """모양이 틀린 경로 인자(UUID 아님 등)가 모델 조회에서 ValidationError 로 올라와 500 이 되지 않게(#459).
+
+    필드 값 변환 실패(``code="invalid"``)는 그런 행이 없다는 뜻이라 404, 그 밖은 400 이다."""
+    if getattr(exc, "code", None) == "invalid":
+        return api.create_response(request, {"detail": "Not found"}, status=404)
+    return api.create_response(request, {"detail": "; ".join(exc.messages)}, status=400)
 
 
 @api.exception_handler(ResourceAuthFailed)

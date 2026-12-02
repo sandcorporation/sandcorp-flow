@@ -18,6 +18,24 @@ def _hit(r, key: str) -> int:
     return count
 
 
+def retry_after(
+    tenant_id: str,
+    visitor_id: str,
+    per_visitor: int = PER_VISITOR_PER_MINUTE,
+    per_tenant: int = PER_TENANT_PER_MINUTE,
+) -> int:
+    """한도를 넘긴 창이 풀리기까지 남은 초(넘긴 창이 여럿이면 가장 늦게 풀리는 쪽). 1 이상."""
+    from apps.core.retry import key_ttl
+
+    r = get_redis_client()
+    waits = []
+    for key, limit in ((f"ratelimit:v:{tenant_id}:{visitor_id}", per_visitor), (f"ratelimit:t:{tenant_id}", per_tenant)):
+        count = r.get(key)
+        if count is not None and int(count) > limit:
+            waits.append(key_ttl(r, key, WINDOW_SECONDS))
+    return max(waits) if waits else WINDOW_SECONDS
+
+
 def allow_message(
     tenant_id: str,
     visitor_id: str,

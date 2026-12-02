@@ -89,7 +89,7 @@ def test_duplicate_slug_rejected_globally(client, tenant_with_key, tenant_admin_
         content_type="application/json",
         HTTP_AUTHORIZATION=f"Bearer {token2}",
     )
-    assert resp2.status_code == 400, "중복 slug는 거부되어야 한다"
+    assert resp2.status_code == 409, "중복 slug는 거부되어야 한다"
 
     tenant2.refresh_from_db()
     assert tenant2.slug is None
@@ -201,7 +201,7 @@ def test_slug_resolve_and_duplicate_are_case_insensitive(client, tenant_with_key
         "/api/tenant/slug/", {"slug": "mystore"},
         content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {token2}",
     )
-    assert dup.status_code == 400
+    assert dup.status_code == 409
 
 
 @pytest.mark.django_db
