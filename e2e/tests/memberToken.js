@@ -74,4 +74,7 @@ async function openMemberSession(page, adminUrl, token, route = 'tenant/document
   await page.goto(`${adminUrl}/admin-ui/${route}`)
 }
 
-module.exports = { memberToken, inviteeToken, dropInvite, dropOwnerInvite, openMemberSession, takeOnboardingTicket, provisionTenant }
+/** 조직 공개 주소(slug)는 전체에서 하나다. 워커들이 같은 밀리초에 출발하면 `Date.now()` 만으로는 겹쳐 409(slug_taken)가 난다. */
+const uniqueSlug = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+
+module.exports = { memberToken, inviteeToken, dropInvite, dropOwnerInvite, openMemberSession, takeOnboardingTicket, provisionTenant, uniqueSlug }

@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant } = require('./memberToken')
+const { provisionTenant, uniqueSlug } = require('./memberToken')
 
 // 흐름별 임베드(#246, ADR-0034): /chatbot/<slug>/<embed_key>/ 는 그 흐름이 답하고, 닫힌 키는 「열려 있지 않음」이다.
 // 흐름을 켜는 API는 E2 몫이라 시드 대역(embed-flow)이 임베드를 켠 배포 흐름을 만들어 둔다.
@@ -13,7 +13,7 @@ test.describe('흐름 키 주소', () => {
   test.beforeAll(async () => {
     const tenant = await provisionTenant(`Flow Embed E2E ${Date.now()}`, 15000, { embedFlow: true })
     embedKey = tenant.embedKey
-    slug = `flow-embed-${Date.now()}`
+    slug = uniqueSlug('flow-embed')
     const api = await request.newContext({ baseURL: API_URL })
     await api.patch('/api/tenant/slug/', { headers: { Authorization: `Bearer ${tenant.token}` }, data: { slug } })
     await api.dispose()
