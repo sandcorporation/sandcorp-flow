@@ -4,17 +4,17 @@
 //   production push → 여기: 굽지도 검사하지도 않는다. ghcr.io/sandcorporation/sandcorp-flow-{api,admin,widget}:<sha>가 있는지 짧게 보고
 //                     운영 호스트에서 pull → scripts/deploy.sh(무중단 롤링)
 //
-// 파이프라인은 Jenkins 공용 라이브러리 sandcorp(다른 사내 저장소, 비공개)의 sandcorpDeploy — README 「승격 브랜치에서 배포」.
+// 파이프라인은 Jenkins 공용 라이브러리 deploy-lib(다른 사내 저장소, 비공개)의 deployFromBranch — README 「승격 브랜치에서 배포」.
 // 이 저장소 사정은 docs/deployment.md. 파라미터:
 //   ROLLBACK_SHA      비상 되돌리기: 빌드 없이 그 sha의 이미지로 배포. production은 그대로라 다음 승격이 다시 앞으로 간다.
 //                     정석은 main에 revert PR — docs/deployment.md 「배포 / 롤백」
 //
 // .env는 여기서 만들지 않는다. 운영 호스트의 잡 워크스페이스에 놓아 둔 것을 compose가 ./.env로 읽는다(deployDir 기본값).
-@Library('sandcorp') _
+@Library('deploy-lib') _
 
 String repo = 'ghcr.io/sandcorporation/sandcorp-flow'
 
-sandcorpDeploy(
+deployFromBranch(
   name: 'Flow',
   // Actions가 올린 태그를 확인하고 배포하는 데 필요한 이미지 이름만 둔다.
   images: [
@@ -24,7 +24,7 @@ sandcorpDeploy(
   ],
   deployFrom: 'production',
   imageWaitHint: 'https://github.com/sandcorporation/sandcorp-flow/actions/workflows/release.yml',
-  composeProject: 'sandcorp-flow-prod',   // docker-compose.prod.oracle.yml의 name:과 같아야 한다(다르면 새 스택이 뜬다)
-  composeFiles: ['docker-compose.prod.oracle.yml'],
+  composeProject: 'sandcorp-flow-prod',   // docker-compose.prod.yml의 name:과 같아야 한다(다르면 새 스택이 뜬다)
+  composeFiles: ['docker-compose.prod.yml'],
   deployScript: 'scripts/deploy.sh',      // 무중단 롤링(docker rollout). 자동 롤백 때는 SANDCORP_ROLLBACK=1로 migrate를 건너뛴다
 )

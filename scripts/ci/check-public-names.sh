@@ -21,7 +21,11 @@ words() {
     "github""-ssh-""credentials-id" \
     "i7""-8""700" \
     "/server""/jenkins" \
-    "180""95"
+    "180""95" \
+    "prod.""oracle" \
+    "nginx.""oracle" \
+    "oracle""-zero" \
+    "sandcorp""Deploy"
 }
 
 if [ "${1:-}" = "--words" ]; then words; exit 0; fi

@@ -4,7 +4,7 @@
 Accepted (2026-11-09, #340). [ADR-0036](0036-image-build-on-jenkins.md)(Jenkins에서 굽기)을 대체한다. 본보기는 다른 사내 저장소의 같은 흐름(비공개).
 
 ## Context
-ADR-0036 뒤 main push마다 Jenkins 잡 `sandcorp-flow`가 배포 전 검사(`scripts/ci/check.sh`)와 이미지 셋(api·admin·widget) 굽기를
+ADR-0036 뒤 main push마다 Jenkins 잡 `flow-deploy`가 배포 전 검사(`scripts/ci/check.sh`)와 이미지 셋(api·admin·widget) 굽기를
 mac(못 잡으면 home, QEMU)에서 하고 oracle에 배포했다. 배포 경로에 mac 디스크·메모리 부족, 공유 노드의 e2e 3초 한도 흔들림이 섞여
 배포가 검사 탓에 깨졌다(배포 #34). 한편 PR 검사는 이미 GitHub 호스팅 Actions로 옮겼고(#317·#320), sandcorp-authkit이
 공개 저장소에서 git+https로 받아져 이미지 빌드에 자격이 필요 없어졌다. 저장소가 공개라 GitHub 호스팅 arm64 실행기(`ubuntu-24.04-arm`)를 쓸 수 있다.
@@ -12,7 +12,7 @@ mac(못 잡으면 home, QEMU)에서 하고 oracle에 배포했다. 배포 경로
 ## Decision
 - `release.yml`(on push main): `check`(pr-check.yml을 workflow_call)와 나란히 `image`(image.yml — #347부터 병렬, 이미지마다 matrix 잡, arm64 네이티브,
   GHCR `<이미지>:<sha>`, 레지스트리 캐시 `:buildcache`) → `promote`(`scripts/ci/promote.sh ff <sha>` — `production` fast-forward만).
-- **운영 = `production` 브랜치 머리.** Jenkins 잡은 `*/production`만 보고 `sandcorpDeploy(deployFrom: 'production')`로
+- **운영 = `production` 브랜치 머리.** Jenkins 잡은 `*/production`만 보고 `deployFromBranch(deployFrom: 'production')`로
   검사·굽기 없이 이미지가 GHCR에 있는지만 확인하고 배포한다.
 - 이미지 이름·태그·라벨·플랫폼·캐시는 Actions 워크플로가 관리한다 — 운영 compose(`IMAGE_TAG` 하나로 셋 고정)는 그대로.
 - 권한: 워크플로 기본 없음, check `contents: read`, image `packages: write`, promote `contents: write`. GITHUB_TOKEN 외 secrets 없음,

@@ -13,7 +13,7 @@ ALLOWED_HOSTS = [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 # NPM(Nginx Proxy Manager)이 TLS를 종단하고 http로 우리 nginx→api에 포워딩한다. 원 요청이
 # https였음을 X-Forwarded-Proto로 신뢰해야 request.is_secure()·build_absolute_uri()가 https로
-# 나온다. nginx.oracle.conf가 NPM의 X-Forwarded-Proto를 전달한다.
+# 나온다. nginx.prod.conf가 NPM의 X-Forwarded-Proto를 전달한다.
 # HTTPS 강제는 NPM 몫이다 — 앱은 리디렉션하지 않는다(SecurityMiddleware를 쓰지 않는다, #254).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True

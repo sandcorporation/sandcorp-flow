@@ -1,5 +1,5 @@
 # oracle(Ampere A1, arm64, GPU 없음) prod 배포 — GHCR 이미지를 pull만 한다(빌드 안 함).
-# GitHub Actions가 이미지를 빌드하고 Jenkins 잡 sandcorp-flow는 production 승격 이미지만 oracle에 배포한다(ADR-0037).
+# GitHub Actions가 이미지를 빌드하고 Jenkins 잡 flow-deploy는 production 승격 이미지만 oracle에 배포한다(ADR-0037).
 #
 # - 모든 backend 서비스(api·worker·worker-chat·events)는 같은 sandcorp-flow-api 이미지.
 #   events = relay + 소비자 그룹 4개를 한 프로세스로(#290). replica 1개 고정(relay 단일 인스턴스).
@@ -15,7 +15,7 @@ x-backend: &backend
   image: ghcr.io/sandcorporation/sandcorp-flow-api:${IMAGE_TAG:-latest}
   env_file: .env
   # 오류 수집(GlitchTip, #308). DSN 은 운영 .env 의 SENTRY_DSN_BACKEND(비면 SDK 꺼짐), release 는 배포 커밋 sha 40자
-  # (deploy.sh 가 IMAGE_TAG 로 넘기는 이미지 태그 = sandcorpDeploy 의 GIT_COMMIT).
+  # (deploy.sh 가 IMAGE_TAG 로 넘기는 이미지 태그 = deployFromBranch 의 GIT_COMMIT).
   environment:
     SENTRY_DSN: ${SENTRY_DSN_BACKEND:-}
     SENTRY_RELEASE: ${IMAGE_TAG:-}
@@ -194,7 +194,7 @@ services:
     ports:
       - "172.17.0.1:${NGINX_PORT:-8080}:80"
     volumes:
-      - ./backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro
+      - ./backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
       # 방문 지표 스니펫(#154): 공식 이미지가 시작 때 envsubst 로 conf.d/flow-metrics.conf 를 만든다.
       - ./backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro
       - widget_dist:/app/widget:ro

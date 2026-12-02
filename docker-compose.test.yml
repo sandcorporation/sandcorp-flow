@@ -247,7 +247,7 @@ services:
       api-e2e:
         condition: service_healthy
 
-  # ── 운영 nginx(nginx.oracle.conf) — 위젯 주소의 동적 frame-ancestors e2e(#248) ─────
+  # ── 운영 nginx(nginx.prod.conf) — 위젯 주소의 동적 frame-ancestors e2e(#248) ─────
   # 운영 설정을 그대로 올리고 api 이름을 api-e2e 로 잇는다(links 별칭 — 동적 resolver 가 푼다). 위젯 본문은 작은 고정 페이지다
   # (CSP 헤더와 iframe 막힘만 본다 — 위젯 동작은 widget-e2e 가 본다).
   nginx-e2e:
@@ -260,7 +260,7 @@ services:
       METRICS_SITE_KEY: flow
       TRY_EMBED_ORIGINS: ""
     volumes:
-      - ./backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro
+      - ./backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
       - ./backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro
       - ./e2e/fixtures/nginx-widget:/app/widget:ro
       - ./e2e/fixtures/nginx-widget:/app/admin:ro

@@ -28,7 +28,7 @@ HITL/세션 라이프사이클은 **카논 도메인 이벤트**로 흐릅니다
 events      # run_event_pipeline — relay + 소비자 4개(webhook·visitor/console/presence-bridge)를 한 프로세스로
 ```
 
-prod=`docker-compose.prod.oracle.yml`, 기본=`docker-compose.yml`, dev=`docker-compose.dev.yml`, e2e=`docker-compose.test.yml`(`events-e2e`).
+prod=`docker-compose.prod.yml`, 기본=`docker-compose.yml`, dev=`docker-compose.dev.yml`, e2e=`docker-compose.test.yml`(`events-e2e`).
 
 #290 전에는 루프마다 컨테이너가 하나씩(relay·worker-webhook·worker-*-bridge 5개) 돌았다. 각자 Django를
 한 벌씩 올려 ~100MiB씩 썼으므로, 한 Django 프로세스의 **스레드 5개**로 합쳤다(`apps/events/pipeline.py`의

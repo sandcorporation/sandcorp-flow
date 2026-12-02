@@ -137,12 +137,12 @@ flowchart LR
 
 ## 4. 배포 파이프라인 (CI/CD)
 
-CI·검사·이미지 빌드는 GitHub Actions 전용이다. Jenkins 잡 `sandcorp-flow`(Jenkinsfile)는 승격된 `production` 브랜치의 Actions 이미지만 A1에 배포한다(ADR-0037). 자세한 흐름은 [deployment.md](./deployment.md), 설계는 [ADR-0015](./adr/0015-oracle-zero-downtime-rolling-deploy.md)와 [ADR-0037](./adr/0037-actions-image-build-production-promote.md).
+CI·검사·이미지 빌드는 GitHub Actions 전용이다. Jenkins 잡 `flow-deploy`(Jenkinsfile)는 승격된 `production` 브랜치의 Actions 이미지만 A1에 배포한다(ADR-0037). 자세한 흐름은 [deployment.md](./deployment.md), 설계는 [ADR-0015](./adr/0015-zero-downtime-rolling-deploy.md)와 [ADR-0037](./adr/0037-actions-image-build-production-promote.md).
 
 ```mermaid
 flowchart TB
   push["git push main"] --> release["GitHub Actions release.yml<br/>검사 + arm64 이미지 빌드"]
-  release -->|"모두 성공: production 승격"| jenkins["Jenkins 잡 sandcorp-flow<br/>(production push)"]
+  release -->|"모두 성공: production 승격"| jenkins["Jenkins 잡 flow-deploy<br/>(production push)"]
   release -->|"api·admin·widget :sha"| ghcr[("GHCR")]
   jenkins -->|"이미지 확인·pull"| ghcr
 

@@ -46,7 +46,7 @@ run() {
   local ws="$work/$name"
   mkdir -p "$ws/scripts" "$ws/backend/nginx"
   cp "$root/scripts/deploy.sh" "$ws/scripts/"
-  : > "$ws/backend/nginx/nginx.oracle.conf"
+  : > "$ws/backend/nginx/nginx.prod.conf"
   : > "$ws/.env"
   : > "$ws/log"
   (cd "$ws" && env -u SANDCORP_IMAGE_SHA -u SANDCORP_ROLLBACK PATH="$work/bin:$PATH" FAKE_LOG="$ws/log" \
@@ -59,19 +59,19 @@ has() { if grep -qF -- "$2" "$LAST/log"; then pass=$((pass + 1)); else echo "FAI
 lacks() { if grep -qF -- "$2" "$LAST/log"; then echo "FAIL $1 — '$2' 있음"; fail=$((fail + 1)); else pass=$((pass + 1)); fi; }
 
 run arg 0 -- aaa111
-has '인자 sha로 pull' '[aaa111] docker compose -f docker-compose.prod.oracle.yml pull'
+has '인자 sha로 pull' '[aaa111] docker compose -f docker-compose.prod.yml pull'
 has 'migrate 돈다' 'run --rm --no-deps api python manage.py migrate --noinput'
-has 'api 롤링' '[aaa111] docker rollout -t 180 -f docker-compose.prod.oracle.yml api'
+has 'api 롤링' '[aaa111] docker rollout -t 180 -f docker-compose.prod.yml api'
 
 run env 0 SANDCORP_IMAGE_SHA=bbb222 SANDCORP_ROLLBACK=0
-has 'SANDCORP_IMAGE_SHA로 pull' '[bbb222] docker compose -f docker-compose.prod.oracle.yml pull'
+has 'SANDCORP_IMAGE_SHA로 pull' '[bbb222] docker compose -f docker-compose.prod.yml pull'
 has 'ROLLBACK=0이면 migrate' 'manage.py migrate'
 
 run rollback 0 SANDCORP_IMAGE_SHA=ccc333 SANDCORP_ROLLBACK=1
 lacks '자동 롤백은 migrate 건너뜀' 'manage.py migrate'
-has '롤백도 옛 이미지 pull' '[ccc333] docker compose -f docker-compose.prod.oracle.yml pull'
+has '롤백도 옛 이미지 pull' '[ccc333] docker compose -f docker-compose.prod.yml pull'
 has '롤백도 정적 갱신' 'up -d --no-deps widget-init admin-init'
-has '롤백도 worker-chat 롤링' '[ccc333] docker rollout -t 180 -f docker-compose.prod.oracle.yml worker-chat'
+has '롤백도 worker-chat 롤링' '[ccc333] docker rollout -t 180 -f docker-compose.prod.yml worker-chat'
 has '롤백도 스모크' 'exec -T api python'
 
 # nginx 가드(#302): conf가 같아도 compose가 정의(포트·볼륨 등) 변경을 보고 재생성하도록 force 없는 up을 항상 부른다.
@@ -86,7 +86,7 @@ has 'conf 다르면 force-recreate' 'up -d --no-deps --force-recreate nginx'
 
 # #360: pull은 우리 앱 이미지(ghcr) 서비스만 — 기반 이미지(db·redis·nginx 등)는 떠다니는 태그를 새로 받지 않는다.
 # 운영 compose의 기반(비-ghcr) 이미지는 모두 @sha256: 고정이라 상류 태그가 바뀌어도 다음 배포가 컨테이너를 다시 만들지 않는다.
-compose="$root/docker-compose.prod.oracle.yml"
+compose="$root/docker-compose.prod.yml"
 # 서비스 → 명시 image(앵커 <<: *backend로 받는 서비스는 ghcr api 이미지)
 base_svcs=$(awk '/^services:/{s=1;next} /^[^ #]/{s=0} s&&/^  [a-z][a-z0-9-]*:$/{svc=substr($1,1,length($1)-1)} s&&/^    image:/{print svc, $2}' "$compose" \
   | awk '$2 !~ /^ghcr\.io\//{print $1}')

@@ -14,7 +14,7 @@ worker-chat → taskiq 워커**(배치는 Celery prefork 유지·공존). 아래
 
 ## 갱신 (2026-11 — ADR-0036, #293)
 **빌드·트리거(Q6·Q7) 부분은 [ADR-0036](0036-image-build-on-jenkins.md)으로 대체됐다.** 이미지는 GitHub Actions
-self-hosted 러너가 아니라 Jenkins 잡 `sandcorp-flow`(Jenkinsfile)가 mac(대체 home)에서 굽고, 같은 잡이 oracle에
+self-hosted 러너가 아니라 Jenkins 잡 `flow-deploy`(Jenkinsfile)가 mac(대체 home)에서 굽고, 같은 잡이 oracle에
 배포한다. release 브랜치는 더 쓰지 않는다. 롤링·마이그레이션·정적 SPA 교체(Q1~Q5)는 그대로다.
 
 ## Context
@@ -37,7 +37,7 @@ self-hosted 러너가 아니라 Jenkins 잡 `sandcorp-flow`(Jenkinsfile)가 mac(
 - **정적 SPA 교체 (Q5)**: init copy를 **additive + "자산 먼저, index.html 마지막"**으로. Vite content-hash 자산이라 옛 해시 파일은 남아 in-flight 세션 안전, 새 `index.html`은 새 자산이 다 깔린 뒤에만 노출 → 404 창 제거.
 - **빌드·레지스트리 (Q6)**: **GHCR**(`ghcr.io/sandcorporation/embed-chat-{api,paddle,admin,widget}`). **home에서 `docker buildx` + QEMU로 `linux/arm64` 단일 플랫폼** 빌드·push(torch·easyocr·numpy·psycopg가 arm64 휠을 받아 소스 컴파일이 적음). **oracle은 배포 전용 — 빌드 절대 안 함.** CI 테스트 이미지는 home x86 네이티브(`scripts/test.sh`, `docker-compose.test.yml`).
 - **트리거·게이팅 (Q7)**: GitHub **webhook** → `https://<jenkins-host>/github-webhook/`. **`main` push만 배포**(다른 브랜치는 테스트만). 스테이지(fail-fast, 전부 green이어야 배포): ① orval 드리프트 + `tsc`/lint → ② backend 테스트(`scripts/test.sh`) → ③ frontend 테스트(admin/widget vitest) → ④ 마이그레이션 린터 → ⑤ e2e(Playwright, `--retries=1`로 flakiness 흡수, **실패 시 배포 차단**) → ⑥ arm64 빌드 + GHCR push(SHA 태그) → ⑦ oracle 배포 → ⑧ `/api/health` 스모크.
-- **배포 실행 (Q8)**: Jenkins(빌드 서버) **SSH → oracle `scripts/deploy.sh $GIT_SHA`**. 순서: GHCR login(read PAT, 캐시) → `IMAGE_TAG=$GIT_SHA` 주입 → `docker compose -f docker-compose.prod.oracle.yml pull` → **migrate + collectstatic**(one-shot `compose run --rm api ...`) → 정적 init 스왑 → `docker rollout api && rollout worker && rollout worker-chat` → 스모크. oracle compose는 `image: ghcr.io/.../embed-chat-api:${IMAGE_TAG}`로 **SHA 핀**(롤백 = 옛 SHA로 재실행). `deploy.sh`는 repo에 버전 관리, Jenkins는 SSH 호출만.
+- **배포 실행 (Q8)**: Jenkins(빌드 서버) **SSH → oracle `scripts/deploy.sh $GIT_SHA`**. 순서: GHCR login(read PAT, 캐시) → `IMAGE_TAG=$GIT_SHA` 주입 → `docker compose -f docker-compose.prod.yml pull` → **migrate + collectstatic**(one-shot `compose run --rm api ...`) → 정적 init 스왑 → `docker rollout api && rollout worker && rollout worker-chat` → 스모크. oracle compose는 `image: ghcr.io/.../embed-chat-api:${IMAGE_TAG}`로 **SHA 핀**(롤백 = 옛 SHA로 재실행). `deploy.sh`는 repo에 버전 관리, Jenkins는 SSH 호출만.
 
 ## Considered Options
 - **단일 노드 Swarm(`stack deploy`, `update_config: order=start-first`)**: 기각(사용자). 롤링은 네이티브지만 compose→stack 전환으로 `build`·`env_file`·`depends_on` 제약이 생겨 정적빌드·마이그레이션 흐름을 재설계해야 함. 한 대짜리엔 과함.
@@ -51,7 +51,7 @@ self-hosted 러너가 아니라 Jenkins 잡 `sandcorp-flow`(Jenkinsfile)가 mac(
 - **배포 점검창(짧은 다운타임) 허용**: 기각. 무중단이 1순위 요구.
 
 ## Consequences
-- **신규 파일**: `docker-compose.prod.oracle.yml`(ollama·ollama-init 제거, api/worker/worker-chat에서 `OLLAMA_BASE_URL`·`depends_on: ollama` 제거, paddle→`Dockerfile.cpu` + `runtime: nvidia` 제거, `${IMAGE_TAG}` 이미지 참조, 메모리 limit, `stop_grace_period`), `scripts/deploy.sh`, `Jenkinsfile`.
+- **신규 파일**: `docker-compose.prod.yml`(ollama·ollama-init 제거, api/worker/worker-chat에서 `OLLAMA_BASE_URL`·`depends_on: ollama` 제거, paddle→`Dockerfile.cpu` + `runtime: nvidia` 제거, `${IMAGE_TAG}` 이미지 참조, 메모리 limit, `stop_grace_period`), `scripts/deploy.sh`, `Jenkinsfile`.
 - **nginx.conf**: 동적 `resolver` + 변수 `proxy_pass`로 수정(443/TLS는 미해결 참조).
 - **backend**: 배치 태스크 `acks_late=True`/`task_reject_on_worker_lost=True`, `ingest_to_graph` 멱등성 감사. chat 태스크는 현행 유지.
 - **CI 도구체인**: `django-migration-linter`, buildx/QEMU, GHCR push/pull 인증(read PAT), GitHub webhook.
