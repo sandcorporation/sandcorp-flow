@@ -611,3 +611,24 @@ def test_seed_e2e_member_can_give_the_tenant_a_default_flow(tmp_path) -> None:
     with_flow = Flow.objects.filter(tenant__name="E2E 기본 흐름 조직")
     assert with_flow.count() == 1 and with_flow.get().is_public and with_flow.get().deployed_version is not None
     assert not Flow.objects.filter(tenant__name="E2E 빈 조직").exists()
+
+
+@pytest.mark.django_db
+def test_owner_operator_login_saves_only_the_columns_it_changes() -> None:
+    """대표 로그인이 Operator 행 전체를 덮어쓰지 않는다 — 같은 때 바뀐 다른 열을 되돌리지 않는다(#534)."""
+    from django.conf import settings
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.tenants.members import owner_operator
+    from apps.tenants.models import Operator
+
+    Operator.objects.create(username="owner-sub", first_name="먼저 있던 이름")  # user 를 아직 잇지 않은 행
+    with CaptureQueriesContext(connection) as queries:
+        owner_operator(settings.AUTH_ISSUER, "owner-sub")
+
+    updates = [q["sql"] for q in queries if q["sql"].startswith('UPDATE "operators"')]
+    assert len(updates) == 1
+    set_clause = updates[0].split(" SET ")[1].split(" WHERE ")[0]
+    assert set_clause.count("=") == 1 and '"user_id"' in set_clause  # 비밀번호·이름·권한 열은 쓰지 않는다
+    assert Operator.objects.get(username="owner-sub").first_name == "먼저 있던 이름"
