@@ -196,3 +196,13 @@ describe('FlowEditorPage — 사이트에 붙이기 메뉴(#247)', () => {
     expect(await screen.findByTestId('flow-embed-code')).toBeInTheDocument()
   })
 })
+
+describe('FlowEditorPage — 자기 설명 문구 없음(#498)', () => {
+  it('단계 목록 위에 「눌러서 더하거나 캔버스로 끌어다 놓습니다」가 없고, 검증이 깨끗하면 「오류가 없습니다.」만 보인다', async () => {
+    fakeFlowsApi({ graph: GRAPH })
+    renderEditor()
+    expect(await screen.findByRole('heading', { name: '단계 목록' })).toBeInTheDocument()
+    expect(screen.queryByText(/눌러서 더하거나|끌어다 놓습니다/)).toBeNull()
+    expect(screen.queryByText(/단계를 눌러 설정을 봅니다/)).toBeNull()
+  })
+})

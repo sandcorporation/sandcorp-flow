@@ -149,7 +149,6 @@ export default function DocumentsTab() {
         <Button ref={pickRef} type="button" onClick={() => fileRef.current?.click()}>
           {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
         </Button>
-        <span className="text-xs text-muted-foreground">3초마다 상태 자동 갱신</span>
         {graphFreshness && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
             <span className="text-xs text-muted-foreground">지식그래프</span>

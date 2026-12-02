@@ -629,3 +629,21 @@ describe('ConfigTab — 공개 주소 안내(#463)', () => {
     expect(await screen.findByTestId('widget-not-ready-note')).toHaveTextContent('배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고')
   })
 })
+
+describe('ConfigTab — 자기 설명 문구 없음(#498)', () => {
+  it.each(['general', 'ai', 'handoff', 'deploy', 'security', 'secrets', 'billing'])('%s 탭: 탭 머리 설명 문장도 「모든 탭의 변경을 한 번에 저장합니다」도 없다', async (section) => {
+    vi.mocked(api.listSecrets).mockResolvedValue([])
+    vi.mocked(api.listAllowedDomains).mockResolvedValue([])
+    renderConfig(section)
+    await screen.findByRole('tabpanel')
+    expect(screen.queryByText(/어떻게 보이고 말하는지|AI 엔진을 고릅니다|사람 상담원에게 넘기는 방식|내보내는 절차를 정합니다|접근 보안을 관리합니다|관리합니다\.$|체험 상태를 봅니다/)).toBeNull()
+    expect(screen.queryByText(/모든 탭의 변경을 한 번에 저장/)).toBeNull()
+  })
+
+  it('AI 모델 탭의 쓸모 있는 한 마디(모르면 담당 개발자와)는 탭 이름의 툴팁으로 옮겨졌다', async () => {
+    renderConfig('general')
+    const tab = await screen.findByRole('tab', { name: 'AI 모델' })
+    expect(tab).toHaveAttribute('title', expect.stringContaining('담당 개발자와 함께'))
+    expect(screen.queryByText(/가장 기술적인 부분/)).toBeNull()
+  })
+})

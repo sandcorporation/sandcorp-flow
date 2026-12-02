@@ -167,3 +167,12 @@ describe('문서 업로드 — 초점(#475)', () => {
     expect(await screen.findByTestId('edit-label')).toHaveClass('focus-visible:ring-2')
   })
 })
+
+describe('DocumentsTab — 자기 설명 문구 없음(#498)', () => {
+  it('「3초마다 상태 자동 갱신」이 없다', async () => {
+    stubServer()
+    render(<DocumentsTab />)
+    expect(await screen.findByRole('button', { name: /문서 업로드/ })).toBeInTheDocument()
+    expect(screen.queryByText(/3초마다|자동 갱신/)).toBeNull()
+  })
+})

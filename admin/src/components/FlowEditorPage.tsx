@@ -320,7 +320,6 @@ export default function FlowEditorPage() {
             </ul>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">눌러서 더하거나 캔버스로 끌어다 놓습니다.</p>
               <ul className="grid grid-cols-2 gap-1">
                 {KINDS.map((k) => (
                   <li key={k.kind}>
@@ -376,7 +375,7 @@ function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowG
     <div className="space-y-2">
       <h2 className="hmi-label">검증</h2>
       {errors.length === 0 ? (
-        <p className="text-sm text-muted-foreground">오류가 없습니다. 단계를 눌러 설정을 봅니다.</p>
+        <p className="text-sm text-muted-foreground">오류가 없습니다.</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {errors.map((e, i) => {

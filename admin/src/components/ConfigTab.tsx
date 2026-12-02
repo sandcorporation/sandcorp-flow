@@ -39,14 +39,15 @@ const WEBHOOK_TYPES = [
   { value: '', label: '없음' }, { value: 'slack', label: 'Slack' },
   { value: 'discord', label: 'Discord' }, { value: 'generic', label: 'Generic' },
 ]
-const SECTIONS = [
-  { id: 'general', label: '일반', intro: '봇이 손님에게 어떻게 보이고 말하는지 정합니다.' },
-  { id: 'ai', label: 'AI 모델', intro: '챗봇을 움직이는 AI 엔진을 고릅니다. 가장 기술적인 부분이라, 모르면 담당 개발자와 함께 설정하세요.' },
-  { id: 'handoff', label: '상담 전환', intro: 'AI가 답하기 어려울 때 사람 상담원에게 넘기는 방식을 정합니다.' },
-  { id: 'deploy', label: '배포', intro: '흐름을 방문자 대화에 내보내는 절차를 정합니다.' },
-  { id: 'security', label: '공개 URL·보안', intro: '챗봇 공개 주소와 접근 보안을 관리합니다.' },
-  { id: 'secrets', label: '비밀·허용 도메인', intro: 'HTTP 도구가 쓰는 비밀 값과, 호출해도 되는 외부 도메인을 관리합니다.' },
-  { id: 'billing', label: '요금', intro: '요금제와 이 조직의 체험 상태를 봅니다.' },
+// 탭 머리 설명 문장은 두지 않는다 — 탭 이름만으로 읽힌다(#498). 쓸모 있는 한 마디만 탭의 짧은 툴팁(`tip`)으로 둔다.
+const SECTIONS: { id: string; label: string; tip?: string }[] = [
+  { id: 'general', label: '일반' },
+  { id: 'ai', label: 'AI 모델', tip: '모르면 담당 개발자와 함께 설정하세요' },
+  { id: 'handoff', label: '상담 전환' },
+  { id: 'deploy', label: '배포' },
+  { id: 'security', label: '공개 URL·보안' },
+  { id: 'secrets', label: '비밀·허용 도메인' },
+  { id: 'billing', label: '요금' },
 ]
 
 const SECTION_IDS = SECTIONS.map(s => s.id)
@@ -202,8 +203,6 @@ export default function ConfigTab() {
     ? <LoadError message={loadError} onRetry={loadConfig} />
     : <p className="text-sm text-muted-foreground">로딩 중...</p>
 
-  const intro = SECTIONS.find(s => s.id === section)?.intro
-
   // Provider 상태: 미설정(LLM 빈값) / 3종 동일 타입 / 섞임. 상단 카드·고급 collapse 결정.
   const llmType = config.llm_provider_type || ''
   const isUnset = llmType === ''
@@ -216,7 +215,7 @@ export default function ConfigTab() {
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {SECTIONS.map(s => (
-          <button key={s.id} type="button" {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
+          <button key={s.id} type="button" title={s.tip} {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
             onKeyDown={e => tabsKeyDown(e, SECTION_IDS, tabCurrent, setSection, 'config')}
             className={cn('shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors',
               section === s.id ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
@@ -224,8 +223,7 @@ export default function ConfigTab() {
           </button>
         ))}
       </div>
-      <div {...panelProps('config', tabCurrent)}>
-      {intro && <p className="mb-5 mt-3 text-xs text-muted-foreground">{intro}</p>}
+      <div {...panelProps('config', tabCurrent)} className="pt-4">
 
       {/* ── 일반 ─────────────────────────────────────────── */}
       {section === 'general' && (
@@ -683,7 +681,6 @@ export default function ConfigTab() {
           {/* 버튼 글 바뀜은 낭독되지 않아 따로 알린다 — 영역은 늘 있어야 바뀐 글이 읽힌다(#397). */}
           <p role="status" className="sr-only">{saved ? '설정을 저장했습니다.' : slugSaved ? 'Slug를 저장했습니다.' : ''}</p>
           <Button onClick={handleSave}>{saved ? '✓ 저장됨' : '저장'}</Button>
-          <p className={hint}>모든 탭의 변경을 한 번에 저장합니다.</p>
         </div>
       )}
     </div>
