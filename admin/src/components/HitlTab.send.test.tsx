@@ -34,7 +34,7 @@ function stubServer({ send = () => json({}), typing = [] }: { send?: Reply; typi
 
 async function renderConsole() {
   render(<MemoryRouter><HitlTab /></MemoryRouter>)
-  return screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+  return screen.findByRole('textbox', { name: '손님에게 보낼 답' })
 }
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })

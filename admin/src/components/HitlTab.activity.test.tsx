@@ -79,8 +79,8 @@ describe('수락하기·상담 시작 설명(#390)', () => {
     escalations = []
     sessions = [{ ...sess('s1', 3), is_hitl: false }]
     renderConsole()
-    const button = await screen.findByRole('button', { name: '상담 시작' })
-    expect(button).toHaveAccessibleDescription('진행 중인 방문자 대화에 끼어듭니다')
-    expect(within(button.parentElement as HTMLElement).queryAllByText('진행 중인 방문자 대화에 끼어듭니다')).toHaveLength(1)
+    const button = await screen.findByRole('button', { name: /^상담 시작/ })
+    expect(button).toHaveAccessibleDescription('진행 중인 손님 대화에 끼어듭니다')
+    expect(within(button.parentElement as HTMLElement).queryAllByText('진행 중인 손님 대화에 끼어듭니다')).toHaveLength(1)
   })
 })

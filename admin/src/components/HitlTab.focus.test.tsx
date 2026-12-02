@@ -59,7 +59,7 @@ describe('늦은 응답이 바깥 초점을 빼앗지 않는다(#504)', () => {
 
     escalations = [mineEsc]
     release(json({}))
-    await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     expect(refresh).toHaveFocus()
   })
 
@@ -74,7 +74,7 @@ describe('늦은 응답이 바깥 초점을 빼앗지 않는다(#504)', () => {
     escalationsReply = null
     escalations = [mineEsc]
     await userEvent.click(refresh)
-    await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     expect(refresh).toHaveFocus()
   })
 })
@@ -98,10 +98,10 @@ describe('수락·상담 시작이 실패하면 누른 단추에 초점이 남�
       sessions = [idleSession]
       postReply = reply
       renderConsole()
-      await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+      await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('처리하지 못했습니다')
-      expect(screen.getByRole('button', { name: '상담 시작' })).toHaveFocus()
+      expect(screen.getByRole('button', { name: /^상담 시작/ })).toHaveFocus()
     })
 
   it('처리 중에는 단추가 disabled 가 아니라 aria-disabled 다', async () => {
@@ -158,5 +158,91 @@ describe('대화 끝내기 뒤 초점(#504)', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     await waitFor(() => expect(end).toHaveFocus())
+  })
+})
+
+describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다(#535)', () => {
+  const otherEsc = { ...base, id: 'e1', session_id: 's1', status: 'claimed', claimed_by_me: false, claimed_by_name: '다른 사람' }
+
+  it('Enter 로 보내는 동안·보낸 뒤 입력칸이 초점을 가진다(disabled 가 아니라 readOnly)', async () => {
+    escalations = [mineEsc]
+    let release: (r: Response) => void = () => {}
+    postReply = () => new Promise<Response>((resolve) => { release = resolve })
+    renderConsole()
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
+    await userEvent.type(input, '안녕하세요{Enter}')
+
+    expect(input).not.toBeDisabled()
+    expect(input).toHaveAttribute('readonly')
+    expect(input).toHaveAttribute('aria-busy', 'true')
+    expect(input).toHaveFocus()
+    release(json({ message_id: 'm9' }))
+    await waitFor(() => expect(input).not.toHaveAttribute('readonly'))
+    expect(input).toHaveFocus()
+    expect(screen.getByText('안녕하세요')).toBeInTheDocument()
+  })
+
+  it('「전송」 단추로 보내면 보낸 뒤 입력칸으로 초점이 돌아온다', async () => {
+    escalations = [mineEsc]
+    renderConsole()
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
+    await userEvent.type(input, '답장')
+    const send = screen.getByRole('button', { name: '전송' })
+    await userEvent.click(send)
+    await screen.findByText('답장')
+    await waitFor(() => expect(input).toHaveFocus())
+  })
+
+  it('글이 비었을 때 「전송」은 disabled 가 아니라 aria-disabled 다', async () => {
+    escalations = [mineEsc]
+    renderConsole()
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
+    const send = screen.getByRole('button', { name: '전송' })
+    expect(send).not.toHaveAttribute('disabled')
+    expect(send).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('끝낸 카드가 아직 든 재조회가 먼저 그려져도, 카드가 사라질 때 다음 카드·제목으로 간다', async () => {
+    setRole('admin')
+    escalations = [mineEsc]
+    const sources: { onmessage: ((e: unknown) => void) | null }[] = []
+    vi.stubGlobal('EventSource', class { onmessage: ((e: unknown) => void) | null = null; onopen = null; onerror = null; constructor() { sources.push(this) } addEventListener() {}; close() {} })
+    renderConsole()
+    await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
+    // 끝내기 직후 재조회는 옛 목록(카드가 아직 든)을 받는다 — 그 뒤 실시간 알림으로 다시 받으면 비어 있다.
+    postReply = () => json({ status: 'closed' })
+    await confirmEnd()
+    await waitFor(() => expect(screen.getByRole('button', { name: '대화 끝내기' })).toBeInTheDocument())
+    escalations = []
+    sources[0].onmessage?.({ data: JSON.stringify({ type: 'hitl_resolved' }) })
+
+    await screen.findByText('진행 중인 상담이 없습니다.')
+    await waitFor(() => expect(screen.getByRole('heading', { name: '상담 콘솔' })).toHaveFocus())
+  })
+
+  it('수락이 409(다른 상담원이 먼저 맡음)면 카드 안 안내 문구가 초점을 가진다', async () => {
+    escalations = [pendingEsc]
+    postReply = () => { escalations = [otherEsc]; return json({}, 409) }
+    renderConsole()
+    await userEvent.click(await screen.findByRole('button', { name: '수락하기' }))
+
+    const note = await screen.findByText('다른 상담원이 맡았습니다.')
+    await waitFor(() => expect(note).toHaveFocus())
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('수락이 성공하면 입력칸이 그려진 뒤 그 칸으로 초점이 간다(첫 재조회가 아직 대기 상태여도)', async () => {
+    escalations = [pendingEsc]
+    const sources: { onmessage: ((e: unknown) => void) | null }[] = []
+    vi.stubGlobal('EventSource', class { onmessage: ((e: unknown) => void) | null = null; onopen = null; onerror = null; constructor() { sources.push(this) } addEventListener() {}; close() {} })
+    renderConsole()
+    const claim = await screen.findByRole('button', { name: '수락하기' })
+    // 수락 직후 재조회는 옛 목록(아직 대기)을 받고, 실시간 알림 뒤 재조회에서 맡은 상태가 된다.
+    await userEvent.click(claim)
+    await waitFor(() => expect(claim).not.toHaveAttribute('aria-disabled'))
+    escalations = [mineEsc]
+    sources[0].onmessage?.({ data: JSON.stringify({ type: 'hitl_claimed' }) })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
+    await waitFor(() => expect(input).toHaveFocus())
   })
 })

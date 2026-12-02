@@ -19,6 +19,14 @@ export const LOAD_FAILED = '불러오지 못했습니다. 연결을 확인하고
 export const ACTION_FAILED = '요청을 처리하지 못했습니다. 연결을 확인하고 다시 시도하세요.'
 
 /** 사용자에게 보일 문구. api.ts 가 사용자 문구로 바꿔 던진 Error 는 그 문구를, 그 밖(HTTP·네트워크)은 fallback 을 쓴다. */
+/**
+ * 서버가 준 detail 을 화면에 쓸지 가른다(#541). 한글이 든 문장만 그대로 쓰고, 영어·코드 식별자(`Invalid slug format` 같은)는 일반 문구로 바꾼다.
+ * 서버 문구가 한국어로 고쳐지면(#532) 저절로 그대로 보인다.
+ */
+export function koreanDetail(detail: unknown, fallback: string): string {
+  return typeof detail === 'string' && /[가-힣]/.test(detail) ? detail : fallback
+}
+
 export function failureMessage(error: unknown, fallback: string): string {
   if (error instanceof HttpError) {
     if (error.status === 401) return '로그인이 만료되었습니다. 다시 로그인하세요.'

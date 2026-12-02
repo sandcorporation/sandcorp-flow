@@ -25,34 +25,30 @@ describe('버전 패널 안내(#478)', () => {
     <VersionsPanel flowId="f1" versions={[]} deployedVersion={null} pending={null} requiresApproval={false} canDeploy me={null} testedTurns={0} viewing={null} onView={() => {}} onChanged={() => {}} {...over} />,
   )
 
-  it('저장한 버전이 없으면 배포 길(「버전 저장」)을 저장 단추 곁에서 알리고 단추의 설명이 된다', () => {
+  it('저장한 버전이 없으면 설명 문장 없이 빈 상태만 보인다(#537)', () => {
     panel()
-    const save = screen.getByRole('button', { name: '버전 저장' })
-    expect(save).toHaveAccessibleDescription(/버전 저장.*배포할 수 있습니다/)
-    expect(save.closest('form')).toHaveTextContent('그 버전을 배포할 수 있습니다')
-  })
-
-  it('버전이 생기면 그 안내는 사라진다', () => {
-    panel({ versions: [{ number: 1, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z', hash: 'h', deployed: false } as never] })
+    expect(screen.getByText('저장된 버전 없음')).toBeInTheDocument()
     expect(screen.queryByText(/그 버전을 배포할 수 있습니다/)).toBeNull()
   })
 
-  it('시험 대화 경고는 「v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다」 꼴이고 조사(을(를))를 쓰지 않는다', async () => {
+  it('시험 대화 경고는 머리 한 번 + 목록이고 조사(을(를))를 쓰지 않는다(#537)', async () => {
     const v = (n: number) => ({ number: n, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z', hash: `h${n}`, deployed: false } as never)
     fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z' }] })
     panel({ versions: [v(2)], requiresApproval: false })
     await userEvent.click(screen.getByRole('button', { name: 'v2 배포' }))
     const group = screen.getByRole('group', { name: '배포 확인' })
-    expect(group).toHaveTextContent('v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다.')
+    expect(group).toHaveTextContent('v2 배포 전에 확인하세요')
+    expect(group).toHaveTextContent('이 편집기에서 시험 대화를 한 기록이 없습니다.')
+    expect(group.textContent?.match(/v2 배포/g)).toHaveLength(1)
     expect(group.textContent).not.toMatch(/을\(를\)|시험 대화 없이/)
   })
 
-  it('승인이 필요하면 「v2 배포 요청 — …」', async () => {
+  it('승인이 필요하면 머리가 「v2 배포 요청 전에 확인하세요」', async () => {
     const v = { number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z', hash: 'h2', deployed: false } as never
     fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z' }] })
     panel({ versions: [v], requiresApproval: true })
     await userEvent.click(screen.getByRole('button', { name: 'v2 배포 요청' }))
-    expect(screen.getByRole('group', { name: '배포 확인' })).toHaveTextContent('v2 배포 요청 — 이 편집기에서 시험 대화를 한 기록이 없습니다.')
+    expect(screen.getByRole('group', { name: '배포 확인' })).toHaveTextContent('v2 배포 요청 전에 확인하세요')
   })
 })
 

@@ -90,7 +90,7 @@ test.describe('폰 모드 — 실제 스택', () => {
     const sheet = page.getByRole('dialog', { name: '단계 설정' })
     await expect(sheet).toBeVisible()
     await expect(sheet.getByRole('button', { name: /단계 삭제/ })).toHaveCount(0)
-    await sheet.getByRole('tab', { name: '고급' }).click()
+    await sheet.getByRole('tab', { name: 'JSON' }).click()
     const cfg = sheet.locator('#node-config')
     const parsed = JSON.parse(await cfg.inputValue())
     parsed.instructions = '폰에서 고침'

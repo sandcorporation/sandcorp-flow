@@ -26,7 +26,7 @@ test.describe('운영자 플로우', () => {
     await expect(page.locator('text=조직 목록')).toBeVisible()
 
     const tenantName = `E2E 테스트 조직 ${Date.now()}`
-    await page.fill('input[placeholder="고객사 이름"]', tenantName)
+    await page.fill('input[placeholder="조직 이름"]', tenantName)
     await page.click('button:has-text("추가")')
 
     await expect(page.locator(`text=${tenantName}`).first()).toBeVisible({ timeout: 5000 })
@@ -50,7 +50,7 @@ test.describe('운영자 플로우', () => {
   test('주인 없는 조직에 Admin 초대를 내고 수락되면 「주인 없음」이 사라진다', async ({ page }) => {
     await openOperatorSession(page, ADMIN_URL)
     const name = `Orphan E2E ${Date.now()}`
-    await page.fill('input[placeholder="고객사 이름"]', name)
+    await page.fill('input[placeholder="조직 이름"]', name)
     await page.click('button:has-text("추가")')
     const row = page.locator('tr', { hasText: name })
     await expect(row.getByText('주인 없음')).toBeVisible({ timeout: 5000 })

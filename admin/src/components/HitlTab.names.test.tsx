@@ -21,10 +21,10 @@ afterEach(() => vi.unstubAllGlobals())
 const renderConsole = () => render(<MemoryRouter><HitlTab /></MemoryRouter>)
 
 describe('상담 카드 이름(#472)', () => {
-  it('카드 이름이 세션 id 조각이 아니라 방문자다', async () => {
+  it('카드 이름이 세션 id 조각이 아니라 손님이다', async () => {
     escalations = [{ ...base, id: 'e1', status: 'pending', visitor_id: 'visitor-김철수' }]
     renderConsole()
-    expect(await screen.findByTestId('visitor-name')).toHaveTextContent('방문자 visitor-김철수')
+    expect(await screen.findByTestId('visitor-name')).toHaveTextContent('손님 visitor-김철수')
     expect(screen.queryByText(/3f9c2a10/)).toBeNull()
   })
 
@@ -70,7 +70,7 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     }))
   })
 
-  it('익명 방문자 카드는 기계 id 가 아니라 「손님 · 시각」이고, 카드 이름이 이름·상태·접속으로 읽힌다', async () => {
+  it('익명 손님 카드는 기계 id 가 아니라 「손님 · 시각」이고, 카드 이름이 이름·상태·접속으로 읽힌다', async () => {
     escalations = [{ ...base, id: 'e1', session_id: 's1', status: 'pending', visitor_id: anon('53272') }]
     sessions = [session({ session_id: 's1', visitor_id: anon('53272'), active: false })]
     renderConsole()
@@ -96,7 +96,7 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     renderConsole()
     await screen.findByRole('heading', { name: '다른 대화' })
     const names = (await screen.findAllByTestId('visitor-name')).map(n => n.textContent)
-    expect(names.sort()).toEqual(['방문자 visitor-김철수', '손님 · 21:50 · 3272', '손님 · 21:50 · 9999'].sort())
+    expect(names.sort()).toEqual(['손님 visitor-김철수', '손님 · 21:50 · 3272', '손님 · 21:50 · 9999'].sort())
     expect(screen.getByText('접속 중')).toBeInTheDocument()
     expect(screen.getAllByText('자리 비움')).toHaveLength(2)
     expect(screen.queryByText('접속중')).toBeNull()
@@ -104,7 +104,7 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     expect(screen.queryByText('다른 세션')).toBeNull()
   })
 
-  it('대화 라벨이 영어 Visitor 가 아니라 「방문자」다', async () => {
+  it('대화 라벨이 영어 Visitor 가 아니라 「손님」이다', async () => {
     escalations = [{ ...base, id: 'e1', status: 'claimed', visitor_id: 'v1' }]
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/messages')) return json([{ id: 'm1', role: 'user', content: '안녕' }])
@@ -114,6 +114,6 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     renderConsole()
     expect(await screen.findByText('안녕')).toBeInTheDocument()
     expect(screen.queryByText('Visitor')).toBeNull()
-    expect(screen.getAllByText('방문자').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('손님').length).toBeGreaterThan(0)
   })
 })

@@ -49,9 +49,9 @@ test('①-가 iframe 안 고쳐 보기: 곧바로 편집기(세션 없음) → �
   await expect(frame.getByRole('banner')).toHaveCount(0)
   expect(await sessionOf(page.frame({ url: /flow\.flowtest\.test/ }))).toBeNull() // 방문만으로는 세션을 만들지 않는다(#195)
 
-  const aside = frame.locator('aside[aria-label="단계 설정"]')
+  const aside = frame.locator('aside#editor-panel')
   await frame.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: '고급' }).click()
+  await aside.getByRole('tab', { name: 'JSON' }).click()
   const cfg = aside.locator('#node-config')
   const parsed = JSON.parse(await cfg.inputValue())
   parsed.instructions = '항상 한 문장으로 답한다. (사이트에 붙이기에서 고침)'
@@ -82,16 +82,16 @@ test('①-가\' iframe 안에서 고친 세션: iframe 새로고침 뒤 같은 �
   const frame = page.frameLocator('#flow-try')
   await expect(frame.locator('.react-flow__node').first()).toBeVisible()
   await expect.poll(async () => (await sessionOf(inner()).catch(() => null))?.flow_id).toBe(before.flow_id)
-  const aside = frame.locator('aside[aria-label="단계 설정"]')
+  const aside = frame.locator('aside#editor-panel')
   await frame.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: '고급' }).click()
+  await aside.getByRole('tab', { name: 'JSON' }).click()
   await expect(aside.locator('#node-config')).toHaveValue(/사이트에 붙이기에서 고침/)
 })
 
 test('①-나 iframe 안 시험 대화: 한 턴을 보내면 답이 온다', async ({ page }) => {
   const frame = await openParent(page)
   await expect(frame.locator('.react-flow__node').first()).toBeVisible()
-  const aside = frame.locator('aside[aria-label="단계 설정"]')
+  const aside = frame.locator('aside#editor-panel')
   await frame.locator('[data-node-id="general"]').click()
   await aside.getByRole('tab', { name: '시험 대화' }).click()
   await aside.getByLabel('시험 메시지').fill('안녕하세요')

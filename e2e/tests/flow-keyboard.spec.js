@@ -28,7 +28,7 @@ test('편집기: 단계가 많아도 Tab 몇 번으로 「버전 저장」에 �
     window.__stops = []
     document.addEventListener('focusin', (e) => {
       const el = e.target
-      window.__stops.push((el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40))
+      window.__stops.push(el.closest('.react-flow__node') ? 'REACT_FLOW_NODE' : (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40))
     })
     document.body.focus()
   })
@@ -36,5 +36,5 @@ test('편집기: 단계가 많아도 Tab 몇 번으로 「버전 저장」에 �
   const stops = await page.evaluate(() => window.__stops)
   const at = stops.indexOf('버전 저장')
   expect(at, `Tab ${MAX_TABS_TO_SAVE_VERSION}번 안에 「버전 저장」에 닿아야 한다 — 닿은 곳: ${stops.join(' > ')}`).toBeGreaterThanOrEqual(0)
-  expect(stops.some((s) => /^N-\d\d/.test(s))).toBe(false) // 노드 하나하나는 tab stop 이 아니다
+  expect(stops).not.toContain('REACT_FLOW_NODE') // 노드 하나하나는 tab stop 이 아니다 — 단계 이름(N-코드 없음)이 아니라 노드 요소로 판정한다(#538)
 })

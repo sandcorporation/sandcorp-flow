@@ -8,6 +8,7 @@ import CopyFailed from './CopyFailed'
 import { copyText, selectContents } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
 import { Button } from './ui/button'
+import InfoTip from './InfoTip'
 
 const hint = 'text-xs text-muted-foreground'
 
@@ -76,13 +77,20 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
 
   return (
     <section ref={panelRef} aria-label={`${flow.name} 사이트에 붙이기`} className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3 text-left">
-      <label className={`flex items-center gap-2 text-sm ${toggleDisabled ? 'opacity-60' : 'cursor-pointer'}`}>
-        <input ref={toggleRef} type="checkbox" className="h-4 w-4 rounded border-input" aria-label="사이트에 붙이기 켜기" checked={flow.embed_enabled} disabled={toggleDisabled}
-          onChange={(e) => run(() => appsFlowsApiFlowsSetEmbed(flow.id, { enabled: e.target.checked }), '사이트에 붙이기를 바꾸지 못했습니다.', (next) => (next.embed_enabled ? '사이트에 붙이기를 켰습니다. 아래 코드를 복사해 붙이세요.' : '사이트에 붙이기를 껐습니다.'), 'toggle')} />
-        사이트에 붙이기 켜기
-      </label>
-      {!deployed && !flow.embed_enabled && <p className={hint}>아직 배포한 버전이 없어 켤 수 없습니다. 먼저 배포하세요.</p>}
-      {flow.is_public && <p className={hint}>기본 흐름은 사이트에 붙이기를 꺼도 열려 있습니다(기본 주소와 이 키 주소 모두).</p>}
+      {flow.is_public ? (
+        // 기본 흐름은 꺼도 열려 있다 — 켬/끔 체크박스(꺼진 채 코드가 보이는 모순)를 보이지 않고 값으로 알린다(#545)
+        <p className="flex items-center gap-1 text-sm">
+          <span className="font-medium">기본 흐름 — 늘 열림</span>
+          <InfoTip label="기본 흐름 설명">기본 주소와 이 키 주소 모두로 열립니다. 사이트에 붙이기를 꺼도 닫히지 않습니다.</InfoTip>
+        </p>
+      ) : (
+        <label className={`flex items-center gap-2 text-sm ${toggleDisabled ? 'opacity-60' : 'cursor-pointer'}`}>
+          <input ref={toggleRef} type="checkbox" className="h-4 w-4 rounded border-input" aria-label="사이트에 붙이기 켜기" checked={flow.embed_enabled} disabled={toggleDisabled}
+            onChange={(e) => run(() => appsFlowsApiFlowsSetEmbed(flow.id, { enabled: e.target.checked }), '사이트에 붙이기를 바꾸지 못했습니다.', (next) => (next.embed_enabled ? '사이트에 붙이기를 켰습니다. 아래 코드를 복사해 붙이세요.' : '사이트에 붙이기를 껐습니다.'), 'toggle')} />
+          사이트에 붙이기 켜기
+        </label>
+      )}
+      {!flow.is_public && !deployed && !flow.embed_enabled && <p className={hint}>아직 배포한 버전이 없어 켤 수 없습니다. 먼저 배포하세요.</p>}
       {open && code ? (
         <>
           <pre ref={codeRef} data-testid="flow-embed-code" tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
@@ -93,9 +101,7 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
           </div>
           {copyFailed && <CopyFailed />}
         </>
-      ) : (
-        <p className={hint}>사이트에 붙이기를 켜면 붙일 코드가 나타납니다.</p>
-      )}
+      ) : null}
       <EmbedOriginsField origins={flow.embed_origins ?? []} canManage={canManage} emptyHint="비어 있음 — 조직 목록을 따름(설정 > 공개 주소·보안)."
         onSave={async (origins) => {
           const next = (await appsFlowsApiFlowsSetEmbedOrigins(flow.id, { origins })).data as FlowOut // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
@@ -103,10 +109,12 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
           return next.embed_origins ?? []
         }} />
       {canManage && !flow.is_public && (
-        <Button size="sm" variant="outline" type="button" disabled={busy || !deployed}
-          onClick={() => run(() => appsFlowsApiFlowsSetDefault(flow.id), '기본 흐름을 바꾸지 못했습니다.', () => '기본 흐름으로 바꿨습니다.', 'notice')}>기본 흐름으로</Button>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="outline" type="button" disabled={busy || !deployed}
+            onClick={() => run(() => appsFlowsApiFlowsSetDefault(flow.id), '기본 흐름을 바꾸지 못했습니다.', () => '기본 흐름으로 바꿨습니다.', 'notice')}>기본 흐름으로</Button>
+          <InfoTip label="전환 안내">위젯 기본 주소가 이 흐름으로 돕니다. 지금의 기본 흐름은 해제됩니다. 열려 있던 대화는 끊기지 않습니다.</InfoTip>
+        </div>
       )}
-      {canManage && !flow.is_public && <p className={hint}>기본 흐름으로 바꾸면 위젯 기본 주소가 이 흐름으로 돕니다. 지금의 기본 흐름은 해제됩니다. 열려 있던 대화는 끊기지 않습니다.</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <p ref={noticeRef} tabIndex={-1} role="status" className="text-xs text-muted-foreground empty:hidden">{notice?.text}</p>
     </section>

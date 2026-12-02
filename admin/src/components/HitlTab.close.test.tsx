@@ -132,7 +132,7 @@ describe('대화 끝내기(#471)', () => {
     postReply = () => json({ detail: 'Session ended' }, 410)
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     renderConsole()
-    await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
     expect(await screen.findByRole('status')).toHaveTextContent('이미 끝난 대화입니다.')
     expect(alertSpy).not.toHaveBeenCalled()
   })

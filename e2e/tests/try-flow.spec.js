@@ -57,9 +57,9 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await shot(page, 'try-lazy-1600')
 
   // 노드 설정 바꾸기(고급 JSON) — 새로고침해도 남는다
-  const aside = page.locator('aside[aria-label="단계 설정"]')
+  const aside = page.locator('aside#editor-panel')
   await page.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: '고급' }).click()
+  await aside.getByRole('tab', { name: 'JSON' }).click()
   const cfg = aside.locator('#node-config')
   const parsed = JSON.parse(await cfg.inputValue())
   parsed.instructions = '항상 한 문장으로 답한다. (체험에서 고침)'
@@ -74,7 +74,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await expect(page).toHaveURL(/\/try\?template=home$/)
   expect((await sessionNow())?.flow_id).toBe(made.flow_id) // 새로고침 뒤 같은 사본
   await page.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: '고급' }).click()
+  await aside.getByRole('tab', { name: 'JSON' }).click()
   await expect(aside.locator('#node-config')).toHaveValue(/체험에서 고침/)
 
   await aside.getByRole('tab', { name: '시험 대화' }).click()
@@ -125,7 +125,7 @@ test('첫 쓰기로 세션이 만들어지는 동안·직후 이어 친 이름�
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await page.locator('[data-node-id="general"]').click()
-  const name = page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')
+  const name = page.locator('aside#editor-panel').getByLabel('이름')
   await name.fill('')
   await name.pressSequentially('가') // 첫 글자
   await name.blur() // 첫 쓰기 — 세션 생성 시작
@@ -179,7 +179,7 @@ test('편집 중 세션이 만료돼도 첫 화면으로 튕기지 않고 안내
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await page.locator('[data-node-id="general"]').click()
-  const name = page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')
+  const name = page.locator('aside#editor-panel').getByLabel('이름')
   await name.fill('첫이름')
   await name.blur()
   await expect(page.getByText('초안 저장됨')).toBeVisible()

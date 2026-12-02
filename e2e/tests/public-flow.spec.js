@@ -61,7 +61,7 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await expect(page.getByRole('tab', { name: '시험 대화' })).toHaveCount(0)
     expect(await page.evaluate(() => sessionStorage.getItem('agent_access'))).toBeNull() // 로그인 없이
     await page.locator('.react-flow__node').nth(1).click()
-    const aside = page.getByRole('complementary', { name: '단계 설정' })
+    const aside = page.locator('aside#editor-panel')
     await expect(aside.getByLabel('이름', { exact: true })).toHaveAttribute('readonly', '')
     await shot(page, 'public-desktop')
     expect(await overflow(page)).toEqual([])

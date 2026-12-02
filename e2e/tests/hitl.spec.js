@@ -167,7 +167,7 @@ test.describe('HITL 전체 플로우', () => {
     const row = page.locator(`li[data-visitor-id="${visitor.visitorId}"]`)
     await expect(row).toBeVisible()
     const taken = page.waitForResponse((r) => r.url().includes('/takeover') && r.request().method() === 'POST')
-    await row.getByRole('button', { name: '상담 시작' }).click()
+    await row.getByRole('button', { name: /^상담 시작/ }).click()
     expect((await taken).ok()).toBeTruthy()
 
     // takeover → escalation 카드로 승격 → AI에게 넘기기(resolve) 노출

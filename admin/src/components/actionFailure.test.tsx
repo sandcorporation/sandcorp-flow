@@ -84,17 +84,18 @@ describe('버튼 동작 실패 — 문구', () => {
   it('문서 삭제가 실패하면 문구를 보이고 목록은 그대로다', async () => {
     serve(docServer('DELETE'))
     render(<DocumentsTab />)
-    await userEvent.click(await screen.findByRole('button', { name: '삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: '안내.txt 삭제' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '삭제' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('문서를 삭제하지 못했습니다')
     expect(screen.getByText('안내.txt')).toBeInTheDocument()
   })
 
-  it('제품명 표시 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
+  it('문서 이름 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
     serve(docServer('PATCH'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
     await userEvent.click(screen.getByTestId('save-label'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('제품명 표시를 저장하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('문서 이름을 저장하지 못했습니다')
     expect(screen.getByTestId('edit-label-input')).toBeInTheDocument()
   })
 
@@ -137,9 +138,10 @@ describe('버튼 동작 실패 — 문구', () => {
       serve(opServer(method, path))
       render(<OperatorTenants />)
       await screen.findByText('모래상회')
-      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '고객사 이름' }), '새 조직')
+      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '조직 이름' }), '새 조직')
       const row = button === '추가' ? document.body : screen.getByText('모래상회').closest('tr')!
-      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button }))
+      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button === '추가' ? button : new RegExp(`${button}$`) }))
+      if (button === '정지' || button === '삭제') await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: button }))
       expect(await screen.findByRole('alert')).toHaveTextContent(text)
       expect(screen.getByRole('button', { name: '추가' })).toBeEnabled()
     })

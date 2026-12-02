@@ -35,11 +35,13 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('플랫폼 체험이 준비되지 않았습니다')
   })
 
-  it('팀원은 키 넣는 링크 대신 관리자에게 알리라고 본다', async () => {
+  it('팀원에게는 AI 모델 키 띠가 보이지 않는다 — 키는 관리자가 넣는다(#546)', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('member')
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'exhausted', remaining: 0, limit: 200 })
     renderBanner()
-    expect(await screen.findByText('AI 모델 키가 아직 없어요. 관리자에게 설정 > AI 모델에 키를 넣어 달라고 알려 주세요.')).toBeInTheDocument()
+    await Promise.resolve()
+    expect(screen.queryByTestId('trial-banner')).toBeNull()
+    expect(screen.queryByText(/AI 모델 키가 아직 없어요/)).toBeNull()
     expect(screen.queryByRole('link', { name: 'AI 모델 키 넣기' })).toBeNull()
   })
 
@@ -51,11 +53,10 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
     expect(banner).toHaveTextContent('AI 모델 키')
   })
 
-  it('팀원 안내는 줄바꿈된다 — 줄어들지 않는 칸(shrink-0)이 아니라 min-w-0 라 폰 폭에서 오른쪽으로 잘리지 않는다', async () => {
-    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+  it('안내는 줄바꿈된다 — 줄어들지 않는 칸(shrink-0)이 아니라 min-w-0 라 폰 폭에서 오른쪽으로 잘리지 않는다', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'exhausted', remaining: 0, limit: 200 })
     renderBanner()
-    const note = await screen.findByText(/AI 모델 키가 아직 없어요/)
+    const note = await screen.findByText(/체험 한도를 다 썼습니다/)
     expect(note).toHaveClass('min-w-0')
     expect(note).not.toHaveClass('shrink-0')
     expect(screen.getByTestId('trial-banner')).toHaveClass('flex-wrap')

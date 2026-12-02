@@ -97,7 +97,7 @@ describe('상담 콘솔 — 반복한 말(#507)', () => {
     let n = 0
     sendReply = () => json({ status: 'sent', message_id: `m${++n}` })
     renderConsole()
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     for (let i = 0; i < 2; i++) {
       await userEvent.type(input, '확인했습니다')
       await userEvent.click(screen.getByRole('button', { name: '전송' }))

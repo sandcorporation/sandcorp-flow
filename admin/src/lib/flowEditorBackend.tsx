@@ -36,6 +36,8 @@ export interface FlowEditorBackend {
   versionsNote?: string
   /** 시험 대화 탭이 있는가. */
   testChat: boolean
+  /** 오른쪽 패널이 처음 여는 탭 — 시험 대화가 먼저인 곳(체험)은 'test'. 없으면 단계 설정. */
+  firstTab?: 'test' | 'config'
   /** 새로고침 뒤 저장된 판단 기록(세션 API)을 복원하는가 — 체험엔 그 API 가 없다. */
   restoreTraces: boolean
   /** 못 돈 턴의 사유를 체험 한도(플랫폼 trial)에서 묻는가. */
@@ -97,6 +99,7 @@ export const tryBackend: FlowEditorBackend = {
   versionsPanel: false,
   versionsNote: '체험에서는 저장된 버전·배포가 없습니다. 배포·버전 저장은 가입한 뒤 내 조직에서 할 수 있어요.',
   testChat: true,
+  firstTab: 'test',
   restoreTraces: false,
   askTrial: false,
   back: { to: '/try', label: '템플릿 고르기' },

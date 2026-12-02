@@ -100,7 +100,7 @@ test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이�
   await startTry(page, 1600)
   const second = page.locator('.react-flow__node').nth(1)
   await second.click()
-  const name = page.locator('aside[aria-label="단계 설정"] #node-name')
+  const name = page.locator('aside#editor-panel #node-name')
   await name.fill('E2E 고친 단계')
   await name.blur()
   await expect(page.getByText('초안 저장됨')).toBeVisible()

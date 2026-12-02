@@ -67,7 +67,7 @@ describe('사이트에 붙이기 — 템플릿 고르기', () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1')
     await screen.findByRole('heading', { name: 'Sandcorp 홈 상담' })
-    expect(screen.getAllByRole('link', { name: '고쳐 보기' })).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: /^(?!이어서).*고쳐 보기$/ })).toHaveLength(2)
   })
 })
 

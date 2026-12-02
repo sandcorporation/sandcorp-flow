@@ -143,8 +143,8 @@ test.describe('방문자 탭', () => {
     await expect(page.locator('text=세션 목록')).toBeVisible({ timeout: 3000 })
   })
 
-  // ── Checkpoint ─────────────────────────────────────────────────────────
-  test('Checkpoint 탭에서 AI 미호출 세션은 안내 문구가 표시된다', async ({ page }) => {
+  // ── 실행 기록 ─────────────────────────────────────────────────────────
+  test('실행 기록 탭에서 AI 미호출 세션은 안내 문구가 표시된다', async ({ page }) => {
     const ts = Date.now()
     const visitorId = `v-no-checkpoint-${ts}`
     const api = await request.newContext({ baseURL: API_URL })
@@ -155,7 +155,7 @@ test.describe('방문자 탭', () => {
     await page.click('a:has-text("방문자")')
     await page.locator(`text=${visitorId}`).first().click()
     await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
-    await page.click('button:has-text("Checkpoint")')
+    await page.click('button:has-text("실행 기록")')
 
     await expect(page.locator('text=AI 호출 내역이 없습니다')).toBeVisible({ timeout: 3000 })
   })

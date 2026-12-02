@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Archive, Code2, Plus } from 'lucide-react'
 import { appsFlowsApiDeployRequestsList, appsFlowsApiFlowsArchive, appsFlowsApiFlowsCreate, appsFlowsApiFlowsList } from '../generated/endpoints/flows/flows'
@@ -14,6 +14,7 @@ import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { focusSettled } from '../lib/focus'
 import { useLoad } from '../lib/useLoad'
 import { formatDateTime } from '../lib/dateFormat'
 import LoadError from './LoadError'
@@ -29,6 +30,11 @@ export default function FlowsTab() {
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [embedId, setEmbedId] = useState<string | null>(null) // 임베드 패널이 펼쳐진 행
+  // 승인·거절한 카드는 사라진다 — 결과를 알리고 초점을 거기로 둔다(#537)
+  const [decision, setDecision] = useState('')
+  const decisionRef = useRef<HTMLParagraphElement>(null)
+  const zoneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (decision) focusSettled(decisionRef.current, zoneRef.current) }, [decision])
 
   const [me, setMe] = useState<Me>(null)
 
@@ -100,18 +106,21 @@ export default function FlowsTab() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {requestList.error && <LoadError message={requestList.error} onRetry={requestList.reload} />}
       {flowList.error && <LoadError message={flowList.error} onRetry={flowList.reload} />}
+      <div ref={zoneRef} className="space-y-2">
+      {decision && <p ref={decisionRef} tabIndex={-1} role="status" className="text-xs text-muted-foreground outline-none">{decision}</p>}
       {requests.length > 0 && (
         <section aria-label="배포 요청" className="space-y-2">
           <h2 className="hmi-label">배포 요청 · 승인 대기 {requests.length}건</h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {requests.map((r) => <DeployRequestCard key={r.id} request={r} showFlow canApprove={canEdit} me={me} onDecided={loadAll} />)}
+            {requests.map((r) => <DeployRequestCard key={r.id} request={r} showFlow canApprove={canEdit} me={me} onDecided={loadAll} onResult={setDecision} />)}
           </div>
         </section>
       )}
+      </div>
       <Card>
         <CardContent className="p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">사이트에 붙이기</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead aria-label="사이트에 붙이기" />{canEdit && <TableHead aria-label="보관" />}</TableRow></TableHeader>
             <TableBody>
               {flows?.map((f) => (
                 <Fragment key={f.id}>

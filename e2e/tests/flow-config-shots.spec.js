@@ -42,7 +42,7 @@ test.describe('흐름 편집기 증거 사진', () => {
     await settled(page)
     await shot(page, 'fit-1600x900')
 
-    const aside = page.locator('aside[aria-label="단계 설정"]')
+    const aside = page.locator('aside#editor-panel')
     const kinds = [['start', 'start'], ['classify', 'ai_classify'], ['route', 'condition'], ['ask', 'ai_answer'], ['cases', 'knowledge_search'], ['handoff', 'handoff'], ['guard', 'guardrail'], ['submit', 'http_tool']]
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => localStorage.setItem('admin_theme', t), theme)
@@ -50,7 +50,7 @@ test.describe('흐름 편집기 증거 사진', () => {
       await expect(page.locator('.react-flow__node')).toHaveCount(graph.nodes.length)
       for (const [id, kind] of kinds) {
         await page.locator(`[data-node-id="${id}"]`).click()
-        await expect(aside.getByRole('tab', { name: '폼' })).toBeVisible()
+        await expect(aside.getByRole('tab', { name: '양식' })).toBeVisible()
         await settled(page)
         await shot(aside, `form-${kind}-${theme}`)
       }

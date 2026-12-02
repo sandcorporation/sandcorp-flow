@@ -30,7 +30,7 @@ describe('TryPage — 템플릿 고르기', () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Sandcorp 홈 상담' })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: '고쳐 보기' })).toHaveLength(3)
+    expect(screen.getAllByRole('link', { name: /^(?!이어서).*고쳐 보기$/ })).toHaveLength(3)
     expect(screen.queryByRole('link', { name: '흐름 보기' })).toBeNull()
     expect(screen.getByText(/지식 문서 · 환불 규정/)).toBeInTheDocument()
   })
@@ -49,7 +49,7 @@ describe('TryPage — 템플릿 고르기', () => {
   it('카드 「고쳐 보기」는 이동만 한다 — ?template= 편집기로 가고 POST 는 없다(#199)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage()
-    const link = (await screen.findAllByRole('link', { name: '고쳐 보기' }))[1]
+    const link = (await screen.findAllByRole('link', { name: /^(?!이어서).*고쳐 보기$/ }))[1]
     expect(link).toHaveAttribute('href', '/try?template=shop')
     await userEvent.click(link)
     expect(await screen.findByRole('heading', { name: '쇼핑몰 고객 지원' })).toBeInTheDocument()
@@ -85,6 +85,6 @@ describe('TryPage — 템플릿 고르기', () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage('/try?expired=1')
     expect(await screen.findByText(/체험이 끝났거나 만료/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByRole('link', { name: '고쳐 보기' })).toHaveLength(3))
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^(?!이어서).*고쳐 보기$/ })).toHaveLength(3))
   })
 })

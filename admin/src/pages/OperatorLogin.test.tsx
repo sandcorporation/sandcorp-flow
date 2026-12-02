@@ -81,3 +81,17 @@ describe('OperatorLogin — sandcorp-auth 로그인 (#21)', () => {
     expect(api.startOperatorLogin).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('OperatorLogin — 제목·링크 이름(#544)', () => {
+  it('첫 제목이 h1 이고 고객 쪽 링크는 「고객 로그인」이다(「여기」 없음)', () => {
+    arriveAt('/operator')
+    expect(screen.getByRole('heading', { level: 1, name: '운영자 로그인' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '고객 로그인' })).toHaveAttribute('href', '/admin-ui/tenant')
+    expect(screen.queryByRole('link', { name: '여기' })).toBeNull()
+  })
+
+  it('거절 화면의 제목도 h1 이다', () => {
+    arriveAt('/operator?login_error=member')
+    expect(screen.getByRole('heading', { level: 1, name: '로그인할 수 없습니다' })).toBeInTheDocument()
+  })
+})

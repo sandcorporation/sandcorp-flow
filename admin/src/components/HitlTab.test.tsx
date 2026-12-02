@@ -65,7 +65,7 @@ describe('HitlTab — 세션 콘솔', () => {
     // escalation은 카드로 — claim 버튼 노출(기존 동작 보존)
     expect(await screen.findByRole('button', { name: '수락하기' })).toBeInTheDocument()
     // 다른 세션 목록: escalation 세션(visEsc) 제외 → 2개
-    const startBtns = screen.getAllByRole('button', { name: '상담 시작' })
+    const startBtns = screen.getAllByRole('button', { name: /^상담 시작/ })
     expect(startBtns).toHaveLength(2)
     expect(screen.queryByText('visEsc')).toBeNull()
     // 활성(visActive)이 유휴(visIdle)보다 위
@@ -81,7 +81,7 @@ describe('HitlTab — 세션 콘솔', () => {
     vi.mocked(api.takeoverSession).mockResolvedValue({ ok: true, status: 200, escalation_id: 'e-new' })
 
     renderHitl()
-    await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
     await waitFor(() => expect(api.takeoverSession).toHaveBeenCalledWith('s-idle'))
   })
 
@@ -94,13 +94,13 @@ describe('HitlTab — 세션 콘솔', () => {
     ] as any)
 
     renderHitl()
-    await userEvent.click(await screen.findByRole('button', { name: '내역 보기' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^내역 보기/ }))
 
     expect(await screen.findByText('안녕하세요 질문이요')).toBeInTheDocument()
     expect(screen.getByText('네 도와드릴게요')).toBeInTheDocument()
     expect(api.takeoverSession).not.toHaveBeenCalled()
     // 다시 누르면 닫힌다
-    await userEvent.click(screen.getByRole('button', { name: '내역 닫기' }))
+    await userEvent.click(screen.getByRole('button', { name: /^내역 닫기/ }))
     expect(screen.queryByText('안녕하세요 질문이요')).toBeNull()
   })
 
@@ -126,7 +126,7 @@ describe('HitlTab — 세션 콘솔', () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
 
     renderHitl()
-    await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
     expect(await screen.findByRole('status')).toHaveTextContent('이미 다른 상담원이 상담 중인 대화입니다.')
     expect(alertSpy).not.toHaveBeenCalled()
     alertSpy.mockRestore()
@@ -141,13 +141,13 @@ describe('HitlTab — 상담 동작 거절(#370)', () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
 
     renderHitl()
-    await userEvent.type(await screen.findByPlaceholderText('방문자에게 메시지 전송...'), '안녕')
+    await userEvent.type(await screen.findByPlaceholderText('손님에게 메시지 전송...'), '안녕')
     await userEvent.click(screen.getByRole('button', { name: '전송' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('다른 상담원이 맡은 상담입니다.')
     expect(alertSpy).not.toHaveBeenCalled()
     expect(screen.queryByText('안녕')).toBeNull()
-    expect(screen.getByPlaceholderText('방문자에게 메시지 전송...')).toHaveValue('안녕')
+    expect(screen.getByPlaceholderText('손님에게 메시지 전송...')).toHaveValue('안녕')
     alertSpy.mockRestore()
   })
 
@@ -175,7 +175,7 @@ describe('HitlTab — 입력 중 알림(#382)', () => {
     renderHitl()
 
     expect(await screen.findByText('다른 상담원이 맡은 상담')).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('방문자에게 메시지 전송...')).toBeNull()
+    expect(screen.queryByPlaceholderText('손님에게 메시지 전송...')).toBeNull()
     expect(api.sendTypingIndicator).not.toHaveBeenCalled()
   })
 
@@ -188,7 +188,7 @@ describe('HitlTab — 입력 중 알림(#382)', () => {
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       renderHitl()
-      const input = await screen.findByPlaceholderText('방문자에게 메시지 전송...')
+      const input = await screen.findByPlaceholderText('손님에게 메시지 전송...')
       await user.type(input, '안')
       await act(async () => { vi.advanceTimersByTime(500) })
       await waitFor(() => expect(api.sendTypingIndicator).toHaveBeenCalledTimes(1))

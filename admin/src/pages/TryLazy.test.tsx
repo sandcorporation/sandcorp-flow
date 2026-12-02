@@ -42,7 +42,7 @@ function renderAt(path: string) {
 const posts = (fake: ReturnType<typeof fakeFlowsApi>) => fake.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/api/try/sessions/'))
 async function rename(nodeName: string, to: string) {
   fireEvent.click((await screen.findAllByText(nodeName)).map((el) => el.closest('[data-node-id]')).find(Boolean)!)
-  const name = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByLabelText('이름')
+  const name = await within(await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).findByLabelText('이름')
   await userEvent.clear(name)
   await userEvent.type(name, to)
   fireEvent.blur(name)
@@ -137,7 +137,7 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
   it('세션 없이 시험 대화를 보내면 세션을 만든 뒤 그 사본으로 턴을 돈다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, testTurns: [RAN], try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    await userEvent.click(await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByRole('tab', { name: '시험 대화' }))
+    await userEvent.click(await within(await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).findByRole('tab', { name: '시험 대화' }))
     await userEvent.type(await screen.findByLabelText('시험 메시지'), '안녕')
     await userEvent.click(screen.getByRole('button', { name: '보내기' }))
     expect(await screen.findByText('안녕하세요')).toBeInTheDocument()
@@ -168,7 +168,7 @@ describe('방문 즉시 편집기 — 세션을 만드는 동안·직후 이어 
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, startGate: () => gate } })
     renderAt('/try?template=home')
     fireEvent.click((await screen.findAllByText('답변')).map((el) => el.closest('[data-node-id]')).find(Boolean)!)
-    const name = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByLabelText('이름')
+    const name = await within(await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).findByLabelText('이름')
     await userEvent.clear(name)
     await userEvent.type(name, '가')
     fireEvent.blur(name) // 첫 쓰기 — 세션 생성 시작(응답은 붙잡힌 상태)
@@ -211,7 +211,7 @@ describe('방문 즉시 편집기 — 첫 저장 거절(#196)', () => {
   it('시험 대화가 429 로 거절되면 사유와 보낸 말이 남고 입력창에 글이 돌아온다', async () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [RAN], try: { templates: TEMPLATES, session: null, startStatus: 429 } })
     renderAt('/try?template=home')
-    await userEvent.click(await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByRole('tab', { name: '시험 대화' }))
+    await userEvent.click(await within(await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).findByRole('tab', { name: '시험 대화' }))
     await userEvent.type(await screen.findByLabelText('시험 메시지'), '안녕하세요 질문')
     await userEvent.click(screen.getByRole('button', { name: '보내기' }))
     expect(await screen.findByText(/저장하지 못했습니다: 오늘 이 네트워크에서/)).toBeInTheDocument()
@@ -250,5 +250,37 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
     const link = screen.getByRole('link', { name: '이 흐름으로 가입' })
     expect(link).toHaveAttribute('target', '_blank')
     expect(link.getAttribute('rel')).toBe('noopener nofollow')
+  })
+})
+
+describe('방문 즉시 편집기 — 「이 흐름으로 가입」은 눌린 자리에서 세션을 만든다(#544)', () => {
+  it('열기만 한 템플릿도: 누르면 세션을 만든 뒤 옮기기 로그인으로 간다(중간 페이지를 거치지 않는다)', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
+    renderAt('/try?template=home')
+    const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    expect(posts(fake)).toHaveLength(0)
+    await userEvent.click(link)
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+    expect(posts(fake)).toHaveLength(1)
+    expect(String(assign.mock.calls[0][0])).toContain('then=try_claim')
+    expect(screen.getByTestId('where')).toHaveTextContent('/try?template=home') // 편집기 화면을 떠나지 않고 로그인으로 직접 이동
+  })
+
+  it('세션을 만들지 못하면(IP 한도) 이동하지 않고 이유를 알린다', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, startStatus: 429 } })
+    renderAt('/try?template=home')
+    await userEvent.click(await screen.findByRole('link', { name: '이 흐름으로 가입' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('체험을 모두 만들었어요')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('체험 편집기 머리에 「24시간 뒤 사라짐」 값이 있다', async () => {
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
+    renderAt('/try?template=home')
+    expect(await screen.findByText('24시간 뒤 사라짐')).toBeInTheDocument()
   })
 })

@@ -29,17 +29,14 @@ export default function OperatorLogin() {
         <FlowMark className="mb-4 h-10 w-10" />
         {reason ? (
           <>
-            <h2 style={s.title}>로그인할 수 없습니다</h2>
+            <h1 style={s.title}>로그인할 수 없습니다</h1>
             <p role="alert" style={{ ...s.error, fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
               {REJECTION[reason] ?? UNKNOWN}
             </p>
           </>
         ) : (
           <>
-            <h2 style={s.title}>운영자 로그인</h2>
-            <p style={{ fontSize: 14, color: 'hsl(var(--flow-muted))', lineHeight: 1.6, marginBottom: 20 }}>
-              sandcorp 대표 계정으로 로그인합니다.
-            </p>
+            <h1 style={s.title}>운영자 로그인</h1>
           </>
         )}
         <button style={{ ...s.btn, width: '100%' }} type="button" onClick={() => {
@@ -48,7 +45,7 @@ export default function OperatorLogin() {
           {reason ? '다시 로그인' : 'sandcorp 계정으로 로그인'}
         </button>
         <p style={muted}>
-          고객(팀원)이라면 <a href="/admin-ui/tenant">여기</a>
+          <a href="/admin-ui/tenant">고객 로그인</a>
         </p>
       </div>
     </div>

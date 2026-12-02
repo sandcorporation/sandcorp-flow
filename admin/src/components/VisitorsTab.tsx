@@ -49,7 +49,7 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
   )
 }
 
-function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSelectSession: (id: string) => void }) {
+function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSelectSession: (sess: VisitorSessionOut) => void }) {
   const [flowId, setFlowId] = useState('')
   const list = useLoad<VisitorSessionOut[]>(async () => {
     const data = await listVisitorSessions(visitorId, flowId || undefined)
@@ -66,7 +66,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
     <div className="flex flex-col gap-1.5">
       {filter}
       {sessions.map(sess => (
-        <button key={sess.session_id} onClick={() => onSelectSession(sess.session_id)}
+        <button key={sess.session_id} onClick={() => onSelectSession(sess)}
           className="rounded-md border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             {sess.session_id.slice(0, 8)}…
@@ -175,7 +175,7 @@ export default function VisitorsTab() {
           <div>
             <h4 className="mb-3 break-all text-sm font-semibold">{visitorId}</h4>
             <Section title="세션 목록">
-              <SessionList visitorId={visitorId} onSelectSession={sid => navigate(`/tenant/sessions/${sid}`)} />
+              <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
             </Section>
             <Section title="Memory">
               {/* 방문자마다 새 인스턴스 — 앞 방문자의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}

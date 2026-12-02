@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useRowBusy } from '../lib/useRowBusy'
 import LoadError from './LoadError'
+import InfoTip from './InfoTip'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
@@ -18,30 +19,30 @@ const loadMsg = (e: unknown) => failureMessage(e, LOAD_FAILED)
 
 /** 설정 > 「비밀·허용 도메인」. 값은 쓰기 전용이라 입력 직후 상태에서 비우고, 목록엔 이름만 온다. */
 export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
-  // 두 목록의 조회 실패는 하나의 LoadError 로 알린다(#495) — 같은 문구가 두 번 낭독되지 않고, 「다시 시도」는 둘 다 다시 받는다.
-  const [domains, setDomains] = useState<AllowedDomainItem[]>([])
-  const [secrets, setSecrets] = useState<SecretItem[]>([])
-  const [loadError, setLoadError] = useState('')
-  const fetchDomains = useCallback(async () => { try { setDomains(await listAllowedDomains()); return '' } catch (e) { return loadMsg(e) } }, [])
-  const fetchSecrets = useCallback(async () => { try { setSecrets(await listSecrets()); return '' } catch (e) { return loadMsg(e) } }, [])
-  const loadAll = useCallback(async () => {
-    const msgs = await Promise.all([fetchDomains(), fetchSecrets()])
-    setLoadError(msgs.find(Boolean) ?? '')
-  }, [fetchDomains, fetchSecrets])
-  // 동작 뒤 다시 받기 — 실패하면 같은 LoadError 로(동작 오류 칸에 섞지 않는다).
-  const reloadDomains = useCallback(async () => { const m = await fetchDomains(); if (m) setLoadError(m) }, [fetchDomains])
-  const reloadSecrets = useCallback(async () => { const m = await fetchSecrets(); if (m) setLoadError(m) }, [fetchSecrets])
-  useEffect(() => { void loadAll() }, [loadAll])
+  // 두 목록의 조회 실패는 하나의 LoadError 로 알린다(#495) — 같은 문구가 두 번 낭독되지 않고, 「다시 시도」는 실패한 쪽만 다시 받는다.
+  // 오류는 목록마다 따로 든다(#541): 한쪽이 실패한 채 다른 쪽을 추가해 재조회가 성공하면 그쪽 오류만 지워지고, 못 받은 목록은 「없음」이 아니라 값 없음(undefined)이다.
+  const [domains, setDomains] = useState<AllowedDomainItem[] | undefined>(undefined)
+  const [secrets, setSecrets] = useState<SecretItem[] | undefined>(undefined)
+  const [errors, setErrors] = useState({ domains: '', secrets: '' })
+  const fetchDomains = useCallback(async () => {
+    try { setDomains(await listAllowedDomains()); setErrors((x) => ({ ...x, domains: '' })) } catch (e) { setErrors((x) => ({ ...x, domains: loadMsg(e) })) }
+  }, [])
+  const fetchSecrets = useCallback(async () => {
+    try { setSecrets(await listSecrets()); setErrors((x) => ({ ...x, secrets: '' })) } catch (e) { setErrors((x) => ({ ...x, secrets: loadMsg(e) })) }
+  }, [])
+  useEffect(() => { void fetchDomains(); void fetchSecrets() }, [fetchDomains, fetchSecrets])
+  const retry = () => { if (errors.domains) void fetchDomains(); if (errors.secrets) void fetchSecrets() }
+  const loadError = errors.domains || errors.secrets
   return (
     <div className="space-y-8">
-      {loadError && <LoadError message={loadError} onRetry={loadAll} />}
-      <DomainsPart isAdmin={isAdmin} items={domains} reload={reloadDomains} />
-      <SecretsPart isAdmin={isAdmin} items={secrets} reload={reloadSecrets} />
+      {loadError && <LoadError message={loadError} onRetry={retry} />}
+      <DomainsPart isAdmin={isAdmin} items={domains} reload={fetchDomains} />
+      <SecretsPart isAdmin={isAdmin} items={secrets} reload={fetchSecrets} />
     </div>
   )
 }
 
-function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: AllowedDomainItem[]; reload: () => Promise<void> }) {
+function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: AllowedDomainItem[] | undefined; reload: () => Promise<void> }) {
   const [pattern, setPattern] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [error, setError] = useState('')
@@ -58,11 +59,11 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
 
   return (
     <section aria-label="허용 도메인" className="space-y-3">
-      <div>
-        <h3 className="text-sm font-semibold">허용 도메인</h3>
-        <p className="text-xs text-muted-foreground">HTTP 도구가 호출해도 되는 외부 주소입니다. 목록에 없는 도메인은 호출하지 않습니다.</p>
-      </div>
-      {items.length === 0
+      <h3 className="flex items-center gap-1 text-sm font-semibold">
+        허용 도메인
+        <InfoTip label="도메인 안내">외부 API 단계가 호출해도 되는 외부 주소입니다. 목록에 없는 도메인은 호출하지 않습니다.</InfoTip>
+      </h3>
+      {items === undefined ? null : items.length === 0
         ? <p className={hint}>등록된 도메인이 없습니다.</p>
         : <ul>{items.map(d => (
             <li key={d.id} className={rowCls}>
@@ -77,7 +78,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
               onChange={e => setPattern(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add() }} />
             <Button size="sm" onClick={add} disabled={!pattern.trim()}>도메인 추가</Button>
           </div>
-          <p className={hint}>정확한 도메인(api.example.com) 또는 와일드카드 *.example.com(example.com의 하위 도메인 전부)를 쓸 수 있습니다. IP 주소는 넣을 수 없습니다.</p>
+          <InfoTip label="도메인 적는 법">정확한 도메인(api.example.com) 또는 와일드카드 *.example.com(example.com의 하위 도메인 전부)를 쓸 수 있습니다. IP 주소는 넣을 수 없습니다.</InfoTip>
         </div>
       ) : <p className={hint}>도메인 추가·삭제는 관리자만 할 수 있습니다.</p>}
       {error && <p role="alert" className={errorCls}>{error}</p>}
@@ -85,7 +86,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
   )
 }
 
-function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: SecretItem[]; reload: () => Promise<void> }) {
+function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: SecretItem[] | undefined; reload: () => Promise<void> }) {
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
@@ -116,11 +117,11 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
 
   return (
     <section aria-label="비밀" className="space-y-3 border-t border-border pt-6">
-      <div>
-        <h3 className="text-sm font-semibold">비밀</h3>
-        <p className="text-xs text-muted-foreground">API 키·토큰 같은 값을 이름으로 저장합니다. 흐름에서는 <code>{'{{secret.이름}}'}</code> 으로 쓰고, 저장한 값은 다시 볼 수 없습니다.</p>
-      </div>
-      {items.length === 0
+      <h3 className="flex items-center gap-1 text-sm font-semibold">
+        비밀
+        <InfoTip label="비밀 안내">API 키·토큰 같은 값을 이름으로 저장합니다. 흐름에서는 <code>{'{{secret.이름}}'}</code> 으로 쓰고, 저장한 값은 다시 볼 수 없습니다.</InfoTip>
+      </h3>
+      {items === undefined ? null : items.length === 0
         ? <p className={hint}>등록된 비밀이 없습니다.</p>
         : <ul>{items.map(s => (
             <li key={s.name} className={rowCls}>
@@ -158,7 +159,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
               placeholder="값 (8자 이상)" onChange={e => setValue(e.target.value)} />
             <Button size="sm" onClick={save} disabled={!name.trim() || !value}>비밀 저장</Button>
           </div>
-          <p className={hint}>이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</p>
+          <InfoTip label="규칙 안내">이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</InfoTip>
         </div>
       ) : <p className={hint}>비밀 추가·교체·삭제는 관리자만 할 수 있습니다.</p>}
       {error && <p role="alert" className={errorCls}>{error}</p>}

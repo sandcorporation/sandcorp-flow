@@ -43,7 +43,7 @@ function renderTry(path = '/try/flow/f1') {
     </MemoryRouter>,
   )
 }
-const aside = () => screen.findByRole('complementary', { name: '단계 설정' })
+const aside = () => screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
 async function openTab(name: string) { await userEvent.click(await within(await aside()).findByRole('tab', { name })) }
 async function say(text: string) {
   await userEvent.type(await screen.findByLabelText('시험 메시지'), text)
@@ -52,6 +52,13 @@ async function say(text: string) {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
+  it('체험 편집기는 오른쪽이 시험 대화로 먼저 열린다(#538)', async () => {
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
+    renderTry()
+    expect(await aside()).toHaveAccessibleName('시험 대화')
+    expect(await screen.findByLabelText('시험 메시지')).toBeInTheDocument()
+  })
+
   it('/api/try 경로로 사본을 읽고 쿠키(same-origin)로 보내며 Authorization 은 싣지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderTry()
@@ -81,10 +88,10 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
     await findCard('ai1')
-    expect(screen.queryByText('버전 이력')).toBeNull()
+    expect(screen.queryByRole('region', { name: '버전 이력' })).toBeNull()
     expect(screen.queryByRole('button', { name: /배포/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /되돌리기/ })).toBeNull()
-    expect(screen.getByText(/배포·버전 저장은 가입한 뒤/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '버전 안내' })).toHaveAccessibleDescription(/배포·버전 저장은 가입한 뒤/)
   })
 
   it('남은 턴을 보이고 「이 흐름으로 가입」은 옮기기 로그인으로 보낸다(#42)', async () => {
