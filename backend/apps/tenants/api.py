@@ -21,7 +21,7 @@ from apps.tenants.members import (
 from apps.tenants import members as members_service, withdrawal
 from apps.tenants.config_rules import hours_changes_error, topic_scope_error
 from apps.tenants.permissions import (
-    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
+    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, has_permission, require_permission,
 )
 from apps.tenants.refresh_tokens import (
     issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
@@ -192,9 +192,10 @@ class InviteCreatedOut(InviteOut):
     url: str
 
 
-def _member_out(m: Membership) -> dict:
+def _member_out(m: Membership, *, email_visible: bool = True) -> dict:
     return {
-        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name, "email": m.user.email,
+        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name,
+        "email": m.user.email if email_visible else None,
         "sub_tail": m.user.sub[-6:], "is_active": m.is_active, "role": m.role,
     }
 
@@ -278,8 +279,11 @@ def _get_tenant_from_auth(auth_obj) -> Tenant:
 @member_router.get("/", response=list[MemberOut], auth=member_or_tenant_key_auth)
 def list_members(request):
     tenant = _get_tenant_from_auth(request.auth)
+    # 이메일은 관리자(와 키 인증)에게만 — 팀원에게는 자기 행 말고는 응답에 싣지 않는다(#578, #593).
+    can_see_emails = has_permission(request.auth, AGENTS_MANAGE)
+    me = request.auth.id if isinstance(request.auth, Membership) else None
     return [
-        _member_out(m)
+        _member_out(m, email_visible=can_see_emails or m.id == me)
         for m in Membership.objects.select_related("user").filter(tenant=tenant).order_by("created_at")
     ]
 
