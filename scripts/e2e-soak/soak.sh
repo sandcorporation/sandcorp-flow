@@ -12,6 +12,9 @@ OUT="$(mkdir -p "${2:-$ROOT/.e2e-soak}" && cd "${2:-$ROOT/.e2e-soak}" && pwd)"
 flow_compose_env test
 DC=(docker compose -f "$ROOT/docker-compose.test.yml" -f "$ROOT/scripts/e2e-soak/docker-compose.soak.yml")
 PROJECT="${COMPOSE_PROJECT_NAME:-sandcorp-flow-test}"
+# 실패·Ctrl-C 에도 샘플러와 스택을 남기지 않는다(#521)
+trap 'kill $(jobs -p) 2>/dev/null; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1' EXIT
+trap 'exit 130' INT TERM
 
 # 부하 측정이라 이 체크아웃뿐 아니라 어느 워크트리의 시험 스택도 돌고 있으면 안 된다
 if [ -n "$(docker ps -q --filter name=sandcorp-flow-test)$(docker ps -q --filter name="$PROJECT")" ]; then

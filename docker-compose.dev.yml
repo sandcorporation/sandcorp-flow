@@ -1,6 +1,6 @@
+# docker-compose.yml 위에 겹쳐 쓴다: docker compose -f docker-compose.yml -f docker-compose.dev.yml … (= bash scripts/dc.sh dev …).
+# `include:` 로 불러 같은 서비스를 덮는 꼴은 compose v2.33 이 거절한다(services.* conflicts with imported resource) — 겹치기는 옛 compose 도 받는다.
 name: sandcorp-flow-dev
-include:
-  - path: docker-compose.yml
 
 services:
   db:
@@ -61,8 +61,13 @@ services:
     working_dir: /app
     volumes:
       - ./widget:/app
-      - widget_node_modules:/app/node_modules
-    command: sh -c "npm install && npm run dev"
+      # 공용 store 의 해시 트리(#520) — scripts/compose-project.sh 의 flow_dev_prepare 가 FLOW_WIDGET_NM 을 내보낸다.
+      # 없으면(dc.sh 를 거치지 않은 맨 compose) 호스트의 widget/node_modules 를 쓰고 아래 명령이 npm install 로 채운다.
+      - ${FLOW_WIDGET_NM:-./widget/node_modules}:/app/node_modules
+    # 공용 트리는 .flow-ready 가 있어 설치를 건너뛴다. vite 의 사전 번들 캐시(node_modules/.vite)는 스택마다 따로 쓰는 메모리라 공유 트리를 어지럽히지 않는다.
+    command: sh -c "[ -e node_modules/.flow-ready ] || npm install; npm run dev"
+    tmpfs:
+      - /app/node_modules/.vite:mode=1777
     environment:
       VITE_PROXY_TARGET: http://api:8000
       HOME: /tmp
@@ -80,10 +85,15 @@ services:
     working_dir: /app
     volumes:
       - ./admin:/app
-      - admin_node_modules:/app/node_modules
+      # 공용 store 의 해시 트리(#520) — scripts/compose-project.sh 의 flow_dev_prepare 가 FLOW_ADMIN_NM 을 내보낸다.
+      # 없으면(dc.sh 를 거치지 않은 맨 compose) 호스트의 admin/node_modules 를 쓰고 아래 명령이 npm install 로 채운다.
+      - ${FLOW_ADMIN_NM:-./admin/node_modules}:/app/node_modules
       - ./e2e/tests/narrow-routes.json:/e2e/narrow-routes.json:ro  # 390폭 넘침 e2e 라우트 목록 일치 시험(#90)
       - ./widget/src:/widget/src:ro  # 낱말 검사가 위젯·랜딩 소스도 읽는다(#515, admin/src/koreanLabelsSource.test.ts)
-    command: sh -c "npm install && npm run dev"
+    # 공용 트리는 .flow-ready 가 있어 설치를 건너뛴다. vite 의 사전 번들 캐시(node_modules/.vite)는 스택마다 따로 쓰는 메모리라 공유 트리를 어지럽히지 않는다.
+    command: sh -c "[ -e node_modules/.flow-ready ] || npm install; npm run dev"
+    tmpfs:
+      - /app/node_modules/.vite:mode=1777
     environment:
       VITE_PROXY_TARGET: http://api:8000
       VITE_ACCOUNT_URL: https://auth.example.test/account  # 개발용 가짜 계정 화면 주소(#465·#512) — 읽는 쪽은 admin(api.ts)이다
@@ -107,12 +117,10 @@ services:
       - ./scripts/dev-node-init.sh:/init.sh:ro
       - ./admin:/host/admin
       - ./widget:/host/widget
-      - admin_node_modules:/app/admin/node_modules
-      - widget_node_modules:/app/widget/node_modules
 
   # 기본 임베딩은 결정적 가짜(fake-llm /v1/embeddings, #260)라 GPU·모델 내려받기 없이 어디서나 뜬다.
   # 낱말이 겹치는 글끼리만 가까운 가짜이므로 의미 검색 품질을 보려면 실제 bge-m3를 켠다:
-  #   OLLAMA_BASE_URL=http://ollama:11434 docker compose -f docker-compose.dev.yml --profile ollama up -d
+  #   OLLAMA_BASE_URL=http://ollama:11434 bash scripts/dc.sh dev --profile ollama up -d
   # GPU(nvidia)가 있으면 `ollama` 서비스에 runtime: nvidia·NVIDIA_VISIBLE_DEVICES=all을 겹쳐 쓴다(기본에는 두지 않는다).
   fake-llm:
     build:
@@ -155,6 +163,4 @@ services:
     restart: "no"
 
 volumes:
-  widget_node_modules:
-  admin_node_modules:
   ollama_data:
