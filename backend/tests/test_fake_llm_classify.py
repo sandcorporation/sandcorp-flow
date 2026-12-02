@@ -49,6 +49,32 @@ def test_a_faq_question_gets_the_label_that_is_neither_human_nor_order():
     assert out["fields"] == {"order_no": None}
 
 
+def test_a_shop_order_number_fills_the_string_field_as_text():
+    out = _ask_fake("주문 12345678 어디쯤인가요?")
+    assert out["label"] == "주문조회" and out["fields"] == {"order_no": "12345678"}
+
+
+def test_string_field_without_a_number_hint_still_takes_the_number_but_only_one_field_does():
+    config = AiClassifyConfig(labels=["문의"], fields=[
+        {"name": "memo", "type": "string", "description": "메모"},
+        {"name": "ticket_no", "type": "string", "description": "접수 번호"}])
+    assert _ask_fake("접수 998877 건이요", config)["fields"] == {"memo": None, "ticket_no": "998877"}
+    only_memo = AiClassifyConfig(labels=["문의"], fields=[{"name": "memo", "type": "string", "description": "메모"}])
+    assert _ask_fake("접수 998877 건이요", only_memo)["fields"] == {"memo": "998877"}
+    assert _ask_fake("그냥 궁금해서요", config)["fields"] == {"memo": None, "ticket_no": None}
+
+
+def test_home_general_question_gets_the_other_label_not_the_project_one():
+    home = AiClassifyConfig(**next(n for n in _graph("sandcorp_home")["nodes"] if n["id"] == "classify")["config"])
+    assert _ask_fake("회사 소개해 주세요", home)["label"] == "기타"
+    assert _ask_fake("문의 방법이 어떻게 되나요?", home)["label"] == "문의방법"
+
+
+def test_academy_level_test_is_reachable_by_its_own_word():
+    academy = AiClassifyConfig(**next(n for n in _graph("academy_reservation")["nodes"] if n["id"] == "classify")["config"])
+    assert _ask_fake("레벨 테스트 받고 싶어요", academy)["label"] == "레벨테스트"
+
+
 def test_asking_for_an_agent_gets_the_human_label_even_if_an_earlier_turn_had_digits():
     history = [{"role": "user", "content": "주문번호 123456 이요"}]
     assert _ask_fake("상담원 연결해 주세요", history=history)["label"] == "사람요청"
@@ -76,7 +102,7 @@ def test_fields_only_config_has_no_label_and_labels_only_config_has_no_fields():
     assert "label" not in _ask_fake("2개", only_fields)
     only_labels = AiClassifyConfig(labels=["가", "나"])
     out = _ask_fake("안녕", only_labels)
-    assert out["label"] == "가" and "fields" not in out
+    assert out["label"] == "나" and "fields" not in out  # 「기타」가 없으면 사람·주문이 아닌 마지막 라벨
 
 
 @pytest.mark.django_db(transaction=True)

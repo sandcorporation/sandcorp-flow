@@ -1,9 +1,9 @@
-"""테넌트 설정 쓰기 도구(#212, 우산 #207) — ``update_settings``와 두 토글.
+"""조직 설정 쓰기 도구(#212, 우산 #207) — ``update_settings``와 두 토글.
 
 - ``update_settings``: 권한 비트 없음(Member도 — HTTP ``PATCH /config/``가 이 칸들을 멤버에게 여는 것과 같다). 입력 모델이
-  허용 필드만 선언하고(``extra="forbid"``) Provider·웹훅·slug·키는 받지 않는다. 검증은 HTTP와 같은 서비스 함수
+  허용 필드만 선언하고(``extra="forbid"``) Provider·알림 주소·slug·키는 받지 않는다. 검증은 HTTP와 같은 서비스 함수
   (``apps.tenants.config_rules``)를 쓴다. 응답은 바뀐 칸의 before/after.
-- ``set_deploy_approval``·``set_public_flow_view``: Admin 전용 2단계(``flow.admin``). 값이 이미 같으면 미리보기에 ``no_change``.
+- ``set_deploy_approval``·``set_public_flow_view``: 관리자 전용 2단계(``flow.admin``). 값이 이미 같으면 미리보기에 ``no_change``.
 """
 
 from __future__ import annotations
@@ -77,9 +77,9 @@ def _apply(tenant: Tenant, changes: dict[str, object]) -> dict[str, JSON]:
 
 @register(
     "update_settings",
-    "테넌트 설정 일부를 고친다(준 칸만 바뀜, 안 준 칸은 그대로). 문구 칸은 빈 문자열 \"\" 을 주면 비우고, 인자를 빼면 그대로 둔다. 칸: system_prompt·agent_display_name·brand_name·welcome_message·"
+    "조직 설정 일부를 고친다(준 칸만 바뀜, 안 준 칸은 그대로). 문구 칸은 빈 문자열 \"\" 을 주면 비우고, 인자를 빼면 그대로 둔다. 칸: system_prompt·agent_display_name·brand_name·welcome_message·"
     "topic_scope_enabled·scope_description·scope_refusal_message·hitl_enabled·hitl_timezone·hitl_schedule·hitl_holidays·"
-    "require_identity_verification. Provider·웹훅·slug·키·배포 승인·공개 보기는 이 도구로 못 고친다(invalid_arguments). "
+    "require_identity_verification. Provider·알림 주소·slug·키·배포 승인·공개 보기는 이 도구로 못 고친다(invalid_arguments). "
     "주제 범위를 켜려면 범위 설명이 있어야 하고, 상담 시간 칸은 형식이 맞아야 한다(invalid_settings; 시간표는 {mon:{enabled,start:\"09:00\",end:\"18:00\"}}, 휴일은 \"YYYY-MM-DD\" 목록). 응답: {changed: {칸: {before, after}}}(같은 값은 빠짐).",
     UpdateSettingsArgs,
     scope="flow.write",
@@ -109,8 +109,8 @@ def _effect(field: ToggleField, enabled: bool, tenant: Tenant) -> str:
             return f"익명이 /flows/{tenant.slug}에서 흐름을 볼 수 있게 됨"
         return f"익명이 /flows/{tenant.slug}에서 흐름을 더는 볼 수 없게 됨"
     if enabled:
-        return "Admin 배포도 다른 Admin의 승인을 받아야 반영됨(배포 요청이 생김)"
-    return "Admin 배포가 곧바로 반영됨(승인 단계 없음)"
+        return "관리자 배포도 다른 관리자의 승인을 받아야 반영됨(배포 요청이 생김)"
+    return "관리자 배포가 곧바로 반영됨(승인 단계 없음)"
 
 
 async def _preview_toggle(ctx: ToolContext, args: ToggleArgs, field: ToggleField) -> JSONObject:
@@ -142,7 +142,7 @@ async def _preview_public_flow_view(ctx: ToolContext, args: ToggleArgs) -> JSONO
 
 @register(
     "set_deploy_approval",
-    "「배포에 다른 Admin의 승인 필요」 설정을 켜거나 끈다(Admin 전용). 미리보기는 현재 값→새 값과 영향. 인자: enabled.",
+    "「배포에 다른 관리자의 승인 필요」 설정을 켜거나 끈다. 미리보기는 현재 값→새 값과 영향. 인자: enabled.",
     ToggleArgs,
     scope="flow.admin",
     permission=FLOW_APPROVE,
@@ -155,7 +155,7 @@ async def set_deploy_approval(ctx: ToolContext, args: ToggleArgs) -> JSONObject:
 
 @register(
     "set_public_flow_view",
-    "「공개 흐름 보기」(익명이 /flows/{slug}에서 흐름을 봄)를 켜거나 끈다(Admin 전용). 미리보기는 현재 값→새 값과 영향. 인자: enabled.",
+    "「공개 흐름 보기」(익명이 /flows/{slug}에서 흐름을 봄)를 켜거나 끈다. 미리보기는 현재 값→새 값과 영향. 인자: enabled.",
     ToggleArgs,
     scope="flow.admin",
     permission=FLOW_PUBLIC_VIEW,

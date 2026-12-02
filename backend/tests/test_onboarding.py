@@ -70,6 +70,18 @@ def test_new_tenant_has_existing_chat_config():
 
 
 @pytest.mark.django_db
+def test_onboarding_sets_brand_name_and_welcome_message_in_the_same_request():
+    """조직 만들기 요청 하나로 위젯 첫 화면이 채워진다 — 화면이 설정을 따로 저장하지 않는다(#534)."""
+    from apps.tenants.models import TenantConfig
+
+    r = _create(_client_for(_member()), name="한 번에 가게")
+
+    config = TenantConfig.objects.get(tenant_id=r.json()["tenant_id"])
+    assert config.brand_name == "한 번에 가게"
+    assert config.welcome_message == "안녕하세요. 무엇을 도와드릴까요?"
+
+
+@pytest.mark.django_db
 def test_without_ticket_is_rejected():
     r = _create(Client())
     assert r.status_code == 401

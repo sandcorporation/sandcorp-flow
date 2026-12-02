@@ -95,7 +95,7 @@ def takeover_session(request, session_id: str):
             return 404, {"detail": "Not found"}
 
         if session.ended_at is not None:
-            return 410, {"detail": "Session ended"}  # 사람이 대화를 마친 세션(#471) — 방문자가 더 보낼 수 없다
+            return 410, {"detail": "이미 끝난 대화입니다."}  # 사람이 대화를 마친 세션(#471) — 방문자가 더 보낼 수 없다
 
         active = active_escalation(session)
         mine = assignee_id(active) if active is not None else None

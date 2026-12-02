@@ -179,3 +179,104 @@ async def test_publish_answer_skips_ended_session(tenant_with_key, redis_subscri
     await publish_answer(sid, "정상 답")
     assert get_redis_message(pubsub) == {"type": "token", "content": "정상 답"}
     assert get_redis_message(pubsub) == {"type": "done"}
+
+
+# ── 턴 도중에 끝나거나 넘겨받은 상담(#528) ─────────────────────────────────────
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", [{"ended_at": "now"}, {"is_hitl": True}], ids=["ended", "taken_over"])
+async def test_tokens_stop_when_session_closes_during_the_turn(
+    client, tenant_with_key, fake_chat_llm, redis_subscribe, monkeypatch, change
+):
+    """느린 답을 기다리는 사이 상담이 끝나거나 넘어가면, 그 뒤 AI 토큰은 방문자 스트림에 나가지 않는다."""
+    import asyncio
+
+    from django.utils import timezone
+
+    from apps.agent.nodes import HITLResponse
+    from apps.chat.chat_task import chat_task
+    from apps.chat.models import ChatSession
+    from apps.chat.sse import publish_token
+    from tests.utils import get_redis_message
+
+    tenant, _ = tenant_with_key
+    session = await sync_to_async(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-528")
+    sid = str(session.id)
+    fake_chat_llm.override = lambda m: HITLResponse(response="늦은 AI 답", needs_hitl=False)
+
+    reached, go = asyncio.Event(), asyncio.Event()
+
+    async def slow_first_token() -> None:  # 모델이 첫 조각을 내기 전 — 사건으로 멈췄다 풀린다
+        reached.set()
+        await asyncio.wait_for(go.wait(), 10)
+
+    monkeypatch.setattr(fake_chat_llm, "_wait_or_raise", slow_first_token)
+    pubsub = redis_subscribe(f"session:{sid}")
+
+    turn = asyncio.create_task(chat_task.kiq(sid, "안녕하세요"))
+    await asyncio.wait_for(reached.wait(), 10)  # 턴이 돌고 있다
+    fields = {k: (timezone.now() if v == "now" else v) for k, v in change.items()}
+    await sync_to_async(ChatSession.objects.filter(id=session.id).update)(**fields)
+    go.set()
+    await (await asyncio.wait_for(turn, 10)).wait_result(timeout=10)
+
+    await sync_to_async(publish_token)(sid, "표지")  # 같은 채널은 순서대로 오므로 표지가 첫 메시지면 앞에 아무것도 안 나간 것
+    assert get_redis_message(pubsub) == {"type": "token", "content": "표지"}
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_tokens_flow_while_the_session_stays_open(tenant_with_key, fake_chat_llm, redis_subscribe):
+    """대조: 아무도 끼어들지 않으면 같은 턴이 토큰을 낸다."""
+    from apps.agent.nodes import HITLResponse
+    from apps.chat.chat_task import chat_task
+    from apps.chat.models import ChatSession
+    from tests.utils import get_redis_message
+
+    tenant, _ = tenant_with_key
+    session = await sync_to_async(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-528-open")
+    sid = str(session.id)
+    fake_chat_llm.override = lambda m: HITLResponse(response="정상 답", needs_hitl=False)
+    pubsub = redis_subscribe(f"session:{sid}")
+
+    sent = await chat_task.kiq(sid, "안녕하세요")
+    await sent.wait_result(timeout=10)
+
+    assert get_redis_message(pubsub)["type"] == "token"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_visitor_message_of_a_dropped_turn_reaches_the_console(client, tenant_with_key, redis_subscribe):
+    """보낸 순간엔 AI 상담이었는데 그 사이 상담원이 넘겨받아 버려진 턴 — 방문자 말이 콘솔로 message_id 와 함께 간다."""
+    from django.db.models.signals import post_save
+    from django.test import AsyncClient
+
+    from apps.chat.models import ChatMessage, ChatSession
+
+    tenant, _ = tenant_with_key
+    session = await sync_to_async(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-528-drop")
+
+    def take_over_after_save(sender, instance, created, **kw):
+        # 뷰가 방문자 말을 저장한 직후·큐에 넣기 전에 상담원이 넘겨받는 순간 — 진짜 저장 신호로 끼운다
+        if created and instance.role == ChatMessage.ROLE_USER:
+            ChatSession.objects.filter(id=instance.session_id).update(is_hitl=True)
+
+    post_save.connect(take_over_after_save, sender=ChatMessage, dispatch_uid="t528")
+    pubsub = redis_subscribe(f"hitl:{tenant.id}")
+    try:
+        resp = await AsyncClient().post(
+            "/api/chat/message",
+            data={"session_id": str(session.id), "content": "가게 몇 시에 열어요?"},
+            content_type="application/json",
+        )
+    finally:
+        post_save.disconnect(sender=ChatMessage, dispatch_uid="t528")
+    assert resp.status_code == 202
+
+    saved = await sync_to_async(ChatMessage.objects.get)(session=session, role="user")
+    from tests.utils import get_redis_message
+
+    assert get_redis_message(pubsub) == {
+        "type": "visitor_message", "session_id": str(session.id),
+        "content": "가게 몇 시에 열어요?", "message_id": str(saved.id),
+    }

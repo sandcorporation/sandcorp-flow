@@ -88,6 +88,8 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
     stream_kwargs: dict[str, Any]
     if existing:
         stream_kwargs = {"history": existing, "is_hitl": session.is_hitl}
+        if session.is_hitl:
+            stream_kwargs["agent_joined"] = await sync_to_async(_agent_joined)(session)
     else:
         stream_kwargs = {"welcome_message": config.welcome_message if config else ""}
     if config and config.brand_name:
@@ -123,12 +125,21 @@ def resolve_widget(request, slug: str, flow: str = ""):
         "flow_name": chat_flow.name if chat_flow else "",
         # 배포한 버전이 없는 기본 흐름이면 false — 위젯은 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다(#463).
         "ready": _flow_ready(chat_flow),
+        # 신원 확인을 쓰는 조직인가 — 위젯은 첫 연결이 실패했을 때 이 값이 true 일 때만 「?hash=값 이 필요합니다」를 보인다(#529).
+        "identity_required": bool(config and config.require_identity_verification),
     }
 
 
 def _flow_ready(flow: "Flow | None") -> bool:
     """답할 배포 버전이 있는가. 흐름이 아예 없는 옛 조직은 늘 플랫폼 기본 흐름으로 답하므로 준비된 것으로 본다."""
     return flow is None or flow.deployed_version_id is not None
+
+
+def _agent_joined(session: ChatSession) -> bool:
+    """활성 넘김을 상담원이 수락했는가(claimed — 넘겨받기로 만든 넘김도 claimed). 다시 붙은 위젯이 수락 상태를 잇는다(#529)."""
+    from apps.escalation.models import Escalation
+
+    return Escalation.objects.filter(session=session, status=Escalation.STATUS_CLAIMED).exists()
 
 
 def _flow_closed(session: ChatSession) -> bool:
@@ -171,8 +182,7 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
         # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다. 사유 코드는 문구와 따로 굳는다(#491).
         return 403, {"detail": "지금 열려 있지 않은 상담입니다.", "code": "flow_not_open"}
     if await sync_to_async(_flow_not_ready)(session):
-        # detail 은 위젯(transport.ts)이 이 글자로 「준비 중」을 가른다 — 위젯이 code 를 읽게 되면 한국어로 바꾼다(#491 메모).
-        return 403, {"detail": "Flow not ready", "code": "flow_not_ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
+        return 403, {"detail": "아직 준비 중인 상담입니다.", "code": "flow_not_ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
 
     if not await sync_to_async(allow_message)(
         str(session.tenant_id),
@@ -200,6 +210,6 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
         )
     else:
         from apps.chat.chat_task import dispatch_chat
-        await dispatch_chat(str(session.id), body.content)  # taskiq 워커로 1턴 enqueue(issue 194/195)
+        await dispatch_chat(str(session.id), body.content, str(saved.id))  # taskiq 워커로 1턴 enqueue(issue 194/195)
 
     return 202, {"status": "processing"}

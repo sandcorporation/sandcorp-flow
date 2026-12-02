@@ -33,7 +33,7 @@ export interface EventSourceLike {
   onerror: ((ev: unknown) => void) | null
 }
 
-/** 'closed' = 세션의 흐름이 닫혀(임베드 꺼짐·보관) 메시지가 막혔다(백엔드 403, #246). 'notready' = 아직 배포한 버전이 없다(403 Flow not ready, #463). */
+/** 'closed' = 세션의 흐름이 닫혀(임베드 꺼짐·보관) 메시지가 막혔다(백엔드 403, #246). 'notready' = 아직 배포한 버전이 없다(403 code=flow_not_ready, #463·#529). */
 export type PostResult = void | 'closed' | 'notready'
 
 export interface ChatTransport {
@@ -52,8 +52,9 @@ export const realTransport: ChatTransport = {
       body: JSON.stringify({ session_id: sessionId, content }),
     })
     if (res.status === 403) {
-      const body = await res.json().catch(() => null) as { detail?: string } | null
-      return body?.detail === 'Flow not ready' ? 'notready' : 'closed'
+      const body = await res.json().catch(() => null) as { detail?: string; code?: string } | null
+      // 사유는 code 로 가른다(#529). 옛 서버·캐시가 영어 detail 만 줄 때를 위해 한 판은 detail 도 본다.
+      return body?.code === 'flow_not_ready' || body?.detail === 'Flow not ready' ? 'notready' : 'closed'
     }
     if (!res.ok) throw new Error(`message post failed: ${res.status}`)
 

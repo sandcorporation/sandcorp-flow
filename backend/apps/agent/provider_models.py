@@ -52,7 +52,7 @@ def ensure_provider_url(base_url: str) -> None:
         import logging
 
         logging.getLogger(__name__).warning("provider base_url refused: %s", err)  # 해석 IP는 로그에만
-        raise ProviderError(f"Provider 주소를 쓸 수 없습니다: {user_message(err)}") from err
+        raise ProviderError(f"AI 모델 주소를 쓸 수 없습니다: {user_message(err)}") from err
 
 
 def _get(url: str, headers: dict[str, str] | None = None):
