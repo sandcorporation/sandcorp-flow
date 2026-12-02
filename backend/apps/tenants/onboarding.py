@@ -17,6 +17,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 
+from apps.core.db_errors import violated_constraint
 from apps.tenants.models import Membership, Tenant, User
 from apps.tenants.slug import is_valid_slug, normalize_slug
 
@@ -65,8 +66,10 @@ def create_tenant_for(user: User, name: str, slug: str) -> Membership:
             tenant.save(update_fields=["slug", "created_by"])
             ensure_default_flow(tenant.id)
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
-    except IntegrityError:
-        # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정).
+    except IntegrityError as exc:
+        # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).
+        if "slug" not in violated_constraint(exc):
+            raise
         raise OnboardingRejected("slug_taken") from None
 
 

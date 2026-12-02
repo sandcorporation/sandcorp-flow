@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING, Any
+from django.core.exceptions import ValidationError as DjangoValidationError
 from ninja import Router, Schema
 from django.http import StreamingHttpResponse
 from apps.chat.models import ChatSession, ChatMessage
@@ -138,7 +139,7 @@ async def send_message(request, body: MessageIn):
 
     try:
         session = await ChatSession.objects.aget(id=body.session_id, ended_at=None)
-    except ChatSession.DoesNotExist:
+    except (ChatSession.DoesNotExist, DjangoValidationError, ValueError):  # 비었거나 UUID 모양이 아닌 id 도 「세션 없음」(#459)
         return 404, {"detail": "Session not found"}
     if await sync_to_async(_flow_closed)(session):
         return 403, {"detail": "Flow not open"}  # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다

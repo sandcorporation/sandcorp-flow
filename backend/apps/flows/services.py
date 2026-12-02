@@ -23,6 +23,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.core.db_errors import violated_constraint
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
@@ -175,6 +176,8 @@ def create_flow(tenant_id: uuid.UUID, name: str, graph: JSON | None = None) -> F
             flow = Flow.objects.create(tenant_id=tenant_id, name=name)
             FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(EMPTY_GRAPH))
     except IntegrityError as exc:
+        if violated_constraint(exc) != "flow_unique_name_per_tenant":
+            raise  # 이름 유일 제약이 아닌 위반은 「이름 중복」이 아니다(#459)
         raise FlowServiceError(f"이름이 '{name}'인 흐름이 이미 있습니다.", code="duplicate_name") from exc
     return flow
 

@@ -3,7 +3,7 @@ from typing import List, Literal
 from ninja import Router, Schema
 from urllib.parse import urlencode
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -676,11 +676,16 @@ def operator_admin_invite(request, tenant_id: str):
     return 201, {"url": _invite_url(request, raw), "expires_at": invite.expires_at.isoformat()}
 
 
-@operator_router.delete("/tenants/{tenant_id}", response={204: None}, auth=operator_auth)
+@operator_router.delete("/tenants/{tenant_id}", response={204: None, 409: dict}, auth=operator_auth)
 def delete_tenant(request, tenant_id: str):
+    from django.db.models import ProtectedError
+
     from apps.tenants.purge import purge_tenant
 
-    purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    try:
+        purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    except ProtectedError:  # 지우는 내내 새 대화가 이어졌다 — 다시 시도하면 된다(#459)
+        return 409, {"detail": "지우는 동안 새 대화가 계속 생겨 끝내지 못했습니다. 잠시 뒤 다시 시도해 주세요."}
     return 204, None
 
 
@@ -1005,5 +1010,10 @@ def update_slug(request, body: SlugIn):
     if Tenant.objects.filter(slug__iexact=slug).exclude(id=tenant.id).exists():
         raise HttpError(400, "Slug already taken")
     tenant.slug = slug
-    tenant.save(update_fields=["slug"])
+    try:
+        with transaction.atomic():
+            tenant.save(update_fields=["slug"])
+    except IntegrityError:
+        # 위 검사는 iexact 라 두 요청이 겹칠 때만 닿는다 — DB 의 유일 제약(대소문자 구분)이 최종 판정(#459).
+        raise HttpError(400, "Slug already taken") from None
     return 200, {"slug": tenant.slug}
