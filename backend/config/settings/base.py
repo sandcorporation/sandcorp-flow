@@ -120,7 +120,7 @@ OPEN_ROUTER_DEFAULT_MODEL = os.environ.get("OPEN_ROUTER_DEFAULT_MODEL", "openrou
 OPEN_ROUTER_BASE_URL = os.environ.get("OPEN_ROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
 # 플랫폼 기본 Provider 폴백(OpenRouter LLM + ollama 임베딩)을 켤지 여부.
-# dev에서만 True(개발 편의), prod(GPU 없는 Oracle A1)는 False로 두어 Tenant가 자기
+# dev에서만 True(개발 편의), prod(GPU 없는 운영 서버(A1))는 False로 두어 Tenant가 자기
 # LLM·Embedding Provider를 설정하지 않으면 거부한다(ADR-0012). dev.py/prod.py에서 명시.
 # base 기본은 안전하게 False(미설정 환경에서 실수로 플랫폼 비용을 떠안지 않도록).
 PLATFORM_DEFAULT_PROVIDERS_ENABLED = False

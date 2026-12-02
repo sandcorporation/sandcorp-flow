@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 운영 nginx(nginx.oracle.conf)의 robots.txt·sitemap.xml 시험 (#286)과 없는 주소의 404 페이지(#368, nginx.conf 도).
+# 운영 nginx(nginx.prod.conf)의 robots.txt·sitemap.xml 시험 (#286)과 없는 주소의 404 페이지(#368, nginx.conf 도).
 # 실제 nginx:1.27-alpine 에 운영 conf 를 그대로 올려 상태·Content-Type·내용·지표 스니펫 미주입·기존 경로 회귀를 단언한다.
 #   bash scripts/test-nginx-seo.sh
 set -uo pipefail
@@ -20,7 +20,7 @@ chmod -R a+rX "$FIX"
 
 docker run -d --name nginx-seo-test -p "127.0.0.1:$PORT:80" \
   -e NGINX_ENVSUBST_FILTER='^(METRICS_|TRY_EMBED_)' -e TRY_EMBED_ORIGINS= -e METRICS_SNIPPET_URL=https://metrics.sandcorp.co.kr/m.js -e METRICS_SITE_KEY=flow \
-  -v "$PWD/backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro" \
+  -v "$PWD/backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" \
   -v "$PWD/backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro" \
   -v "$FIX/widget:/app/widget:ro" -v "$FIX/admin:/app/admin:ro" "$IMG" >/dev/null
 for _ in $(seq 1 40); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/terms" && break; sleep 0.25; done

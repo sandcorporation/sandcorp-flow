@@ -44,6 +44,22 @@ with warnings.catch_warnings():
     import langgraph.checkpoint.serde.jsonplus  # noqa: E402,F401
 
 
+# ── 일꾼마다 무거운 모듈을 시험 본문 밖에서 한 번 미리 불러온다(#521) ─────────────────
+@pytest.fixture(scope="session", autouse=True)
+def _preload_heavy_modules() -> None:
+    """xdist 일꾼은 프로세스마다 langchain·langgraph·trafilatura 의 첫 import·첫 호출 비용을 따로 치른다.
+
+    그 비용이 처음 닿은 시험의 본문 CPU 한도(1초)에 얹히지 않게 세션 픽스처(준비 단계 — 한도 밖)에서 먼저 낸다.
+    제품의 워커 시작 때 하는 것(`config.warmup.warm_up`)과 같고, 거기 없는 시험 쪽 첫 호출(웹 본문 추출)만 더한다.
+    """
+    from config.warmup import warm_up
+
+    warm_up()
+    from apps.rag.web import extract_main_content
+
+    extract_main_content("<html><body><main><p>예열</p></main></body></html>")
+
+
 # ── Celery eager execution ────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
@@ -471,7 +487,7 @@ def _extra_charged_cpu_seconds() -> float:
     """자식 프로세스 중 `RUSAGE_CHILDREN` 에 안 잡히는 몫이 있으면 여기서 더한다.
 
     예: multiprocessing forkserver 의 자식은 이 프로세스의 자식이 아니다 — 자식이 자기 사용량을
-    돌려주게 해서 합산한다 (codemit `tests/boot_process.py` 의 `charged_cpu_seconds`).
+    돌려주게 해서 합산한다 (다른 사내 저장소의 같은 방식).
     그런 것이 없으면 0.0 그대로 둔다.
     """
 
@@ -500,7 +516,7 @@ def pytest_runtest_makereport(
     spent = item.stash.get(_spent_key, None)
     if report.when == "call" and spent is not None:
         # junitxml 은 teardown 보고서의 user_properties 를 쓰고, pytest 는 보고서마다 item 의
-        # 목록을 복사한다 — item 과 report 양쪽에 넣어야 junit 에 남는다 (codemit #701).
+        # 목록을 복사한다 — item 과 report 양쪽에 넣어야 junit 에 남는다 (다른 사내 저장소에서 먼저 겪은 일).
         item.user_properties.append(("cpu_seconds", round(spent, 3)))
         report.user_properties.append(("cpu_seconds", round(spent, 3)))
         if _CPU_LIMIT_SECONDS > 0 and spent > _CPU_LIMIT_SECONDS and report.passed:

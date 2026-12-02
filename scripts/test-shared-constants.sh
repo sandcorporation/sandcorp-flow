@@ -15,7 +15,26 @@ BACKEND=(
   "TRY_TURNS TRY_SESSION_TURNS"
   "TRIAL_TURNS TRIAL_TURNS"
 )
+# 사슬 경계 때문에 export 로 빼지 않고 세 파일에 따로 둔 같은 말(#526): 「파일:상수이름」 셋이 같은 문자열이어야 한다.
+# 사람 넘김 안내 — 위젯(손님 화면)·상담 콘솔(손님에게 가는 안내)·시험 대화가 같은 말을 한다.
+SAME_TEXT=(
+  "widget/src/components/ChatWidget.tsx:WAITING_NOTICE admin/src/components/HitlTab.tsx:VISITOR_HANDOFF_NOTICE"
+  "admin/src/components/HitlTab.tsx:VISITOR_HANDOFF_NOTICE admin/src/components/TestPanel.tsx:HANDOFF_VISITOR_NOTICE"
+)
+text_of() {  # 파일:상수이름 → 그 상수의 작은따옴표 문자열(없으면 빈 줄)
+  sed -nE "s/^(export )?const ${2} = '(.*)'[[:space:]]*(\/\/.*)?$/\2/p" "$1" | head -n 1
+}
 rc=0
+for c in "${SAME_TEXT[@]}"; do
+  read -r x y <<<"$c"
+  tx="$(text_of "${x%%:*}" "${x##*:}")"; ty="$(text_of "${y%%:*}" "${y##*:}")"
+  if [ -z "$tx" ] || [ "$tx" != "$ty" ]; then
+    echo "✗ 같은 말이어야 하는 문자열이 다르거나 없다:" >&2
+    echo "  $x: $tx" >&2
+    echo "  $y: $ty" >&2
+    rc=1
+  fi
+done
 for c in "${CHECKS[@]}"; do
   read -r name a b <<<"$c"
   la="$(grep -E "^export const $name(: [^=]+)? = " "$a" || true)"
@@ -36,5 +55,5 @@ for c in "${BACKEND[@]}"; do
     rc=1
   fi
 done
-[ "$rc" = 0 ] && echo "✓ 공유 상수 일치(${#CHECKS[@]}건·서버 설정 ${#BACKEND[@]}건)"
+[ "$rc" = 0 ] && echo "✓ 공유 상수 일치(${#CHECKS[@]}건·같은 말 ${#SAME_TEXT[@]}쌍·서버 설정 ${#BACKEND[@]}건)"
 exit "$rc"

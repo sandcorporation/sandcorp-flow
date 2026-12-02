@@ -4,7 +4,7 @@
 Accepted (구현은 후속 — REQUEST.md "C")
 
 ## Context
-현재 모든 LLM 호출은 **플랫폼 단일 키**(`OPEN_ROUTER_API_KEY`)로 과금되고, Tenant는 `model_id` 문자열만 고른다. 임베딩은 **플랫폼 로컬 ollama bge-m3**(GPU)로 처리된다. 프로덕션 타깃은 **Oracle A1(Ampere ARM, GPU 없음)** 이라 로컬 GPU 임베딩이 불가능하고, 임베딩 비용을 플랫폼이 흡수하기도 부담스럽다. 목표는 **Tenant가 자기 LLM 비용을 부담**하는 것.
+현재 모든 LLM 호출은 **플랫폼 단일 키**(`OPEN_ROUTER_API_KEY`)로 과금되고, Tenant는 `model_id` 문자열만 고른다. 임베딩은 **플랫폼 로컬 ollama bge-m3**(GPU)로 처리된다. 프로덕션 타깃은 **운영 서버(A1)(Ampere ARM, GPU 없음)** 이라 로컬 GPU 임베딩이 불가능하고, 임베딩 비용을 플랫폼이 흡수하기도 부담스럽다. 목표는 **Tenant가 자기 LLM 비용을 부담**하는 것.
 
 임베딩 벡터는 **임베딩 모델이 정의한 벡터 공간**에 살며, 유사도 검색은 질의·저장 벡터가 같은 공간일 때만 동작한다. 트리거는 "차원 변경"이 아니라 **임베딩 모델 정체성 변경**이다(같은 1024라도 다른 모델이면 다른 공간 → 검색이 조용히 깨짐).
 
@@ -23,10 +23,10 @@ Accepted (구현은 후속 — REQUEST.md "C")
 - **per-Tenant 가변차원 벡터 인덱스**: Neo4j 벡터 인덱스는 (label, property)당 하나·고정 차원이라, 단일 전역 인덱스가 섞인 차원을 담을 수 없다 → **인덱스를 per-Tenant로 격리**(구현은 per-Tenant 라벨/프로퍼티).
 - **무중단 swap 재구축**: 옛 인덱스/벡터가 서빙되는 동안 새 인덱스에 재임베딩 → 원자적 swap → 옛것 폐기. `Graph Freshness=rebuilding`. 비동기(Celery). dual-write 전환 패턴 재사용.
 - **키 보안**: 저장 시 암호화(Fernet 등), API write-only(조회 시 마스킹). A1의 TENANT_KEY(HMAC용)와 별개.
-- **프로덕션 기본 폴백 없음**: Oracle A1엔 플랫폼 기본 임베딩이 없으므로 Tenant가 Embedding provider를 설정해야 인제스션·검색 가능 → **온보딩 필수 단계**. dev는 Custom 타입 기본을 로컬 컨테이너(fake-llm + ollama, OpenAI-호환)로 향하게 해 키 없이 동작.
+- **프로덕션 기본 폴백 없음**: 운영 서버(A1)엔 플랫폼 기본 임베딩이 없으므로 Tenant가 Embedding provider를 설정해야 인제스션·검색 가능 → **온보딩 필수 단계**. dev는 Custom 타입 기본을 로컬 컨테이너(fake-llm + ollama, OpenAI-호환)로 향하게 해 키 없이 동작.
 
 ## Considered Options
-- **플랫폼 흡수 로컬 임베딩 유지**: 기각. Oracle A1엔 GPU 없음 + 비용 부담.
+- **플랫폼 흡수 로컬 임베딩 유지**: 기각. 운영 서버(A1)엔 GPU 없음 + 비용 부담.
 - **임베딩 모델 핀 고정(bge-m3) + Tenant 키**: 기각. provider별 임베딩 모델이 제각각이라 모두에게 같은 임베딩 키를 강요하는 게 부자연스럽고, Tenant의 자유 선택을 막는다.
 - **단일 전역 벡터 인덱스 유지**: 기각. 섞인 차원을 담을 수 없다.
 - **다운타임 재구축**: 기각. 재구축 중 Local Search 불능.

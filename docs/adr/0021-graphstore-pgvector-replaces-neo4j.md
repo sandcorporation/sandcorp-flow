@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-prod(Oracle Ampere A1, 4코어/24GB, CPU 전용)에 backend·frontend·Postgres·Redis가 이미 떠 있는데,
+prod(운영 서버(Ampere A1), 4코어/24GB, CPU 전용)에 backend·frontend·Postgres·Redis가 이미 떠 있는데,
 Neo4j(JVM)까지 올리기엔 박스가 북적인다 — Neo4j는 고정 힙(ADR 직전 4G로 제한)을 잡는 가장 무거운
 입주자다. 게다가 Postgres를 향후 OCI Database with PostgreSQL(관리형)로 옮길 계획이라, 그래프/벡터가
 Postgres에 통합돼 있으면 이전이 단순해진다.
@@ -31,8 +31,8 @@ Postgres에 통합돼 있으면 이전이 단순해진다.
   구현이며 신규 배포는 처음부터 pg로 인제스션한다(데이터 이전 단계 불필요).
 
 ## Considered Options
-- **Oracle Autonomous DB(네이티브 VECTOR + SQL/PGQ)**: 기각. 저장을 박스 밖 관리형으로 빼는 이점은 있으나,
-  쿼리마다 네트워크 왕복 + wallet/드라이버 + 무거운 Oracle 테스트 컨테이너. "Postgres를 관리형으로" 계획엔
+- **관리형 오라클 DB(네이티브 VECTOR + SQL/PGQ)**: 기각. 저장을 박스 밖 관리형으로 빼는 이점은 있으나,
+  쿼리마다 네트워크 왕복 + wallet/드라이버 + 무거운 오라클 테스트 컨테이너. "Postgres를 관리형으로" 계획엔
   pgvector가 이식성(어떤 Postgres로도 lift-and-shift)에서 우월.
 - **per-Tenant 테이블 + HNSW**: 기각. 테넌트 데이터 크기는 확장되나 테넌트 **수**가 늘면 테이블 2×N개로
   카탈로그 bloat. 차원별 공유 테이블 + 테넌트 필터가 테이블 수를 차원 종류로 고정.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# oracle(Ampere A1) 무중단 배포 — Jenkins 잡 sandcorp-flow(공용 라이브러리 sandcorpDeploy의 deployScript)가 oracle 노드의
-# 잡 워크스페이스에서 부른다(ADR-0015·0036, jenkins-shared #9).
+# 운영 서버(Ampere A1) 무중단 배포 — 배포 잡(공용 라이브러리 deployFromBranch의 deployScript)가 운영 서버 노드의
+# 잡 워크스페이스에서 부른다(ADR-0015·0036, 공용 배포 라이브러리).
 #
 # 사용법(원격 A1에서): bash scripts/deploy.sh <git-sha>
 #   인자가 없으면 라이브러리가 넘기는 SANDCORP_IMAGE_SHA(이번에 올릴 이미지 sha)를 쓴다.
@@ -13,7 +13,7 @@
 #   - 배포 디렉터리 = Jenkins 잡 워크스페이스(파이프라인이 그 SHA를 체크아웃한 뒤 워크스페이스에서 부른다).
 #     호스트에 /home/jenkins/agent/workspace → /var/jenkins_home/workspace 심볼릭 링크 전제(상대 bind mount). docs/deployment.md
 #   - .env(SECRET_KEY·DB_PASSWORD·ALLOWED_HOSTS 등, 이름은 .env.prod.example) 호스트에 상주(이미지·git 제외)
-#   - docker-compose.prod.oracle.yml(이미지 GHCR 참조 + ${IMAGE_TAG} 핀)
+#   - docker-compose.prod.yml(이미지 GHCR 참조 + ${IMAGE_TAG} 핀)
 #
 # 무중단 원리: stateless 앱(api·worker·worker-chat)만 `docker rollout`으로 start-first 교체.
 # db·redis·nginx·events는 교체하지 않거나 짧은 재시작 허용(이벤트는 outbox/at-least-once
@@ -39,7 +39,7 @@ if ! docker rollout --help 2>&1 | grep -q 'Rollout new Compose'; then
   exit 1
 fi
 
-COMPOSE_FILE="docker-compose.prod.oracle.yml"
+COMPOSE_FILE="docker-compose.prod.yml"
 COMPOSE="docker compose -f $COMPOSE_FILE"
 
 # pull은 우리 앱 이미지(ghcr) 서비스만(#360). db·redis·nginx 기반 이미지는 compose에 태그@sha256로 고정돼 있고
@@ -135,7 +135,7 @@ $COMPOSE up -d --no-deps --remove-orphans events
 # 같으면 no-op이다. IMAGE_TAG는 nginx 정의에 안 들어가 api 태그만 바뀐 평범한 배포는 건드리지 않는다(무중단).
 echo "▶ nginx 설정 변경 확인"
 if ! $COMPOSE exec -T nginx cat /etc/nginx/nginx.conf 2>/dev/null \
-     | cmp -s - backend/nginx/nginx.oracle.conf; then
+     | cmp -s - backend/nginx/nginx.prod.conf; then
   echo "  변경 감지 → nginx 재생성"
   $COMPOSE up -d --no-deps --force-recreate nginx
 else

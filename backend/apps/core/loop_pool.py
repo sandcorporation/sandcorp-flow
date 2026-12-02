@@ -1,7 +1,7 @@
 """이벤트 루프 기본 스레드 풀 크기(#322).
 
 턴의 임베딩 HTTP(``sync_to_async(thread_sensitive=False)``)와 http_tool(``asyncio.to_thread``)은 루프의 **기본 풀**에서 돈다.
-파이썬 기본 크기는 ``min(32, CPU+4)``라 운영 oracle(4코어 → 8)에서 동시 턴이 8개를 넘으면 느린 외부 호출이 줄을 서고,
+파이썬 기본 크기는 ``min(32, CPU+4)``라 운영 운영 서버(4코어 → 8)에서 동시 턴이 8개를 넘으면 느린 외부 호출이 줄을 서고,
 그동안 kb 없는 턴의 단계도 풀 자리를 기다린다. 그래서 턴이 도는 모든 루프(taskiq 워커·api uvicorn·시험)에 같은 크기를 건다.
 
 크기는 ``LOOP_THREAD_POOL_SIZE``(기본 32) — taskiq ``--max-async-tasks``(운영 25)보다 작게 두지 않는다.

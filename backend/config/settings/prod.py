@@ -13,7 +13,7 @@ ALLOWED_HOSTS = [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 # NPM(Nginx Proxy Manager)이 TLS를 종단하고 http로 우리 nginx→api에 포워딩한다. 원 요청이
 # https였음을 X-Forwarded-Proto로 신뢰해야 request.is_secure()·build_absolute_uri()가 https로
-# 나온다. nginx.oracle.conf가 NPM의 X-Forwarded-Proto를 전달한다.
+# 나온다. nginx.prod.conf가 NPM의 X-Forwarded-Proto를 전달한다.
 # HTTPS 강제는 NPM 몫이다 — 앱은 리디렉션하지 않는다(SecurityMiddleware를 쓰지 않는다, #254).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
@@ -24,10 +24,10 @@ CSRF_COOKIE_SECURE = True
 # JWT API라 CSRF는 비필수지만, 프록시 도메인 출처를 명시(있으면 env로 주입; 예: https://chat.example.com).
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 
-# prod(GPU 없는 Oracle A1)는 플랫폼 기본 Provider를 끈다 — Tenant가 자기 LLM·Embedding
+# prod(GPU 없는 운영 서버(A1))는 플랫폼 기본 Provider를 끈다 — Tenant가 자기 LLM·Embedding
 # Provider를 설정해야 인제스션·챗·검색이 동작한다(ADR-0012, 온보딩 필수).
 PLATFORM_DEFAULT_PROVIDERS_ENABLED = False
 # 테넌트 URL은 공용 주소만(#108 SSRF). env로 바꾸지 못하게 고정한다.
 OUTBOUND_PRIVATE_ALLOWED = False
-# 클라이언트 → NPM → nginx(oracle) → api: 두 프록시가 X-Forwarded-For를 덧붙인다(#41 온보딩 IP 레이트리밋).
+# 클라이언트 → NPM → nginx(운영 서버) → api: 두 프록시가 X-Forwarded-For를 덧붙인다(#41 온보딩 IP 레이트리밋).
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "2"))

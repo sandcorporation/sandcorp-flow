@@ -1,6 +1,6 @@
 """GlitchTip 연동 확인(#308) — `GlitchTipOnboardingTest` 를 보내고 그 예외로 끝난다.
 
-운영: `docker compose -f docker-compose.prod.oracle.yml exec -T api python manage.py glitchtip_test`
+운영: `docker compose -f docker-compose.prod.yml exec -T api python manage.py glitchtip_test`
 이벤트를 먼저 capture·flush 한 뒤 다시 던진다 — 관리 명령의 예외는 SDK 가 스스로 잡지 않고,
 프로세스가 바로 끝나면 보내는 중인 이벤트를 잃기 때문이다.
 """
