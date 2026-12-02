@@ -1,4 +1,4 @@
-# 운영 서버(Ampere A1, arm64, GPU 없음) prod 배포 — GHCR 이미지를 pull만 한다(빌드 안 함).
+# 운영 서버 prod 배포 — GHCR 이미지를 pull만 한다(빌드 안 함).
 # GitHub Actions가 이미지를 빌드하고 배포 잡은 production 승격 이미지만 운영 서버에 배포한다(ADR-0037).
 #
 # - 모든 backend 서비스(api·worker·worker-chat·events)는 같은 sandcorp-flow-api 이미지.
@@ -8,7 +8,7 @@
 # - 무중단: api·worker·worker-chat만 `docker rollout`(start-first). db·redis·nginx는 싱글톤.
 # - ollama·paddle 없음(per-Tenant Provider/Vision OCR). collectstatic 없음(STATIC_ROOT 미사용).
 #
-# 사전 준비(A1): `docker network create proxy` (NPM과 공유), .env, GHCR login(read:packages).
+# 사전 준비: `docker network create proxy` (NPM과 공유), .env, GHCR login(read:packages).
 # 이미지 태그: deploy.sh가 IMAGE_TAG=<git-sha>로 핀(롤백 = 옛 sha 재실행).
 
 x-backend: &backend
@@ -73,7 +73,7 @@ services:
 
   api:
     <<: *backend
-    # uvicorn ASGI(전면 async, ADR-0022). A1 메모리 제약상 워커 2(async라 워커당 동시 다수 SSE 처리).
+    # uvicorn ASGI(전면 async, ADR-0022). 메모리 제약상 워커 2(async라 워커당 동시 다수 SSE 처리).
     # --lifespan off: Django ASGI는 lifespan을 거절하며 ValueError를 오류 로그로 남긴다(GlitchTip 115, #310). lifespan은 쓰지 않는다.
     command: uvicorn config.asgi:application --lifespan off --host 0.0.0.0 --port 8000 --workers 2
     environment:
@@ -98,7 +98,7 @@ services:
 
   worker:
     <<: *backend
-    # 기본 concurrency=호스트 코어 수(A1 4)라 자식 4개가 상주한다 → 2로 고정(배치는 인입 몇 건뿐인 베타).
+    # 기본 concurrency=호스트 코어 수라 코어만큼 자식이 상주한다 → 2로 고정(배치는 인입 몇 건뿐인 베타).
     command: celery -A config.celery worker --loglevel=info --concurrency=2
     healthcheck:
       # 생존 신호 파일(apps/core/heartbeat.py, 15초 주기)이 90초 안에 갱신됐는지. unhealthy 는 redis 키가 끊긴 것과 같은 뜻이라
@@ -189,8 +189,8 @@ services:
 
   nginx:
     image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
-    # 호스트 포트로 노출 → NPM이 <A1 호스트>:${NGINX_PORT}로 포워딩한다(공유 네트워크 불필요).
-    # 이 포트는 운영 서버 보안목록에 열지 말 것 — 같은 호스트의 NPM만 접근한다.
+    # 호스트 포트로 노출 → NPM이 <호스트>:${NGINX_PORT}로 포워딩한다(공유 네트워크 불필요).
+    # 이 포트는 외부에 열지 말 것 — 같은 호스트의 NPM만 접근한다.
     ports:
       - "172.17.0.1:${NGINX_PORT:-8080}:80"
     volumes:
