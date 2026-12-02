@@ -684,6 +684,36 @@ def suspend_tenant(request, tenant_id: str):
     return _tenant_out(tenant, admins)
 
 
+class ReactivateIn(Schema):
+    reason: str = ""
+
+
+@operator_router.patch(
+    "/tenants/{tenant_id}/reactivate", response={200: TenantOut, 409: dict}, auth=operator_auth
+)
+def reactivate_tenant(request, tenant_id: str, body: ReactivateIn):
+    """정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.
+    되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409."""
+    from django.utils import timezone
+
+    from apps.events.models import EventStore
+
+    reason = body.reason.strip()
+    now = timezone.now()
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().get(pk=_operator_tenant_or_404(tenant_id).pk)
+        if tenant.is_active:
+            return 409, {"detail": "정지된 조직이 아닙니다.", "code": "tenant_not_suspended"}
+        tenant.is_active = True
+        tenant.save(update_fields=["is_active"])  # 정지와 같이 그 사이 바뀐 칸을 덮지 않는다(#456)
+        EventStore.objects.create(
+            type="tenant.reactivated", aggregate_id=str(tenant.id), tenant_id=str(tenant.id), occurred_at=now,
+            payload={"by": request.auth.username, "reason": reason, "at": now.isoformat()},
+        )
+    admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
+    return _tenant_out(tenant, admins)
+
+
 class AdminInviteOut(Schema):
     url: str
     expires_at: str

@@ -428,7 +428,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 | `POST /api/auth/webhook` | HMAC 서명(`X-Sandcorp-Signature`) | sandcorp-auth 웹훅 — `user.deleted`: 사용자·멤버십·세션 삭제(ADR-0028 「탈퇴」), `user.merged {from_sub, to_sub}`: from 사용자의 멤버십·작성 기록을 to로 옮기고 from 행 삭제(「계정 합치기」, 손으로는 `manage.py merge_auth_user --from-sub X --to-sub Y [--dry-run]`) |
 | `POST /api/operator/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / Operator | Flow 세션 회전·폐기 |
 | `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 겹쳐도 된다(#402) — 목록(`GET`)의 `slug`로 구분 |
-| `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·Admin 초대·삭제. 넷 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
+| `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `PATCH …/{id}/reactivate` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·되살리기(본문 `{reason}`, 정지 안 된 조직은 409 `tenant_not_suspended`, 되살린 사람·시각·사유는 `event_store` 의 `tenant.reactivated` 로 남는다, #554)·Admin 초대·삭제. 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
 | `GET /.well-known/oauth-protected-resource` | 없음 | 보호 리소스 메타데이터(RFC 9728) |
 | `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기 |
 | `GET /api/tenant/members/` · `PATCH …/{id}/role` · `PATCH …/{id}/deactivate` · `GET …/me` | 멤버(관리는 Admin) / TENANT_KEY | 팀원 목록·역할·비활성화(마지막 Admin 보호) |
