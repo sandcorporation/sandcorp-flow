@@ -55,7 +55,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
     expect(await findCard('ai1')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /고쳐 보기/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /체험해 보기/ })).toBeNull()
     await waitFor(() => expect(fake.calls.some((c) => c.path.endsWith('/api/try/node-schema/'))).toBe(true))
     const paths = new Set(fake.calls.map((c) => `${c.method} ${c.path.replace(/^.*\/api\//, '/api/')}`))
     expect(paths).toEqual(new Set(['GET /api/try/templates/sandcorp_home/', 'GET /api/try/node-schema/', 'GET /api/try/session/']))

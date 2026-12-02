@@ -74,14 +74,14 @@ describe('Privacy·Terms — 틀린 말·개발 낱말 (#550)', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('비밀번호는 저장하지 않습니다')
     expect(text).not.toMatch(/암호화 저장|지식그래프|Provider|임베딩/)
-    expect(text).toContain('올린 문서로 답하기·검색')
+    expect(text).toContain('지식으로 답하기·검색')
     expect(text).toContain('AI 모델·문서 색인 공급자')
   })
 
   it('이용약관에 지식그래프가 없다', () => {
     const { container } = render(<Terms />)
     expect(container.textContent).not.toContain('지식그래프')
-    expect(container.textContent).toContain('올린 문서로 답하기')
+    expect(container.textContent).toContain('지식으로 답하기')
   })
 })
 

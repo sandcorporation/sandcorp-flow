@@ -13,7 +13,7 @@ for (const width of [390, 768, 1200]) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`${ADMIN_URL}/admin-ui/try?embed=1&template=home`)
     await expect(page.locator('.react-flow__node').first()).toBeVisible() // 방문 즉시 편집기(#195) — 버튼 없음
-    await expect(page.getByRole('button', { name: /고쳐 보기/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /체험해 보기/ })).toHaveCount(0)
     await expect(page.getByRole('banner')).toHaveCount(0)
     await expect(page.getByText('Sandcorp Flow 체험')).toHaveCount(0)
     expect(await noOverflow(page)).toBe(true)

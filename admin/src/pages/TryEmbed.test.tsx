@@ -53,11 +53,11 @@ describe('사이트에 붙이기 — 템플릿 고르기', () => {
     expect(screen.queryByText('Sandcorp Flow 체험')).toBeNull()
   })
 
-  it('template=home 이면 홈 편집기가 곧바로 열리고 세션을 만들지 않는다(#195 — 「고쳐 보기 시작」 없음)', async () => {
+  it('template=home 이면 홈 편집기가 곧바로 열리고 세션을 만들지 않는다(#195 — 「체험 시작」 단추 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
     expect(await findCard('start')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /고쳐 보기/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /체험해 보기/ })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Sandcorp Flow 체험' })).toBeNull()
     await waitFor(async () => expect((await fake.statuses()).some((c) => c.path === '/api/try/session/')).toBe(true))
     expect(fake.calls.filter((c) => c.method === 'POST' && c.path === '/api/try/sessions/')).toHaveLength(0)
@@ -67,7 +67,7 @@ describe('사이트에 붙이기 — 템플릿 고르기', () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1')
     await screen.findByRole('heading', { name: 'Sandcorp 홈 상담' })
-    expect(screen.getAllByRole('link', { name: /^(?!이어서).*고쳐 보기$/ })).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: /^(?!이어서).*체험해 보기$/ })).toHaveLength(2)
   })
 })
 
@@ -75,7 +75,7 @@ describe('사이트에 붙이기 — 체험 편집기', () => {
   it('SPA 이동으로 쿼리가 사라져도 사이트에 붙이기가 이어진다: 머리줄 없음, 「이 흐름으로 가입」은 새 탭', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderAt('/try?embed=1')
-    await userEvent.click(await screen.findByRole('link', { name: /이어서 고쳐 보기/ }))
+    await userEvent.click(await screen.findByRole('link', { name: /이어서 체험하기/ }))
     const signup = await screen.findByRole('link', { name: '이 흐름으로 가입' })
     expect(screen.getByTestId('where')).toHaveTextContent('/try/flow/f1')
     expect(screen.getByTestId('where')).not.toHaveTextContent('embed')
