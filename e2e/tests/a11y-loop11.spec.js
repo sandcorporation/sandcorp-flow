@@ -315,3 +315,51 @@ test.describe('체험 첫 진입(#641)', () => {
     await expect(page.getByText('문서·연결 제외')).toBeVisible()
   })
 })
+
+test.describe('승인할 관리자가 없는 대기 요청(#635)', () => {
+  const REASON = '요청자 말고 승인할 관리자가 없습니다.'
+  /** 승인 필요를 켜고 요청한 뒤 다른 관리자를 팀원으로 내린 조직. */
+  async function stuck(name) {
+    const ctx = await prepareDemo(name)
+    const ok = async (res) => { expect((await res).ok()).toBeTruthy(); return (await res).json() }
+    await ok(ctx.api.patch('/api/tenant/config/', { data: { deploy_requires_approval: true } }))
+    const saved = await ok(ctx.api.post(`/api/tenant/flows/${ctx.flow.id}/versions/`, { data: { note: '승인 받을 버전' } }))
+    const { request: pending } = await ok(ctx.api.post(`/api/tenant/flows/${ctx.flow.id}/deploy/`, { data: { version: saved.version.number } }))
+    const members = await ok(ctx.api.get('/api/tenant/members/'))
+    const second = members.find((m) => m.name.includes('둘째'))
+    await ok(ctx.api.patch(`/api/tenant/members/${second.id}/role`, { data: { role: 'member' } }))
+    return { ...ctx, pending, version: saved.version.number }
+  }
+
+  /** 이유를 듣고 → 설정에서 끄고 → 다시 배포한다. `act` 가 누르는 길(키보드·터치)이다. */
+  async function recover(page, act, ctx) {
+    await openMemberSession(page, ADMIN_URL, ctx.tenant.token, 'tenant/flows')
+    const approve = page.getByRole('button', { name: '승인', exact: true })
+    await expect(approve).toHaveAccessibleDescription(REASON)
+    await expect(approve).toHaveAttribute('aria-disabled', 'true')
+    await act(page.getByRole('link', { name: '「승인 필요」 설정 열기' }))
+    const box = page.getByLabel('배포에 관리자 승인 필요')
+    await expect(box).toHaveAccessibleDescription(new RegExp(REASON))
+    await act(box, 'Space')
+    await act(page.getByRole('button', { name: '저장', exact: true }))
+    await expect(page.getByText(REASON)).toHaveCount(0)
+    await page.goto(`${ADMIN_URL}/admin-ui/tenant/flows/${ctx.flow.id}`)
+    await act(page.getByRole('button', { name: '배포', exact: true }))
+    await act(page.getByRole('button', { name: '가짜 API 그대로 배포' }))
+    await expect.poll(async () => (await (await ctx.api.get(`/api/tenant/flows/${ctx.flow.id}/`)).json()))
+      .toMatchObject({ flow: { deployed_version: ctx.version }, pending_request: null })
+  }
+
+  test('키보드: 이유를 듣고 설정을 끈 뒤 다시 배포한다 — 본인 승인은 계속 거절된다', async ({ page }) => {
+    const ctx = await stuck('Loop11 Shortage Keys')
+    expect((await ctx.api.post(`/api/tenant/deploy-requests/${ctx.pending.id}/approve/`, { data: {} })).status()).toBe(403)
+    await recover(page, (target, key = 'Enter') => target.press(key), ctx)
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+    test('터치: 이유를 알고 설정을 끈 뒤 다시 배포한다', async ({ page }) => {
+      await recover(page, (target) => target.tap(), await stuck('Loop11 Shortage Touch'))
+    })
+  })
+})

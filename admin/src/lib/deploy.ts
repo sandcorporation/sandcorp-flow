@@ -19,7 +19,10 @@ export function deployAction(i: {
   return { label, mode, disabled: false, reason: '' }
 }
 
-export function approveState(i: { canApprove: boolean; isMine: boolean }): ButtonState {
+export const APPROVER_SHORTAGE = '요청자 말고 승인할 관리자가 없습니다.'
+
+export function approveState(i: { canApprove: boolean; isMine: boolean; shortage?: boolean }): ButtonState {
+  if (i.shortage) return { disabled: true, reason: APPROVER_SHORTAGE }
   if (!i.canApprove) return { disabled: true, reason: '승인은 관리자만 할 수 있습니다.' }
   if (i.isMine) return { disabled: true, reason: '본인이 올린 요청은 다른 관리자가 승인해야 합니다.' }
   return { disabled: false, reason: '' }

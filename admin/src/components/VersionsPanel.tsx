@@ -4,7 +4,7 @@ import { appsFlowsApiFlowsDeploy, appsFlowsApiFlowsRollback, appsFlowsApiFlowsSa
 import type { DeployRequestOut, VersionOut } from '../generated/model'
 import { HttpError } from '../mutator'
 import { focusResult } from '@/lib/focus'
-import { deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
+import { APPROVER_SHORTAGE, deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
 import { demoSteps, type DemoStep } from '@/lib/deployDemo'
 import { useVersionJobs, type VersionJobs } from '@/lib/useVersionJobs'
 import DeployConfirm from './DeployConfirm'
@@ -96,9 +96,10 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     setConfirming(null)
     return run(async () => {
       const r = await appsFlowsApiFlowsDeploy(flowId, { version }) // failure-ok: run() 이 catch 해 문구를 보인다
-      const deployed = (r.data as unknown as { deployed: boolean }).deployed
+      const { deployed, request } = r.data as unknown as { deployed: boolean; request?: { approver_shortage?: boolean } | null }
       requestInfo.current = !deployed
-      return deployed ? `v${version} 배포를 마쳤습니다.` : `v${version} 배포를 요청했습니다. 다른 관리자의 승인을 기다립니다.`
+      if (deployed) return `v${version} 배포를 마쳤습니다.`
+      return `v${version} 배포를 요청했습니다. ${request?.approver_shortage ? APPROVER_SHORTAGE : '다른 관리자의 승인을 기다립니다.'}`
     }, '배포하지 못했습니다.')
   }
   // 배포할 버전에서 예제용 가짜 API 를 부르는 HTTP 도구 단계의 이름을 모은다. 서버도 막지 않으니(#131) 확인창이 알린다.

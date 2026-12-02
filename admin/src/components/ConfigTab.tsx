@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { APPROVER_SHORTAGE } from '@/lib/deploy'
 import { useSearchParams } from 'react-router-dom'
 import { getTenantConfig, updateTenantConfig, resetTenantKey, updateTenantSlug, fetchProviderModels, quickSetupOpenAI } from '../api'
 import type { FlowOut, TenantConfigOut } from '../generated/model'
@@ -633,11 +634,12 @@ export default function ConfigTab() {
         <div className="space-y-2">
           <label className={`flex items-center gap-2 text-sm ${isAdmin ? 'cursor-pointer' : 'opacity-60'}`}>
             <input type="checkbox" className="h-4 w-4 rounded border-input" disabled={!isAdmin} checked={!!config.deploy_requires_approval}
-              aria-invalid={approvalError ? true : undefined} aria-describedby={approvalError ? 'approval-error' : undefined}
+              aria-invalid={approvalError ? true : undefined} aria-describedby={approvalError ? 'approval-error' : config.deploy_approver_shortage ? 'approver-shortage' : undefined}
               onChange={e => { setApprovalError(''); setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked })) }} />
             배포에 관리자 승인 필요
           </label>
           <InfoTip label="배포 승인 안내">켜면 「배포」가 「배포 요청」으로 바뀌고, 요청한 사람이 아닌 다른 관리자가 승인해야 손님 대화에 적용됩니다. 되돌리기는 승인 없이 바로 됩니다.</InfoTip>
+          {config.deploy_approver_shortage && <p id="approver-shortage" role="alert" className={errorCls}>{APPROVER_SHORTAGE} 「승인 필요」를 끄고 저장한 뒤 다시 배포하세요.</p>}
           {approvalError && <p id="approval-error" ref={approvalErrorRef} tabIndex={-1} role="alert" className={`${errorCls} outline-none`}>{approvalError}</p>}
           {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
         </div>

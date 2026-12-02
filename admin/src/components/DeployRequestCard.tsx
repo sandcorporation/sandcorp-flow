@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { appsFlowsApiDeployRequestsApprove, appsFlowsApiDeployRequestsReject } from '../generated/endpoints/flows/flows'
 import type { DeployRequestOut } from '../generated/model'
 import { HttpError } from '../mutator'
@@ -29,7 +30,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
 }) {
   const own = useRequestJob()
   const { inFlight, busy, setBusy, error, setError, refreshFailed, setRefreshFailed, confirming, setConfirming } = shared ?? own
-  const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me) })
+  const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me), shortage: !!request.approver_shortage })
   const rootRef = useRef<HTMLDivElement>(null)
   const reasonId = `deploy-request-reason-${request.id}`
   const openerRef = useRef<HTMLElement | null>(null)
@@ -98,6 +99,8 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
           onClick={() => { if (!busy && canApprove) void decide('reject') }}>거절</Button>
       </div>
       {approve.reason && <p id={reasonId} className="text-xs text-muted-foreground">{approve.reason}</p>}
+      {/* 승인할 사람이 없는 요청은 기다려도 풀리지 않는다 — 관리자에게 푸는 곳을 준다(#635). 본인 승인은 그대로 막는다. */}
+      {request.approver_shortage && canApprove && <Link to="/tenant/config?section=deploy" className="block w-fit py-1 text-xs font-medium underline decoration-primary decoration-2 underline-offset-4">「승인 필요」 설정 열기</Link>}
       {confirming && <DeployConfirm version={request.version} mode="승인" demo={confirming} untested={false} busy={busy} confirmLabel="가짜 API 그대로 승인"
         onConfirm={() => void decide('approve')} onCancel={cancelConfirm} scope={rootRef.current} />}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

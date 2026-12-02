@@ -4,7 +4,7 @@ import type { FlowGraph, FlowError } from './lib/flowGraph'
 import nodeSchema from './lib/__fixtures__/nodeSchema.json'
 
 export type FakeVersion = { number: number; note: string; created_by_name: string | null; created_at: string; deployed?: boolean; hash?: string }
-export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_id: string | null; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string }
+export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_id: string | null; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string; approver_shortage?: boolean }
 
 export type Call = { method: string; path: string; body: any; init?: RequestInit }
 
@@ -37,6 +37,8 @@ export function fakeFlowsApi(opts: {
   graphs?: Record<number, FlowGraph>
   deployedVersion?: number | null
   requiresApproval?: boolean
+  /** 새 배포 요청에 「승인할 다른 관리자 없음」(#627)을 싣는다. */
+  approverShortage?: boolean
   pending?: FakeRequest | null
   /** GET /deploy-requests/ 가 돌려줄 목록(상태 필터를 따른다). */
   requests?: FakeRequest[]
@@ -68,7 +70,7 @@ export function fakeFlowsApi(opts: {
   const flowList = () => (listed ??= [...(opts.flows ?? [flowOut()])])
   const flowOut = () => ({ id: 'f1', name: '기본 흐름', is_public: false, embed_key: 'abcd1234', embed_enabled: false, embed_path: '/chatbot/acme/abcd1234/', embed_origins: [], deployed_version: st.deployed, updated_at: '2026-10-01T09:00:00Z', has_pending_request: st.pending !== null, carried_test_turns: st.carried })
   const versionOut = (v: FakeVersion) => ({ hash: `h${v.number}`, ...v, deployed: v.number === st.deployed })
-  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_id: ME_ID, requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z' })
+  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_id: ME_ID, requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z', approver_shortage: !!opts.approverShortage })
   let turnNo = 0
   let createdGraph: FlowGraph | null = null // POST sessions/ 가 실어 받은 그래프
   let created: { flow_id: string; template: string; turns_remaining: number } | null = null // POST sessions/ 가 만든 세션(쿠키 흉내)
