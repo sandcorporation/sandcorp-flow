@@ -14,6 +14,13 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 os.environ.setdefault("TASKIQ_INMEMORY", "1")  # taskiq chat 태스크를 인라인 실행(issue 190)
 
 
+def pytest_configure(config) -> None:
+    """`transaction=True` 시험 뒤의 flush 를 바뀐 표만 지우는 것으로 바꾼다(#561, tests/fast_flush.py)."""
+    import fast_flush
+
+    fast_flush.install()
+
+
 def _new_loop_with_pool() -> asyncio.AbstractEventLoop:
     """시험 루프에도 운영과 같은 기본 스레드 풀 크기를 건다(#322, apps.core.loop_pool) — CPU 수에 따라 결과가 갈리지 않게."""
     from apps.core.loop_pool import install_loop_thread_pool
@@ -44,10 +51,10 @@ with warnings.catch_warnings():
     import langgraph.checkpoint.serde.jsonplus  # noqa: E402,F401
 
 
-# ── 일꾼마다 무거운 모듈을 시험 본문 밖에서 한 번 미리 불러온다(#521) ─────────────────
+# ── 무거운 모듈을 시험 본문 밖에서 한 번 미리 불러온다(#521) ───────────────────────
 @pytest.fixture(scope="session", autouse=True)
 def _preload_heavy_modules() -> None:
-    """xdist 일꾼은 프로세스마다 langchain·langgraph·trafilatura 의 첫 import·첫 호출 비용을 따로 치른다.
+    """langchain·langgraph·trafilatura 의 첫 import·첫 호출 비용을 시험 본문 밖에서 치른다.
 
     그 비용이 처음 닿은 시험의 본문 CPU 한도(1초)에 얹히지 않게 세션 픽스처(준비 단계 — 한도 밖)에서 먼저 낸다.
     제품의 워커 시작 때 하는 것(`config.warmup.warm_up`)과 같고, 거기 없는 시험 쪽 첫 호출(웹 본문 추출)만 더한다.
@@ -58,6 +65,20 @@ def _preload_heavy_modules() -> None:
     from apps.rag.web import extract_main_content
 
     extract_main_content("<html><body><main><p>예열</p></main></body></html>")
+
+
+# ── 시험 DB 지우기가 남은 연결을 기다리지 않게 ─────────────────────────────────
+@pytest.fixture(scope="session")
+def django_db_setup(django_db_setup, django_db_blocker):
+    """스레드가 쥔 DB 연결이 남으면 끝의 DROP DATABASE 가 Postgres 에서 5초를 기다리다 실패한다(#561) — 먼저 끊는다."""
+    yield
+    from django.db import connection
+
+    with django_db_blocker.unblock(), connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
 
 
 # ── Celery eager execution ────────────────────────────────────────────────────
