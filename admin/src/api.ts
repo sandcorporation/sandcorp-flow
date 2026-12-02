@@ -394,15 +394,18 @@ export async function claimEscalation(escalationId: string) {
 }
 /** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398).
  *  화면 버튼 동작의 runAction 과 같은 settle 을 쓴다(#413). */
-async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
+async function escalationAction<X extends object = Record<never, never>>(
+  call: () => Promise<{ status: number }>, extra?: (value: { status: number }) => X,
+): Promise<{ status: number; ok: boolean } & Partial<X>> {
   const r = await settle(call)
-  return { status: r.status, ok: r.ok }
+  return { status: r.status, ok: r.ok, ...(r.ok && extra ? extra(r.value) : {}) } as { status: number; ok: boolean } & Partial<X>
 }
 /** 보낸 말의 id(`messageId`)도 돌려준다 — 대화 재조회와 id 로 합친다(#507). */
-export async function sendEscalationMessage(escalationId: string, content: string): Promise<{ status: number; ok: boolean; messageId?: string }> {
-  const r = await settle(() => appsEscalationApiSendMessage(escalationId, { content }))
-  const body = r.ok ? (r.value as { data?: { message_id?: string } }).data : undefined
-  return { status: r.status, ok: r.ok, messageId: body?.message_id || undefined }
+export async function sendEscalationMessage(escalationId: string, content: string) {
+  return escalationAction(
+    () => appsEscalationApiSendMessage(escalationId, { content }),
+    (r) => ({ messageId: (r as { data?: { message_id?: string } }).data?.message_id || undefined }),
+  )
 }
 export async function resolveEscalation(escalationId: string) {
   return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
