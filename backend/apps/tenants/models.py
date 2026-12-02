@@ -215,6 +215,7 @@ class RefreshToken(models.Model):
     token_hash = models.CharField(max_length=64, unique=True)
     family_expires_at = models.DateTimeField()
     used = models.BooleanField(default=False)
+    used_at = models.DateTimeField(null=True, blank=True)  # 소비 시각 — 유예 창(겹친 정상 요청) 판정 (#592)
     revoked = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

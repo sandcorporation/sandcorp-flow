@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 
 from apps.tenants.models import Tenant
 
+from tests.utils import expire_refresh_grace
 from tests.race_helpers import Checkpoint, Rendezvous, Worker, run_together, wait_blocked_or_done
 
 
@@ -40,8 +41,10 @@ def test_rotate_locks_the_row_before_it_consumes_it():
 
 
 @pytest.mark.django_db(transaction=True)
-def test_two_rotations_of_the_same_token_at_once_issue_only_one_and_count_as_reuse():
-    from apps.tenants.refresh_tokens import RefreshRejected, rotate
+def test_two_rotations_of_the_same_token_at_once_both_succeed_and_keep_the_family():
+    """탭 둘이 같은 refresh 로 동시에 새로고침해도 둘 다 성공하고 계보가 유지된다(#592, #569 회귀)."""
+    from apps.tenants.models import RefreshToken
+    from apps.tenants.refresh_tokens import rotate
 
     op, raw = _session()
     both = Rendezvous(2)  # 검사와 소비 사이에서 만난다 — 잠금이 없으면 둘 다 안 쓴 토큰을 본다
@@ -51,11 +54,28 @@ def test_two_rotations_of_the_same_token_at_once_issue_only_one_and_count_as_reu
 
     workers = run_together(attempt, attempt)
 
-    assert sorted(type(w.error).__name__ for w in workers) == ["NoneType", RefreshRejected.__name__]
-    winner = next(w.result for w in workers if w.error is None)
-    assert _alive(op) == 0  # 두 번째는 재사용 — 계보를 통째로 폐기한다
+    assert [w.error for w in workers] == [None, None]
+    new_tokens = [w.result[1] for w in workers]
+    assert new_tokens[0] != new_tokens[1]
+    assert _alive(op) == 2 and not RefreshToken.objects.filter(operator=op, revoked=True).exists()
+    for token in new_tokens:  # 두 새 토큰 모두 회전 가능하다
+        rotate(token)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_reuse_outside_the_grace_still_revokes_the_family_after_a_rotation_race():
+    from apps.tenants.refresh_tokens import RefreshRejected, rotate
+    from tests.utils import expire_refresh_grace
+
+    op, raw = _session()
+    _, winner = rotate(raw)
+    expire_refresh_grace()
+
     with pytest.raises(RefreshRejected):
-        rotate(winner[1])
+        rotate(raw)
+    assert _alive(op) == 0
+    with pytest.raises(RefreshRejected):
+        rotate(winner)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -66,6 +86,7 @@ def test_a_revocation_during_a_rotation_also_revokes_the_new_token(revoker):
 
     op, first = _session()
     _, current = refresh_tokens.rotate(first)
+    expire_refresh_grace()  # first 의 재사용은 유예 밖 — 도난 정황(#592)
     revoke = {
         "logout": lambda: refresh_tokens.revoke_session(current),
         "reuse_of_an_older_token": lambda: _rejected(first),
