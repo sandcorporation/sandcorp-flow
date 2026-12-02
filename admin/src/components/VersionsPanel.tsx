@@ -3,7 +3,7 @@ import { Eye, RotateCcw, Rocket } from 'lucide-react'
 import { appsFlowsApiFlowsDeploy, appsFlowsApiFlowsRollback, appsFlowsApiFlowsSaveVersion } from '../generated/endpoints/flows/flows'
 import type { DeployRequestOut, VersionOut } from '../generated/model'
 import { HttpError } from '../mutator'
-import { focusSettled } from '@/lib/focus'
+import { focusResult } from '@/lib/focus'
 import { deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
 import { demoSteps, type DemoStep } from '@/lib/deployDemo'
 import { useVersionJobs, type VersionJobs } from '@/lib/useVersionJobs'
@@ -61,12 +61,13 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   useEffect(() => {
     if (seenFinished.current === finished) return
     seenFinished.current = finished
-    focusSettled(error ? errorRef.current : infoRef.current, rootRef.current)
+    focusResult(error ? errorRef.current : infoRef.current, rootRef.current, openerRef.current)
   }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (job: () => Promise<string | void>, fail: string) => {
     if (inFlight.current) return
     inFlight.current = true
+    openerRef.current = null // 이 일은 패널 안에서 눌렀다 — 앞 확인의 단추는 상관없다
     setBusy(true)
     setError('')
     setInfo('')
@@ -134,6 +135,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     inFlight.current = true
     void (async () => {
       const opener = deployOpener?.current ?? null
+      openerRef.current = opener
       setBusy(true); setError(''); setInfo('')
       try {
         await flush?.()
@@ -197,7 +199,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
           <DeployConfirm version={confirming.version} mode={mode} demo={confirming.demo} steps={confirming.steps} untested={confirming.untested} busy={busy}
             onOpenStep={onOpenStep ? (id) => { setConfirming(null); onOpenStep(id) } : undefined}
             confirmLabel={confirming.demo.length > 0 ? `가짜 API 그대로 ${mode}` : `그래도 ${mode}`}
-            onConfirm={() => deploy(confirming.version)} onCancel={cancelConfirm} scope={rootRef.current} />
+            onConfirm={() => deploy(confirming.version)} onCancel={cancelConfirm} scope={rootRef.current} opener={openerRef.current} />
         )
       })()}
       {versions.length === 0 ? (

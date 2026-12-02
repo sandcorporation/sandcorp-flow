@@ -17,3 +17,16 @@ export function focusSettled(target: HTMLElement | null | undefined, scope?: Ele
   target.focus({ preventScroll: true })
   return document.activeElement === target
 }
+
+/**
+ * 단추를 눌러 시작한 일의 결과·확인으로 초점을 옮긴다(#633). 초점이 빠졌거나, scope 안이거나, 아직 누른 단추(opener)에 있거나,
+ * target 을 품은 대화상자(막 열린 폰 시트) 자체에 있을 때만 — 사람이 다른 곳으로 옮겼으면 false 를 돌려주고 그대로 둔다.
+ */
+export function focusResult(target: HTMLElement | null | undefined, scope?: Element | null, opener?: Element | null): boolean {
+  if (focusSettled(target, scope)) return true
+  if (opener && opener !== document.body && focusSettled(target, opener, { allowLost: false })) return true
+  const active = document.activeElement
+  if (!target || !active || active.getAttribute('role') !== 'dialog' || !active.contains(target)) return false
+  target.focus({ preventScroll: true })
+  return document.activeElement === target
+}

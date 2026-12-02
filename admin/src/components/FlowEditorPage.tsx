@@ -87,8 +87,10 @@ export default function FlowEditorPage() {
     const before = prevSheet.current
     prevSheet.current = sheet
     if (sheet) {
-      if (!before) sheetOpener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
-      sheetRef.current?.focus({ preventScroll: true })
+      const inside = !!sheetRef.current?.contains(document.activeElement)
+      if (!before && !inside) sheetOpener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+      // 시트 안의 칸(「단계 열기」로 온 단계 제목)이 이미 초점을 잡았으면 시트가 덮지 않는다(#633).
+      if (!inside) sheetRef.current?.focus({ preventScroll: true })
     } else if (before) {
       const opener = sheetOpener.current?.isConnected ? sheetOpener.current : document.querySelector<HTMLElement>(`[data-sheet-tab="${before}"]`)
       sheetOpener.current = null
@@ -454,6 +456,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
   useEffect(() => {
     if (!focusHead) return
     headRef.current?.focus({ preventScroll: true })
+    headRef.current?.scrollIntoView?.({ block: 'nearest' }) // 폰 시트는 앞 탭의 스크롤이 남아 제목이 가려질 수 있다
     onFocusedHead()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusHead])

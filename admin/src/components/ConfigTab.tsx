@@ -112,7 +112,9 @@ export default function ConfigTab() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [approvalError, setApprovalError] = useState('') // 승인할 다른 관리자가 없어 켜지 못했다(서버 409, #610)
   const approvalErrorRef = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { if (approvalError) approvalErrorRef.current?.focus({ preventScroll: true }) }, [approvalError])
+  // 늦게 온 409 가 사람이 그 사이 옮긴 초점을 빼앗지 않는다 — 초점이 누른 「저장」에 있거나 빠졌을 때만 옮긴다(#633).
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (approvalError) focusSettled(approvalErrorRef.current, saveButtonRef.current) }, [approvalError])
   // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·전체 저장·키 재발급, #606)
   const [forms, setForms] = useState({ last: '', tick: 0 })
   const announceForm = (form: string) => {
@@ -723,13 +725,16 @@ export default function ConfigTab() {
 
       </div>
 
+      {/* 승인 칸을 떠난 뒤에 온 거절도 알린다(#633) */}
+      {approvalError && section !== 'deploy' && <p role="alert" className={errorCls}>{approvalError}</p>}
+
       {/* 항상 보이는 atomic 저장 (공개 주소 저장·키 재발급은 별도) */}
       {section !== 'billing' && section !== 'secrets' && (
         <div className="mt-8 space-y-2 border-t border-border pt-6">
           {saveError && <p role="alert" className={errorCls}>{saveError}</p>}
           {/* 버튼 글 바뀜은 낭독되지 않아 따로 알린다 — 영역은 늘 있어야 바뀐 글이 읽힌다(#397). */}
           <p role="status" className="sr-only">{saved ? '설정을 저장했습니다.' : slugSaved ? '공개 주소를 저장했습니다.' : ''}</p>
-          <Button onClick={handleSave}>{saved ? '✓ 저장됨' : '저장'}</Button>
+          <Button ref={saveButtonRef} onClick={handleSave}>{saved ? '✓ 저장됨' : '저장'}</Button>
         </div>
       )}
     </div>

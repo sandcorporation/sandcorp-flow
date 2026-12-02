@@ -52,3 +52,81 @@ test.describe('폰 시트와 진행 중 작업(#632)', () => {
     expect(errors.filter((e) => !e.startsWith('HTTP 503'))).toEqual([])
   })
 })
+
+const DEMO_GRAPH = {
+  nodes: [
+    { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 60 }, config: {} },
+    { id: 'lookup', kind: 'http_tool', code: 'N-02', name: '주문 조회', position: { x: 260, y: 60 }, config: { method: 'GET', url: 'https://demo-api.flow.sandcorp.co.kr/orders/1' } },
+  ],
+  edges: [{ from: 'start', to: 'lookup' }],
+}
+
+/** 가짜 API 단계가 있는 초안 — 머리 「배포」가 확인 경고를 연다. */
+async function prepareDemo(name) {
+  const ctx = await prepare(name)
+  expect((await ctx.api.put(`/api/tenant/flows/${ctx.flow.id}/draft/`, { data: { graph: DEMO_GRAPH } })).ok()).toBeTruthy()
+  return ctx
+}
+
+test.describe('도착 초점(#633)', () => {
+  test('키보드로 누른 머리 「배포」의 경고에 초점이 오고 낭독 트리에 경고가 있으며 Tab 으로 확인 단추에 닿는다', async ({ page }) => {
+    const { tenant, flow } = await prepareDemo('Loop11 Head Deploy')
+    await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${flow.id}`)
+    await page.getByRole('button', { name: '배포', exact: true }).press('Enter')
+    const warn = page.locator('#deploy-confirm-warn')
+    await expect(warn).toBeFocused()
+    await expect(page.getByRole('group', { name: '배포 확인' })).toMatchAriaSnapshot(`
+      - group "배포 확인":
+        - alert
+        - paragraph: /전에 확인하세요/
+    `)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: '‘주문 조회’ 단계 열기' })).toBeFocused()
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+    test('「배포」 경고와 「단계 열기」의 단계 제목에 초점이 있다(시트가 덮지 않는다)', async ({ page }) => {
+      const { tenant, flow } = await prepareDemo('Loop11 Open Step')
+      await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${flow.id}`)
+      await page.getByRole('button', { name: '배포', exact: true }).tap()
+      await expect(page.locator('#deploy-confirm-warn')).toBeFocused()
+      await page.getByRole('button', { name: '‘주문 조회’ 단계 열기' }).tap()
+      const sheet = page.getByRole('dialog', { name: '단계 설정' })
+      const head = sheet.getByRole('heading', { name: '주문 조회' })
+      await expect(head).toBeFocused()
+      await expect(head).toBeInViewport()
+      await page.keyboard.press('Tab')
+      expect(await sheet.evaluate((el) => el.contains(document.activeElement) && document.activeElement !== el)).toBe(true)
+    })
+  })
+
+  test('대화 상세에 닿으면 초점이 제목에 있고 Tab 이 이어진다', async ({ page }) => {
+    const { tenant } = await prepare('Loop11 Session')
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/sessions/00000000-0000-0000-0000-000000000000')
+    const head = page.getByRole('heading', { level: 1, name: '대화' })
+    await expect(head).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: '대화 내역' })).toBeFocused()
+  })
+
+  test('늦게 온 승인 거절은 그 사이 옮긴 초점을 두고 알린다', async ({ page }) => {
+    const { tenant } = await prepare('Loop11 Approval')
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.route('**/api/tenant/config/', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      await held
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: '승인할 다른 관리자가 없습니다.', code: 'approval_needs_second_admin' }) })
+    })
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/config?section=deploy')
+    await page.getByLabel('배포에 관리자 승인 필요').press('Space')
+    await page.getByRole('button', { name: '저장', exact: true }).press('Enter')
+    const other = page.getByRole('tab', { name: '일반' })
+    await other.press('Enter')
+    await other.focus()
+    release()
+    await expect(page.getByRole('alert')).toHaveText('승인할 다른 관리자가 없습니다.')
+    await expect(other).toBeFocused()
+  })
+})
