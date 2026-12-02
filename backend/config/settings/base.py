@@ -1,6 +1,7 @@
 import os
 from decimal import Decimal
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -196,6 +197,68 @@ AUTH_MEMBER_REDIRECT = os.environ.get("AUTH_MEMBER_REDIRECT", "/admin-ui/tenant"
 AUTH_TRY_CLAIM_REDIRECT = os.environ.get("AUTH_TRY_CLAIM_REDIRECT", "/admin-ui/try/claim")
 # 탈퇴 웹훅(/api/auth/webhook, #55) 서명 비밀. 비면 웹훅을 모두 거부(503)한다.
 AUTH_WEBHOOK_SECRET = os.environ.get("AUTH_WEBHOOK_SECRET", "")
+
+# ── sandcorp-kit(#428) ──────────────────────────────────────────────────────────
+# 단계 A: 키트는 MCP Bearer 검증기와 Origin 허용 목록만 쓴다. 사람 로그인·세션·refresh·쿠키는 그대로(IdP + sandcorp-authkit).
+# 키트 앱은 flow 표를 건드리지 않는다 — Tenant·Membership·FederatedSubject 투영 없음. kit_mcp 는 단계 B(F05).
+# kit_auth 가 kit_perm 모델을 import 하므로 perm 도 켠다(PERM 설정은 두지 않는다 — 키트 역할을 쓰지 않는다).
+INSTALLED_APPS += ["sandcorp_kit.core", "sandcorp_kit.audit", "sandcorp_kit.perm", "sandcorp_kit.auth"]
+
+
+def env_list(name: str, default: list[str]) -> list[str]:
+    """쉼표로 나눈 환경변수. 설정돼 있으면(빈 문자열 포함) 그 값만 쓰고, 없으면 `default`."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return list(default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def env_choice(name: str, allowed: tuple[str, ...], default: str) -> str:
+    """허용 값만 받는 환경변수. 없으면 `default`, 있는데 허용 값이 아니면(빈 문자열·오타 포함) 시작 때 설정 오류 —
+    조용히 다른 경로로 내려가지 않는다."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if raw not in allowed:
+        raise ImproperlyConfigured(f"{name}={raw!r} — 허용 값은 {' | '.join(allowed)} (환경변수를 아예 빼면 기본 {default})")
+    return raw
+
+
+# MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 롤백 스위치와 무관하게 늘 켜 있다.
+FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude.ai"])
+# MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
+FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
+# MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
+FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "legacy")
+
+# 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
+MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}
+
+from apps.mcp.server_info import INSTRUCTIONS as _MCP_INSTRUCTIONS, SERVER_INFO as _MCP_SERVER_INFO  # noqa: E402
+
+SANDCORP_KIT = {
+    "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",  # Django 기본값 그대로
+    "TENANCY": "multi",  # 키트 TenantMiddleware 는 넣지 않으므로 키트 테넌트 문맥은 늘 없다
+    "AUTH": {
+        "MODES": ["resource_server"],  # 키트 세션 로그인·인가 서버 끔
+        "TRUSTED_ISSUERS": [
+            {
+                "iss": AUTH_ISSUER,
+                "jwks_uri": AUTH_JWKS_URL,
+                "audience": AUTH_MCP_RESOURCE,
+                "algorithms": ["EdDSA"],  # authkit 과 같게(키트 기본은 RS256 도 받는다)
+                "typ": "jwt",  # sandcorp-auth 는 액세스 토큰 헤더 typ 을 "JWT" 로 낸다
+            }
+        ],
+    },
+    "MCP": {
+        "RESOURCE": AUTH_MCP_RESOURCE,
+        "ALLOWED_ORIGINS": FLOW_MCP_ALLOWED_ORIGINS,
+        "SERVER_NAME": _MCP_SERVER_INFO["name"],
+        "SERVER_VERSION": _MCP_SERVER_INFO["version"],
+        "INSTRUCTIONS": _MCP_INSTRUCTIONS,
+    },
+}
 
 # CORS
 CORS_ALLOW_ALL_ORIGINS = True

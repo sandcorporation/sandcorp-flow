@@ -30,7 +30,7 @@ def _calls():
 
 
 def _model(name):
-    found = [m for m in django_apps.get_models() if m.__name__ == name]
+    found = [m for m in django_apps.get_models() if m.__name__ == name and m.__module__.startswith("apps.")]
     assert len(found) == 1, f"모델 {name} 을(를) 하나로 찾지 못했다: {found}"
     return found[0]
 

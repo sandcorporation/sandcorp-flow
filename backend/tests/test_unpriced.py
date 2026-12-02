@@ -1,9 +1,11 @@
 """「단가 모름」 기록(#235) — 이름 맞추기, 롤업의 unpriced_requests, 판단 기록의 일부 미포함, 기존 행 채우기."""
 import importlib
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 
 from apps.usage.models import TokenUsage
 from apps.usage.recording import record_usage
@@ -64,7 +66,7 @@ def test_price_added_later_still_reports_partial_not_silent_zero(client, tenant_
     """단가 모름으로 쌓은 행은 표에 단가가 생겨도 「일부 미포함」으로 남는다(조용한 0원 없음)."""
     tenant, _ = tenant_with_key
     TokenUsage.objects.create(  # 단가가 없던 때 쌓인 행을 그대로 흉내 낸다
-        tenant_id=tenant.id, call_type="chat", model="claude-haiku-5-5", date="2026-10-01",
+        tenant_id=tenant.id, call_type="chat", model="claude-haiku-5-5", date=timezone.now().date() - timedelta(days=5),
         input_tokens=1000, output_tokens=100, total_tokens=1100, request_count=3, unpriced_requests=3,
     )
     record_usage(tenant.id, "chat", "gpt-4o-mini", input_tokens=1000, output_tokens=200)
@@ -97,7 +99,7 @@ def test_migration_backfill_recomputes_priced_zero_rows_and_marks_unpriced_rows(
     mig = importlib.import_module("apps.usage.migrations.0003_unpriced_requests")
     tid = uuid.uuid4()
     mk = lambda model, cost="0", **kw: TokenUsage.objects.create(  # noqa: E731
-        tenant_id=tid, call_type="chat", model=model, date="2026-10-01",
+        tenant_id=tid, call_type="chat", model=model, date=timezone.now().date() - timedelta(days=5),
         input_tokens=1_000_000, output_tokens=1_000_000, total_tokens=2_000_000, request_count=4,
         cost_usd=Decimal(cost), **kw)
     굳은 = mk("claude-haiku-5-5")                       # #234 이전에 0으로 굳은 행 → 지금 단가로 다시 계산
