@@ -120,19 +120,21 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
 
   const rb = rollbackState(versions, deployedVersion)
   const rbReason = !canDeploy ? '되돌리기는 관리자만 할 수 있습니다.' : rb.reason
+  // 「앞선 버전이 없다」는 이 버전이 정말 처음이자 마지막일 때만 보인다 — 더 새 버전이 있으면 단추가 꺼진 까닭이 아니라 잡음이다(#574). 툴팁에는 남는다.
+  const rbShown = rb.target === null && deployedVersion !== null && versions.some((v) => v.number > deployedVersion) ? '' : rbReason
 
   return (
     <section ref={rootRef} aria-label="버전 이력" className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h2 className="hmi-label">버전 이력</h2>
         <span title={rbReason}>
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={!canDeploy || rb.disabled} aria-disabled={busy || undefined} aria-describedby={rbReason ? 'rollback-reason' : undefined} onClick={() => { if (!busy) void rollback() }}>
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={!canDeploy || rb.disabled} aria-disabled={busy || undefined} aria-describedby={rbShown ? 'rollback-reason' : undefined} onClick={() => { if (!busy) void rollback() }}>
             <RotateCcw className="h-3.5 w-3.5" />되돌리기
           </Button>
         </span>
       </div>
       {/* 꺼진 이유는 title(마우스 올림)에만 두지 않는다 — 보이는 글이고 단추의 설명이다(#475) */}
-      {rbReason && <p id="rollback-reason" className="text-xs text-muted-foreground">{rbReason}</p>}
+      {rbShown && <p id="rollback-reason" className="text-xs text-muted-foreground">{rbShown}</p>}
       {canDeploy && (
         <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveVersion() }}>
           <Input aria-label="버전 메모" value={note} onChange={(e) => setNote(e.target.value)} placeholder="이 버전의 메모(선택)" maxLength={500} />

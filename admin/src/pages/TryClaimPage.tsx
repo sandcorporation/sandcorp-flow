@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
 import { tenantMark } from '@/lib/tenantMark'
 import TenantOnboarding from './TenantOnboarding'
+import InfoTip from '../components/InfoTip'
 
 type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 type Loaded =
@@ -99,8 +100,9 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
     }
     return (
       <div className="space-y-4 text-sm leading-relaxed">
-        <p className="text-muted-foreground">
-          {who ? `${who}님, ` : ''}체험한 흐름을 <b className="text-ink">새 흐름(초안)</b>으로 옮겨요. 배포하기 전까지 손님에게는 보이지 않아요.
+        <p className="flex items-center gap-1 text-muted-foreground">
+          {who ? `${who}님 · ` : ''}<b className="text-ink">새 흐름(초안)</b>으로 옮기기
+          <InfoTip label="옮기기 안내">배포하기 전까지 손님에게는 보이지 않아요.</InfoTip>
         </p>
         {admins.length > 0 && (
           <fieldset className="space-y-2">

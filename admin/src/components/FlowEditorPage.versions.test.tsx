@@ -296,8 +296,17 @@ describe('동작 뒤 초점·꺼짐 이유(#475)', () => {
     expect(status).toHaveTextContent('버전을 저장했습니다')
   })
 
-  it('되돌리기 꺼짐 이유가 title 에만 있지 않고 보이는 글이며 단추의 설명이다', async () => {
+  it('더 새 버전(v2)이 있으면 「앞선 버전이 없습니다」는 보이는 글에서 빠진다 — 툴팁에만 남는다(#574)', async () => {
     fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const b = await p.findByRole('button', { name: '되돌리기' })
+    expect(b).toBeDisabled()
+    expect(p.queryByText(/보다 앞선 버전이 없습니다/)).toBeNull()
+  })
+
+  it('되돌리기 꺼짐 이유가 title 에만 있지 않고 보이는 글이며 단추의 설명이다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V.slice(0, 1), deployedVersion: 1 })
     renderEditor()
     const p = await panel()
     const b = await p.findByRole('button', { name: '되돌리기' })

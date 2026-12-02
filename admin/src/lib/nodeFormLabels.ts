@@ -3,8 +3,8 @@
 export type FieldText = { label: string; keyLabel?: string; valueLabel?: string; keyPlaceholder?: string; valuePlaceholder?: string; help?: string; options?: Record<string, string>; add?: string; placeholder?: string }
 
 export const FIELD_TEXT: Record<string, FieldText> = {
-  'ai_answer.instructions': { label: '답변 지침', help: '이 단계에서 AI가 어떻게 답할지. 비우면 기본 지침을 씁니다.' },
-  'ai_answer.await_reply': { label: '답한 뒤 방문자의 답을 기다립니다(되묻기)', help: '켜면 답한 뒤 대화 한 번이 끝나고, 다음 대화는 이 단계의 나가는 선에서 이어집니다.' },
+  'ai_answer.instructions': { label: '답변 지침' },
+  'ai_answer.await_reply': { label: '답한 뒤 손님의 답을 기다립니다(되묻기)' },
 
   'condition.branches': { label: '갈래', add: '갈래 추가', help: '위에서부터 처음 참인 갈래로 갑니다. 어느 것도 아니면 「else」 갈래입니다. 갈래마다 캔버스에서 선을 이어야 합니다.' },
   'condition.branches.name': { label: '갈래 이름', help: '`else`·`next` 는 예약어' },

@@ -76,7 +76,7 @@ describe('ConfigTab — 친절 설명', () => {
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
     expect(screen.getByText(/AI 서비스에서 발급받은 비밀 키/)).toBeInTheDocument()
-    expect(screen.getByText(/검색하도록.*바꾸는 엔진/)).toBeInTheDocument()
+    expect(screen.queryByText(/검색하도록.*바꾸는 엔진|숫자 지문/)).toBeNull() // 자기 설명 문장은 걷었다(#574)
   })
 })
 
@@ -311,14 +311,14 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
     expect(screen.queryByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeNull()
-    expect(screen.getByText(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '대화 모델 안내' })).toHaveAccessibleDescription(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)
   })
 
   it('dev(platform_default_providers_enabled=true)면 OpenRouter 폴백 문구를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: true })
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
-    expect(screen.getByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '대화 모델 안내' })).toHaveAccessibleDescription(/플랫폼 기본\(OpenRouter\)을 씁니다/)
   })
 
   it('OCR은 플랫폼 기본이 없다 — dev에서도 "(미설정)"과 업로드 차단 안내를 보인다(ADR-0020 보충)', async () => {
@@ -327,7 +327,7 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     await screen.findByLabelText('이미지 글자 읽기 공급자 유형')
     expect(screen.queryByRole('option', { name: /PaddleOCR/ })).toBeNull()
     expect(screen.queryByText(/PaddleOCR/)).toBeNull()
-    expect(screen.getByText(/미설정 시 이미지·스캔 문서 업로드는 막힙니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '이미지 글자 읽기 안내' })).toHaveAccessibleDescription(/미설정 시 이미지·스캔 문서 업로드는 막힙니다/)
   })
 })
 
@@ -628,10 +628,12 @@ describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
 })
 
 describe('ConfigTab — 공개 주소 안내(#463)', () => {
-  it('배포한 버전이 없는 흐름은 위젯에서 「아직 준비 중입니다」로 닫힌다고 알린다', async () => {
+  it('배포한 버전이 없는 흐름은 위젯에서 「아직 준비 중입니다」로 닫힌다는 말은 툴팁에 있다(#574)', async () => {
     mockConfig({ slug: 'myshop' })
     renderConfig('security')
-    expect(await screen.findByTestId('widget-not-ready-note')).toHaveTextContent('배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고')
+    const tip = await screen.findByRole('button', { name: '배포 전 위젯 안내' })
+    expect(tip).toHaveAccessibleDescription(/배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고/)
+    expect(screen.getAllByText('공개 주소를 바꾸면 이미 붙여 둔 코드가 끊깁니다.')).toHaveLength(1) // 두 번 연달아 나오지 않는다
   })
 })
 

@@ -117,7 +117,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     fireEvent.blur(k)
     await waitFor(() => expect(lastConfig(fake, 'ks1')).toEqual({ top_k: 8 }))
     await pick('답변')
-    await userEvent.click(await screen.findByRole('checkbox', { name: /답한 뒤 방문자의 답을 기다립니다/ }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: /답한 뒤 손님의 답을 기다립니다/ }))
     await waitFor(() => expect(lastConfig(fake, 'ai1')).toEqual({ instructions: '친절하게', await_reply: true }))
     await pick('상담원')
     const reason = await screen.findByLabelText('넘기는 사유')

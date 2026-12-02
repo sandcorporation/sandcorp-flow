@@ -300,9 +300,9 @@ export default function ConfigTab() {
             <div ref={oneShotCardRef} className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
               <div>
                 <h3 className="flex items-center gap-1 text-sm font-semibold">빠른 시작 — OpenAI 키로 한 번에 설정
+                  <InfoTip label="빠른 시작 안내">{config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</InfoTip>
                   <InfoTip label="AI 모델 키란?">AI 모델 키는 OpenAI·Claude 같은 AI 서비스가 내 계정에 발급해 주는 비밀 번호입니다. 해당 서비스 사이트의 계정 메뉴에서 「API 키」를 만들어 붙여 넣으세요. 모르면 담당 개발자와 함께 설정하세요.</InfoTip>
                 </h3>
-                <p className="text-xs text-muted-foreground">OpenAI API 키 하나면 대화·문서 검색·이미지 글자 읽기가 모두 켜집니다. {config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</p>
               </div>
               <Input ref={oneShotKeyRef} type="password" aria-label="OpenAI API 키" value={oneShotKey}
                 aria-invalid={oneShotError ? true : undefined} aria-describedby={oneShotError ? 'oneshot-error' : undefined}
@@ -329,8 +329,9 @@ export default function ConfigTab() {
           <div className={providerAdvancedOpen ? 'space-y-6' : 'hidden'}>
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold">대화 모델 공급자 (비용 부담)</h3>
-              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">대화 모델 공급자 (비용 부담)
+                <InfoTip label="대화 모델 안내">{config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>대화 모델 공급자 유형</Label>
@@ -389,8 +390,9 @@ export default function ConfigTab() {
 
           <div className="space-y-4 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">문서 색인 모델 공급자</h3>
-              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 「숫자 지문」으로 바꾸는 엔진이에요. 보통 대화 모델과 같은 회사 것을 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">문서 색인 모델 공급자
+                <InfoTip label="문서 색인 모델 안내">{config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>문서 색인 모델 공급자 유형</Label>
@@ -431,14 +433,15 @@ export default function ConfigTab() {
               <Label>문서 색인 모델 차원</Label>
               <Input type="number" aria-label="문서 색인 모델 차원" className="w-40" value={config.embed_dim ?? 1024}
                 onChange={e => setConfig(c => ({ ...c, embed_dim: Number(e.target.value) }))} />
-              <InfoTip label="차원 안내">모델이 만드는 「숫자 지문」의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
+              <InfoTip label="차원 안내">문서를 검색용 값으로 바꿀 때 모델이 만드는 값의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
             </div>
           </div>
 
           <div className="space-y-4 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">이미지 글자 읽기 공급자</h3>
-              <p className="text-xs text-muted-foreground">이미지·스캔 PDF의 글자를 읽어들이는 모델이에요(예: GPT-4o, Claude, Gemini). 미설정 시 이미지·스캔 문서 업로드는 막힙니다(이미지를 쓰면 설정 필요).</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">이미지 글자 읽기 공급자
+                <InfoTip label="이미지 글자 읽기 안내">미설정 시 이미지·스캔 문서 업로드는 막힙니다(이미지를 쓰면 설정 필요).</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>이미지 글자 읽기 공급자 유형</Label>
@@ -515,8 +518,9 @@ export default function ConfigTab() {
           {config.hitl_enabled && (
             <div className="space-y-4 border-t border-border pt-6">
               <div>
-                <h3 className="text-sm font-semibold">상담 가능 시간 (영업시간)</h3>
-                <p className="text-xs text-muted-foreground">상담원이 응대 가능한 요일·시간이에요. 이 시간 외에는 AI만 답하고 상담원 자동 연결은 일어나지 않습니다. 비워두면 24시간 항상 연결돼요.</p>
+                <h3 className="flex items-center gap-1 text-sm font-semibold">상담 가능 시간 (영업시간)
+                  <InfoTip label="상담 가능 시간 안내">이 시간 밖에는 AI만 답하고 상담원 자동 연결은 없습니다. 비워 두면 24시간 연결됩니다.</InfoTip>
+                </h3>
               </div>
               <div className="space-y-2">
                 <Label>시간대</Label>
@@ -591,7 +595,11 @@ export default function ConfigTab() {
       {section === 'security' && (
         <div className="space-y-6">
           <div className="space-y-2">
-            <Label>조직 공개 주소</Label>
+            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건은 툴팁으로 알린다 */}
+            <div className="flex items-center gap-1">
+              <Label>조직 공개 주소</Label>
+              <InfoTip label="배포 전 위젯 안내">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</InfoTip>
+            </div>
             {isAdmin ? (
               <>
                 <div className="flex items-center gap-2">
@@ -608,8 +616,6 @@ export default function ConfigTab() {
             ) : (
               <p className={hint}>공개 주소 변경은 관리자만 할 수 있습니다.</p>
             )}
-            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건을 설정 화면에서 알린다 */}
-            <p className={hint} data-testid="widget-not-ready-note">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</p>
             <EmbedGuideCard origin={window.location.origin} slug={slug} isAdmin={isAdmin} flows={flows}
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {

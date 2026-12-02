@@ -14,14 +14,14 @@ export default function ClaimedNotice({ graph }: { graph: FlowGraph }) {
   const demoApi = graph.nodes.some((n) => n.kind === 'http_tool' && typeof n.config?.url === 'string' && isDemoApiUrl(n.config.url))
   return (
     <div ref={ref} tabIndex={-1} role="status" data-testid="claimed-notice" className="space-y-1 border-l-4 border-run bg-run/10 px-3 py-2 text-sm leading-relaxed text-ink break-keep focus:outline-none">
-      <p><b>체험에서 옮긴 흐름이에요.</b> 아직 초안이라 손님에게는 보이지 않아요 — 시험 대화로 확인한 뒤 배포하세요.</p>
+      <p><b>체험에서 옮긴 흐름</b> · 초안</p>
       {knowledge && (
         <p>
-          지식 검색 단계는 이제 이 조직의 지식을 찾아요. 체험 예제 문서는 옮기지 않았으니 지식 문서를 올리세요.{' '}
+          체험 예제 문서는 옮기지 않았어요.{' '}
           <Link to="/tenant/documents" className="underline decoration-primary decoration-2 underline-offset-4">지식 문서 올리기</Link>
         </p>
       )}
-      {demoApi && <p>HTTP 도구가 예제용 <b>가짜 API</b>를 불러요. 배포 전 실제 주소로 바꾸세요.</p>}
+      {demoApi && <p>외부 연결 단계가 예제용 <b>가짜 API</b>를 불러요. 배포 전 실제 주소로 바꾸세요.</p>}
     </div>
   )
 }

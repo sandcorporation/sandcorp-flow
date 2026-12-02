@@ -77,8 +77,8 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
     await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
     const note = page.getByTestId('claimed-notice')
-    await expect(note).toContainText('체험에서 옮긴 흐름이에요')
-    await expect(note).toContainText('지식 문서를 올리세요')
+    await expect(note).toContainText('체험에서 옮긴 흐름')
+    await expect(note).toContainText('체험 예제 문서는 옮기지 않았어요')
     await expect(note).toContainText('가짜 API')
     await expect(page.getByText(/v\d+ 배포 중/)).toHaveCount(0) // 초안만 — 배포하지 않았다
     if (width < 600) await noOverflow(page)

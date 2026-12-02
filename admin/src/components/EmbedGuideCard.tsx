@@ -94,9 +94,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
           {topFailed && failure}
-          <p className={hint}>공개 주소를 바꾸면 이미 붙여 둔 코드가 끊깁니다.</p>
           <p className={`${hint} flex items-center gap-1`}>
-            이 코드에는 비밀 키가 들어 있지 않습니다.
             <InfoTip label="손님 신원 확인 안내">손님 신원 확인을 쓴다면 확인 값은 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</InfoTip>
           </p>
         </>

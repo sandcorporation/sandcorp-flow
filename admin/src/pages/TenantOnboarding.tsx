@@ -85,9 +85,9 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   return (
     <form ref={formRef} className="space-y-4 text-sm leading-relaxed" data-testid="tenant-onboarding" onSubmit={submit}>
       {intro ? intro(who) : (
-        <p className="text-muted-foreground">
-          {who ? `${who}님, ` : ''}아직 속한 조직이 없습니다. 조직을 만들면 관리자로 바로 시작합니다.
-          이미 쓰고 있는 팀이 있다면 관리자에게 초대 링크를 받아 합류하세요.
+        <p className="flex items-center gap-1 text-muted-foreground">
+          {who ? `${who}님, ` : ''}아직 속한 조직이 없습니다.
+          <InfoTip label="팀에 합류하려면">이미 쓰고 있는 팀이 있다면 관리자에게 초대 링크를 받아 합류하세요.</InfoTip>
         </p>
       )}
       <div className="space-y-2">

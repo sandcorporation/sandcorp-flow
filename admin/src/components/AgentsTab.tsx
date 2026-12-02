@@ -157,7 +157,7 @@ export default function AgentsTab() {
             </select>
             <InfoTip label="팀원·관리자 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
             <Button type="submit" disabled={loading}>초대 링크 만들기</Button>
-            <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
+            <InfoTip label="초대 링크 안내">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</InfoTip>
           </form>
 
           {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}

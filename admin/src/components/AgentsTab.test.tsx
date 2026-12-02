@@ -46,6 +46,13 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('초대 목록을 불러오지 못했습니다.')
   })
 
+  it('초대 링크 7일·한 사람 안내는 보이는 글이 아니라 ⓘ 툴팁이다(#574)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    await screen.findByText('bob@example.com')
+    expect(screen.getByRole('button', { name: '초대 링크 안내' })).toHaveAccessibleDescription('링크는 7일 동안, 한 사람만 쓸 수 있습니다.')
+  })
+
   it('행 단추 이름에 누구 것인지가 들어 있다 — 「<이름> 관리자로 바꾸기」·「<이름> 내보내기」(#573)', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     render(<AgentsTab />)
