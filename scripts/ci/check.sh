@@ -97,7 +97,8 @@ fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
+  # 한 job 안에서 pytest-xdist 일꾼으로 나눠 돈다(#521) — job 을 쪼개지 않는다. 일꾼 수 = 실행기 코어 수(PYTEST_XDIST_AUTO_NUM_WORKERS 로 덮음, Redis 논리 DB 16개라 15 이하).
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e PYTEST_XDIST_AUTO_NUM_WORKERS test python -m pytest -p no:cacheprovider tests/ -q -n auto --tb=short --durations=15 --durations-min=0.3
   lap ②
 fi
 

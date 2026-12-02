@@ -21,3 +21,14 @@ ALLOWED_HOSTS = ["*"]
 PLATFORM_DEFAULT_PROVIDERS_ENABLED = True
 # dev·test의 내부 호스트(fake-llm·ollama·로컬 시험 서버)를 테넌트 URL로 쓸 수 있게 한다(#108). 운영은 prod.py에서 False.
 OUTBOUND_PRIVATE_ALLOWED = True
+
+# pytest-xdist 일꾼마다 Redis 논리 DB 를 갈라 키·구독이 섞이지 않게 한다(#521): gw0→0, gw1→1 …(Redis 기본 16개).
+# 환경 변수도 같이 바꿔 settings 를 거치지 않고 os.environ 으로 읽는 시험·자식 프로세스도 같은 DB 를 본다.
+_xdist_worker = os.environ.get("PYTEST_XDIST_WORKER", "")
+if _xdist_worker.startswith("gw") and _xdist_worker[2:].isdigit():
+    import re as _re
+
+    REDIS_URL = _re.sub(r"/\d+$", "", REDIS_URL) + f"/{int(_xdist_worker[2:]) % 16}"
+    CELERY_BROKER_URL = REDIS_URL
+    CELERY_RESULT_BACKEND = REDIS_URL
+    os.environ["REDIS_URL"] = REDIS_URL
