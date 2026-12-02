@@ -225,7 +225,34 @@ def test_inactive_membership_and_suspended_tenant_do_not_count(server) -> None:
     suspended.save()
 
     path, params = landing(login(Client(), server))
+    assert params == {"login_error": "tenant_suspended"}  # #527 정지 조직만 있으면 온보딩이 아니라 사유
+
+
+@pytest.mark.django_db
+def test_only_an_inactive_membership_still_goes_to_onboarding(server) -> None:
+    make_membership(new_tenant("Gone"), "member", sub=MEMBER_SUB, is_active=False)
+
+    client = Client()
+    path, params = landing(login(client, server))
+
     assert params == {"onboarding": "1"}
+
+
+@pytest.mark.django_db
+def test_suspended_tenant_does_not_hide_an_active_one(server) -> None:
+    from apps.tenants.models import Membership, User
+
+    active = new_tenant("Open")
+    make_membership(active, "member", sub=MEMBER_SUB)
+    paused = new_tenant("Paused")
+    Membership.objects.create(user=User.objects.get(sub=MEMBER_SUB), tenant=paused)
+    paused.is_active = False
+    paused.save()
+
+    client = Client()
+    path, params = landing(login(client, server))
+
+    assert params == {} and "member_refresh" in client.cookies
 
 
 @pytest.mark.django_db

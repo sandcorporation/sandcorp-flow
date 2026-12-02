@@ -15,7 +15,7 @@ from apps.tenants.auth_cookies import (
     set_refresh_cookie, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
 )
 from apps.tenants.members import (
-    InviteRejected, accept_invite, active_memberships, create_invite, issue_member_ticket,
+    InviteRejected, accept_invite, active_memberships, create_invite, has_suspended_membership, issue_member_ticket,
     member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
@@ -24,7 +24,7 @@ from apps.tenants.permissions import (
     AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
 )
 from apps.tenants.refresh_tokens import (
-    issue_session, rotate, revoke_all, revoke_session, RefreshRejected,
+    issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
 )
 from apps.tenants.models import Membership, Operator, Tenant, TenantConfig, TenantInvite
 from apps.tenants import authkit
@@ -217,22 +217,29 @@ def _invite_created(request, invite: TenantInvite, raw: str) -> dict:
 REFRESH_SESSION_INVALID = "session_invalid"
 
 
+def _member_refusal(subject) -> str | None:
+    """멤버 refresh 를 거절할 사유 code. 토큰을 소비하기 전에 본다(#527)."""
+    if not isinstance(subject, Membership):
+        return REFRESH_SESSION_INVALID
+    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
+    if not subject.tenant.is_active:
+        return "tenant_suspended"
+    if not subject.is_active:
+        return "membership_inactive"
+    return None
+
+
 @member_router.post("/auth/refresh", response={200: LoginOut, 401: dict}, auth=None)
 def member_refresh(request, response: HttpResponse):
     raw = request.COOKIES.get(cookie_name(MEMBER))
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw)
+        subject, new_raw = rotate(raw, check=_member_refusal)
     except RefreshRejected:
         return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
-    if not isinstance(subject, Membership):
-        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
-    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
-    if not subject.tenant.is_active:
-        return 401, {"detail": "Invalid refresh token", "code": "tenant_suspended"}
-    if not subject.is_active:
-        return 401, {"detail": "Invalid refresh token", "code": "membership_inactive"}
+    except SubjectRefused as refused:
+        return 401, {"detail": "Invalid refresh token", "code": refused.code}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_member_access_token(subject)}
 
@@ -392,6 +399,9 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         response = _redirect(target)
         set_refresh_cookie(response, memberships[0], issue_session(memberships[0]))
         return response
+    if not memberships and has_suspended_membership(login.user):
+        # 활성 조직이 없고 정지된 조직의 활성 멤버십만 있다 — 「조직이 없습니다」(온보딩)가 아니라 정지 사유로 보낸다(#527)
+        return _redirect(target, login_error="tenant_suspended")
     response = _redirect(target, **({"select_tenant": "1"} if memberships else {"onboarding": "1"}))
     _set_member_ticket(response, login.user)
     return response

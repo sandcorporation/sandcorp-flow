@@ -119,6 +119,17 @@ def active_memberships(user: User) -> list[Membership]:
     )
 
 
+def has_suspended_membership(user: User) -> bool:
+    """활성 멤버십이 정지된 조직에 걸려 있는가(#527). 체험·도서관 조직은 사람이 고르는 조직이 아니라 세지 않는다."""
+    from apps.tenants.try_tenant import HIDDEN_KINDS
+
+    return (
+        Membership.objects.filter(user=user, is_active=True, tenant__is_active=False)
+        .exclude(tenant__kind__in=HIDDEN_KINDS)
+        .exists()
+    )
+
+
 def create_invite(
     tenant: Tenant, role: str, created_by: Membership | None = None
 ) -> tuple[TenantInvite, str]:
