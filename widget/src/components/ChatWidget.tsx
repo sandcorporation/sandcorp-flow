@@ -29,6 +29,14 @@ const WAITING_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중�
 // 말한 사람은 화면에서는 좌우·색으로 가르지만 낭독으로는 모른다 — 말풍선마다 시각 숨김 라벨을 붙인다(#509).
 const SPEAKER: Record<string, string> = { user: '나', assistant: 'AI', human_agent: '상담원', system: '안내' }
 const srOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
+/** 상담원 이름 줄은 이어지는 말의 첫 말에만. 「상담원이 들어왔어요」 바로 뒤의 기본 이름은 같은 말이라 뺀다(#612). */
+const showsAgentName = (messages: ChatMessage[], i: number): boolean => {
+  const { role, agentName } = messages[i]
+  const prev = messages[i - 1]
+  if (role !== 'human_agent' || !agentName) return false
+  if (prev?.role === 'human_agent' && prev.agentName === agentName) return false
+  return !(agentName === SPEAKER.human_agent && prev?.content === JOINED_NOTICE)
+}
 const Speaker = ({ role, name }: { role: string; name?: string }) => <span style={srOnly}>{(role === 'human_agent' && name) || SPEAKER[role] || role}: </span>
 const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
 // 처음부터 못 붙은 연결: 신원 확인을 쓰는 조직인데 주소에 hash 가 없을 때만 주소 탓이다(서버는 401). 그 밖은 손님이 할 일이 「잠시 뒤 다시」뿐이다(#549).
@@ -84,6 +92,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [connectEpoch, setConnectEpoch] = useState(0)
   const statusRef = useRef<Status>('connecting')
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  // 오류의 「다시 연결」·끝난 대화의 「새 대화 시작」 — 입력칸이 꺼지거나 사라질 때 초점이 갈 곳(#612).
+  const nextActionRef = useRef<HTMLButtonElement | null>(null)
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const eventSourceRef = useRef<EventSourceLike | null>(null)
@@ -281,6 +291,15 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     if (status === 'ready') restoreFocusRef.current = false
   }, [status])
 
+  // 입력칸이 꺼지거나(오류) 사라지면(끝남) 초점이 body 로 떨어진다 — 다음 할 일 단추로 옮겨 Enter 한 번이면 되게 한다(#612).
+  // 사용자가 다른 곳에 초점을 뒀거나 붙인 페이지 바깥에 있으면 뺏지 않는다(위와 같다).
+  useEffect(() => {
+    if (status !== 'error' && status !== 'ended') return
+    const active = document.activeElement
+    const lost = !active || active === document.body || active === document.documentElement || active.matches(':disabled')
+    if (lost && (window.top === window || document.hasFocus())) nextActionRef.current?.focus({ preventScroll: true })
+  }, [status])
+
   // 브라우저가 다시 온라인이 되면 끊긴 연결을 되살린다(#508).
   useEffect(() => {
     if (status !== 'error') return
@@ -333,7 +352,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const blocked = status === 'connecting' || status === 'error' || status === 'closed' || status === 'ended'
   // 연결 중에는 disabled 가 아니라 readOnly — Tab 이 닿고 초점이 입력칸에 머문다(#548).
   const connecting = status === 'connecting'
-  const placeholder = status === 'connecting' ? '연결 중…' : status === 'ended' ? '대화가 끝났습니다' : status === 'error' ? '연결이 끊겼습니다' : '메시지를 입력하세요...'
+  const placeholder = status === 'connecting' ? '연결 중…' : status === 'error' ? '연결이 끊겼습니다' : '메시지를 입력하세요...'
 
   return (
     <div style={styles.container}>
@@ -353,7 +372,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       <div style={styles.messages} ref={messagesRef} role="log" aria-label="대화" aria-busy={!!streamingText}>
         {messages.map((msg, i) => (
           <div key={i} style={styles.message(msg.role)}>
-            {msg.role === 'human_agent' && (
+            {showsAgentName(messages, i) && (
               // 보이는 이름은 낭독에서 뺀다 — 같은 이름이 숨은 화자 접두어로 한 번 읽힌다(#549).
               <div style={styles.agentName} aria-hidden="true">{msg.agentName}</div>
             )}
@@ -389,35 +408,40 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       {errorNotice && (
         <div role="alert" style={styles.errorNotice}>
           <span>{errorNotice}</span>
-          {status === 'error' && <button type="button" style={styles.retryBtn} onClick={() => reconnect(false)}>다시 연결</button>}
+          {status === 'error' && <button type="button" ref={nextActionRef} style={styles.retryBtn} onClick={() => reconnect(false)}>다시 연결</button>}
         </div>
       )}
 
       <div style={styles.inputArea}>
-        <textarea
-          style={{ ...styles.textarea, ...(inputFocused ? styles.textareaFocused : null) }}
-          onFocus={() => setInputFocused(true)}
-          onBlur={() => setInputFocused(false)}
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          ref={inputRef}
-          aria-label="메시지"
-          placeholder={placeholder}
-          disabled={blocked && !connecting}
-          readOnly={connecting}
-          aria-busy={connecting || undefined}
-          rows={2}
-        />
-        <button
-          style={styles.sendBtn(!blocked && !!input.trim())}
-          // 단추로 보내면 입력이 비며 단추가 꺼진다 — 초점을 입력칸에 둬 body 로 빠지지 않게 한다(#508).
-          onClick={() => { void sendMessage(); inputRef.current?.focus() }}
-          disabled={blocked || !input.trim()}
-        >
-          전송
-        </button>
-        {status === 'ended' && <button type="button" style={styles.newChatBtn} onClick={() => reconnect(true)}>새 대화 시작</button>}
+        {status === 'ended' ? (
+          <button type="button" ref={nextActionRef} style={styles.newChatBtn} onClick={() => reconnect(true)}>새 대화 시작</button>
+        ) : (
+          <>
+            <textarea
+              style={{ ...styles.textarea, ...(inputFocused ? styles.textareaFocused : null) }}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              ref={inputRef}
+              aria-label="메시지"
+              placeholder={placeholder}
+              disabled={blocked && !connecting}
+              readOnly={connecting}
+              aria-busy={connecting || undefined}
+              rows={2}
+            />
+            <button
+              style={styles.sendBtn(!blocked && !!input.trim())}
+              // 단추로 보내면 입력이 비며 단추가 꺼진다 — 초점을 입력칸에 둬 body 로 빠지지 않게 한다(#508).
+              onClick={() => { void sendMessage(); inputRef.current?.focus() }}
+              disabled={blocked || !input.trim()}
+            >
+              전송
+            </button>
+          </>
+        )}
       </div>
     </div>
   )
