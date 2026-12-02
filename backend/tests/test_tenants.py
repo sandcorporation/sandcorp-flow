@@ -157,7 +157,14 @@ def test_member_session_protects_config_endpoint(client, tenant_with_key):
         "/api/tenant/config/",
         HTTP_AUTHORIZATION=f"Bearer {token}",
     )
-    assert response.status_code == 200
+    assert response.status_code == 403  # 설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
+
+
+@pytest.mark.django_db
+def test_member_cannot_list_members(client, tenant_with_key, tenant_member_token, tenant_admin_token):
+    """팀원 화면도 팀원 메뉴에 없다 — 목록 읽기부터 403, 관리자는 읽는다(#611)."""
+    assert client.get("/api/tenant/members/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").status_code == 403
+    assert client.get("/api/tenant/members/", HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}").status_code == 200
 
 
 @pytest.mark.django_db

@@ -108,6 +108,41 @@ describe('App — 정지·초대(#477)', () => {
   })
 })
 
+describe('팀원이 메뉴에 없는 화면을 주소로 열면(#611)', () => {
+  function serveAs(role: 'admin' | 'member') {
+    vi.stubGlobal('EventSource', class { onmessage = null; onopen = null; onerror = null; addEventListener() {}; close() {} })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/operator/auth/refresh')) return json({}, 401)
+      if (url.includes('/api/tenant/members/auth/refresh')) return json({ access_token: 'agent-tok' })
+      if (url.includes('/members/me')) return json({ id: 'm1', user_id: 'u1', role, tenant_name: '모래상회', name: '홍길동', email: null })
+      if (url.includes('/trial/')) return json({ state: 'byok', remaining: 0, limit: 0 })
+      if (url.includes('/documents/graph/status')) return json({ freshness: 'fresh' })
+      return json([])
+    }))
+  }
+
+  it.each(['/tenant/config', '/tenant/agents'])('%s: 설정·팀원 화면 대신 403 안내가 나오고 초점은 제목에 있다', async (path) => {
+    serveAs('member')
+    render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+    const h1 = await screen.findByRole('heading', { level: 1, name: '권한이 없습니다' })
+    await vi.waitFor(() => expect(h1).toHaveFocus())
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull() // 설정 폼이 아니다
+    expect(screen.queryByRole('heading', { name: '팀원 초대' })).toBeNull()
+    expect(screen.getByRole('link', { name: '사람 상담으로 가기' })).toHaveAttribute('href', '/tenant/hitl')
+    const nav = screen.getByRole('navigation', { name: '주 메뉴' })
+    expect(within(nav).queryByRole('link', { name: '설정' })).toBeNull() // 메뉴와 같다
+    expect(within(nav).queryByRole('link', { name: '팀원' })).toBeNull()
+  })
+
+  it('관리자는 같은 주소에서 화면을 본다', async () => {
+    serveAs('admin')
+    render(<MemoryRouter initialEntries={['/tenant/agents']}><App /></MemoryRouter>)
+    expect(await screen.findByRole('heading', { name: '팀원 초대' })).toBeInTheDocument()
+    expect(screen.queryByText('권한이 없습니다')).toBeNull()
+  })
+})
+
 describe('부팅 refresh 거절 사유(#496)', () => {
   function bootServer(refresh: Response) {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

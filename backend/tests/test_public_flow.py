@@ -290,11 +290,10 @@ def test_only_admin_can_turn_public_view_on(client, tenant_admin_token, tenant_m
                             content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {token}")
 
     assert patch(tenant_member_token, True).status_code == 403
-    assert patch(tenant_member_token, False).status_code == 200  # 화면이 설정 전체를 되돌려 보내는 같은 값은 통과
+    assert patch(tenant_member_token, False).status_code == 403  # 설정 화면은 팀원에게 막혀 있다(#611)
     res = patch(tenant_admin_token, True)
     assert res.status_code == 200 and res.json()["public_flow_view"] is True
-    got = client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").json()
-    assert got["public_flow_view"] is True  # Member는 읽기만
+    assert client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").status_code == 403  # 읽기도 막힌다
 
 
 # ── 설정 저장: Admin 전용 필드는 「값이 바뀔 때만」 권한 검사(#152) ──────────────────────
@@ -311,21 +310,20 @@ def _patch(client, token, body):
 
 
 @pytest.mark.django_db
-def test_member_saves_full_config_body_within_own_permissions(client, tenant_admin_token, tenant_member_token):
-    body = _full_body(tenant_member_token, client)
+def test_member_cannot_save_even_a_full_config_body(client, tenant_admin_token, tenant_member_token):
+    body = _full_body(tenant_admin_token, client)
     body["welcome_message"] = "환영합니다 #152"
-    res = _patch(client, tenant_member_token, body)  # deploy_requires_approval·public_flow_view는 그대로 실림
-    assert res.status_code == 200, res.content
-    assert res.json()["welcome_message"] == "환영합니다 #152"
+    assert _patch(client, tenant_member_token, body).status_code == 403  # 설정 화면은 팀원에게 막혀 있다(#611)
+    assert _full_body(tenant_admin_token, client)["welcome_message"] != "환영합니다 #152"
 
 
 @pytest.mark.django_db
 def test_member_cannot_change_admin_only_fields_even_in_full_body(client, tenant_admin_token, tenant_member_token):
     for field in ("deploy_requires_approval", "public_flow_view"):
-        body = _full_body(tenant_member_token, client)
+        body = _full_body(tenant_admin_token, client)
         body[field] = not body[field]
         assert _patch(client, tenant_member_token, body).status_code == 403, field
-        assert _full_body(tenant_member_token, client)[field] is not body[field]
+        assert _full_body(tenant_admin_token, client)[field] is not body[field]
 
 
 @pytest.mark.django_db
@@ -347,7 +345,7 @@ def test_member_unchanged_admin_only_value_is_ok_when_already_on(client, tenant_
     body["public_flow_view"] = True
     assert _patch(client, tenant_admin_token, body).status_code == 200
     body["welcome_message"] = "켜진 값 그대로"
-    assert _patch(client, tenant_member_token, body).status_code == 200
+    assert _patch(client, tenant_member_token, body).status_code == 403  # 켜진 값 그대로여도 설정 화면은 팀원에게 막혀 있다(#611)
 
 
 # ── 시드: env 기반 Provider ───────────────────────────────────────────────────

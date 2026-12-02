@@ -44,3 +44,27 @@ test.describe('초점(#606)', () => {
     await expect(alert).toBeFocused()
   })
 })
+
+// SHOTS_DIR 이 있을 때만 — 고친 화면의 데스크톱·390 사진.
+const fs = require('fs')
+const path = require('path')
+const SHOTS = process.env.SHOTS_DIR
+test.describe('스크린샷(SHOTS_DIR)', () => {
+  test.skip(!SHOTS, 'SHOTS_DIR 이 있을 때만')
+  for (const [label, width, height] of [['desktop', 1366, 800], ['phone390', 390, 844]]) {
+    test(`${label}: 로그인·문서·손님·흐름 목록·배포 확인`, async ({ page }) => {
+      fs.mkdirSync(SHOTS, { recursive: true })
+      await page.setViewportSize({ width, height })
+      const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}-${label}.png`) })
+      await page.goto(`${ADMIN_URL}/admin-ui/tenant`)
+      await expect(page).toHaveTitle('로그인 · Sandcorp Flow')
+      await shot('login')
+      const tenant = await provisionTenant(`A11y10 Shots ${label} ${Date.now()}`, 15000, { defaultFlow: true })
+      for (const [route, name] of [['tenant/documents', 'documents'], ['tenant/visitors', 'visitors'], ['tenant/flows', 'flows'], ['tenant/hitl', 'hitl']]) {
+        await openMemberSession(page, ADMIN_URL, tenant.token, route)
+        await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+        await shot(name)
+      }
+    })
+  }
+})

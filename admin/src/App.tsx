@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import CreatedNotice from './components/CreatedNotice'
 import { MANY_TENANTS_KEY } from './lib/tenantMark'
 import { useAgentRole } from './lib/useAgentRole'
-import { useState, useEffect, useRef, useMemo, type ComponentProps } from 'react'
+import { useState, useEffect, useRef, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -30,6 +30,7 @@ import { getAccess, bootSilentRefresh, refreshEndCode } from './auth'
 import { setRole, reloadRole } from './roleStore'
 import { SESSION_ENDED } from './mutator'
 import { tenantMark } from './lib/tenantMark'
+import ForbiddenScreen from './components/ForbiddenScreen'
 import JoinedNotice from './components/JoinedNotice'
 import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
@@ -65,6 +66,13 @@ function TenantShell(props: ComponentProps<typeof DashboardLayout>) {
   const role = useAgentRole()
   const navItems = role === 'member' ? props.navItems.filter(i => !ADMIN_ONLY_NAV.has(i.to)) : props.navItems
   return <DashboardLayout {...props} navItems={navItems} />
+}
+
+/** 팀원 메뉴에 없는 화면(설정·팀원)은 주소로 열어도 막는다 — 서버가 같은 일을 403 으로 막고 화면은 안내를 보인다(#611). 역할을 읽는 동안은 비워 둔다. */
+function AdminOnly({ children }: { children: ReactNode }) {
+  const role = useAgentRole()
+  if (!role) return <div aria-busy="true" />
+  return role === 'member' ? <ForbiddenScreen /> : <>{children}</>
 }
 
 /** 고객 화면의 첫 화면: 관리자는 흐름, 팀원은 사람 상담(대기 상담이 있어도 문서가 아니다, #544). 역할을 읽는 동안은 비워 둔다. */
@@ -255,8 +263,8 @@ export default function App() {
         <Route path="visitors" element={<VisitorsTab />} />
         <Route path="visitors/:visitorId" element={<VisitorsTab />} />
         <Route path="sessions/:sessionId" element={<SessionDetailPage />} />
-        <Route path="config" element={<ConfigTab />} />
-        <Route path="agents" element={<AgentsTab />} />
+        <Route path="config" element={<AdminOnly><ConfigTab /></AdminOnly>} />
+        <Route path="agents" element={<AdminOnly><AgentsTab /></AdminOnly>} />
         <Route path="hitl" element={<HitlTab />} />
         <Route path="hitl/:escalationId" element={<HitlTab />} />
         <Route path="flows" element={<FlowsTab />} />

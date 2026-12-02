@@ -26,7 +26,7 @@ from apps.tenants.config_rules import (
     topic_scope_error,
 )
 from apps.tenants.permissions import (
-    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
+    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, SETTINGS_ACCESS, WEBHOOK_MANAGE, require_permission,
 )
 from apps.tenants.refresh_tokens import (
     issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
@@ -282,6 +282,7 @@ def _get_tenant_from_auth(auth_obj) -> Tenant:
 
 @member_router.get("/", response=list[MemberOut], auth=member_or_tenant_key_auth)
 def list_members(request):
+    require_permission(request.auth, AGENTS_MANAGE)  # 팀원 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     tenant = _get_tenant_from_auth(request.auth)
     return [
         _member_out(m)
@@ -813,6 +814,7 @@ def get_trial(request):
 
 @tenant_router.get("/config/", response=TenantConfigOut)
 def get_config(request):
+    require_permission(request.auth, SETTINGS_ACCESS)  # 설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     return _config_out(request.auth.tenant.config)
 
 
@@ -878,6 +880,7 @@ def _key_field_changed(config, field: str, value: str | None) -> bool:
 
 @tenant_router.patch("/config/", response={200: TenantConfigOut, 400: dict, 409: dict})
 def update_config(request, body: TenantConfigIn):
+    require_permission(request.auth, SETTINGS_ACCESS)  # 설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     config = request.auth.tenant.config
     # Admin 전용 필드는 「값이 바뀔 때만」 권한을 본다 — 관리 화면·MCP는 설정 전체를 되돌려 보내므로 같은 값은 통과(#39·#152).
     for field, perm in CONFIG_FIELD_PERMISSIONS.items():
