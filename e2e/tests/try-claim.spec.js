@@ -68,6 +68,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
       { name: 'member_ticket', value: ticket, domain: new URL(ADMIN_URL).hostname, path: '/api/auth/member' },
     ]))
     const orgName = `E2E 옮기기 ${Date.now().toString(36)}`
+    await expect(page.getByLabel('조직 이름')).toBeFocused() // 시작 화면은 조직 이름 칸에서 시작한다(#571)
     await page.getByLabel('조직 이름').fill(orgName)
     await expect(page.getByRole('radio')).toHaveCount(0) // Admin 테넌트가 없는 새 가입자는 고르지 않는다
     if (width < 600) await noOverflow(page)
@@ -77,6 +78,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
     await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
     const note = page.getByTestId('claimed-notice')
+    await expect(note).toBeFocused() // 옮기기가 끝나도 초점이 body 로 빠지지 않는다(#571)
     await expect(note).toContainText('체험에서 옮긴 흐름')
     await expect(note).toContainText('체험 예제 문서는 옮기지 않았어요')
     await expect(note).toContainText('가짜 API')
