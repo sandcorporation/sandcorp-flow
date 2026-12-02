@@ -311,3 +311,58 @@ def _graph_of(tenant_id, flow_id) -> JSON:
     from apps.flows.services import flow_detail
 
     return flow_detail(tenant_id, flow_id).draft.graph
+
+
+# ── 분류 호출 실패는 「라벨 없음」과 다르게 보인다(#493) ─────────────────────────────────────────────
+
+
+def _classify_raises(fake) -> None:
+    def boom(messages, schema):
+        raise RuntimeError("공급자 장애")
+
+    fake.by_schema["ClassifyResult"] = boom
+
+
+def test_summary_tells_a_failed_classify_from_an_empty_label():
+    from apps.flows.node_events import summary
+
+    empty_label = {"output": {"label": "", "confidence": 0.9}}  # 모델이 빈 라벨을 준 정상 결과
+    failed = {"output": {"label": "", "confidence": 0.0}, "failed": True, "error": "RuntimeError"}
+
+    assert summary("ai_classify", None, empty_label) == "라벨 없음 · 확신도 0.90"
+    assert summary("ai_classify", None, failed) == "분류 실패 · 확신도 0으로 이어 감"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_shows_badge_and_handoff_note_in_the_test_conversation(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "분류 실패", _graph("shop_support"))
+    events: list[tuple[str, dict]] = []
+
+    result = await services.run_test_turn(
+        tenant.id, flow.id, "배송비는 얼마인가요?", on_node_event=lambda n, d: events.append((n, d))
+    )
+
+    assert result.ran and result.handoff  # 확신도 0 이라 사람 넘김 갈래로 간다
+    badge = next(d["summary"] for n, d in events if n == "node_end" and d["node_id"] == "classify")
+    assert badge == "분류 실패 · 확신도 0으로 이어 감"
+    assert "분류에 실패해 사람 넘김으로 갔습니다" in result.note
+    assert result.note.startswith("사람 넘김 단계에 닿았습니다")
+    classify = next(t for t in result.trace if t["node_id"] == "classify")
+    assert classify["record"]["failed"] is True  # 판단 기록에도 남는다
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_handoff_without_classify_failure_has_no_failure_note(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
+    flow = await adb(services.create_flow)(tenant.id, "정상 넘김", _graph("shop_support"))
+
+    result = await services.run_test_turn(tenant.id, flow.id, "사람이랑 얘기할래요")
+
+    assert result.handoff and "분류에 실패" not in result.note

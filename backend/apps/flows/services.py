@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.core.db_errors import violated_constraint
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
+from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
 
 if TYPE_CHECKING:
@@ -797,13 +798,20 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
     entries = (await sync_to_async(prepare)(state.get("trace", []), tenant_id=prepared.tenant_id))[0]
     trace: list[JSONObject] = [dict(e) for e in entries]  # type: ignore[misc]
     handoff = any(t["kind"] == NodeKind.HANDOFF.value for t in trace)
+    classify_failed = any(
+        t["kind"] == NodeKind.AI_CLASSIFY.value and isinstance(t.get("record"), dict) and t["record"].get("failed")
+        for t in trace
+    )
     return TestTurnResult(
         ran=True,
         reply=str(state.get("assistant_response") or ""),
         trace=trace,
         session_id=prepared.session.id,
         handoff=handoff,
-        note="사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)." if handoff else "",
+        note=(
+            "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
+            + (f" {CLASSIFY_FAILED_HANDOFF_NOTE}" if classify_failed else "")
+        ) if handoff else "",
     )
 
 
