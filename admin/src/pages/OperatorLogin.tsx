@@ -42,7 +42,9 @@ export default function OperatorLogin() {
             </p>
           </>
         )}
-        <button style={{ ...s.btn, width: '100%' }} type="button" onClick={() => startOperatorLogin()}> // failure-ok: 브라우저 이동일 뿐 Promise 를 돌려주지 않는다
+        <button style={{ ...s.btn, width: '100%' }} type="button" onClick={() => {
+          startOperatorLogin() // failure-ok: 브라우저 이동일 뿐 Promise 를 돌려주지 않는다
+        }}>
           {reason ? '다시 로그인' : 'sandcorp 계정으로 로그인'}
         </button>
         <p style={muted}>
