@@ -4,6 +4,16 @@
 # 셸이나 .env 에 COMPOSE_PROJECT_NAME 이 있으면 그것을 쓴다. test 는 e2e backend 이미지 이름도 프로젝트를 따른다(E2E_BACKEND_IMAGE 로 덮음).
 # compose 파일의 name: 은 이 스크립트를 거치지 않은 `docker compose` 의 기본값으로 남는다.
 FLOW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# 기계 공용 의존성 store(#520) — dev 의 admin·widget node_modules 를 워크트리마다 새로 받지 않고 한 트리를 마운트한다
+. "$(dirname "${BASH_SOURCE[0]}")/dep-store.sh"
+
+# flow_compose_files <test|dev> → FLOW_COMPOSE_FILES. dev 는 docker-compose.yml 위에 겹친다(include 가 아니라 -f 두 개 — compose v2.33 도 받는다).
+flow_compose_files() {
+  case "$1" in
+    dev) FLOW_COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.dev.yml) ;;
+    *) FLOW_COMPOSE_FILES=(-f "docker-compose.$1.yml") ;;
+  esac
+}
 
 flow_compose_env() {
   # dev 의 admin·widget 컨테이너가 호스트 사용자로 돈다(#451) — 맥 bash 는 UID 를 내보내지 않고 GID 는 없다.
@@ -25,10 +35,12 @@ flow_compose_env() {
   fi
 }
 
-# dev 의 admin·widget 을 띄우기 전 호출(#451) — node_modules 볼륨·마운트 소유를 호스트 사용자로 맞춘다.
-# 호스트의 node_modules 자리는 사용자가 먼저 만들어 둔다(없으면 docker 가 root 소유로 만든다).
+# dev 의 admin·widget 을 띄우기 전 호출(#451·#520) — 공용 store 에 node_modules 트리를 준비하고(잠금 파일이 처음이면 설치,
+# 아니면 건너뜀) 마운트 소유를 호스트 사용자로 맞춘다. 호스트의 node_modules 자리(마운트 지점)는 사용자가 먼저 만들어 둔다(없으면 docker 가 root 소유로 만든다).
 # 호출하는 쪽이 flow_compose_env dev 를 먼저 불렀고 저장소 최상위에 있어야 한다.
 flow_dev_prepare() {
   mkdir -p admin/node_modules widget/node_modules
-  MSYS_NO_PATHCONV=1 docker compose -f docker-compose.dev.yml run --rm --no-deps node-init >/dev/null
+  flow_dep_prepare || return 1
+  flow_compose_files dev
+  MSYS_NO_PATHCONV=1 docker compose "${FLOW_COMPOSE_FILES[@]}" run --rm --no-deps node-init >/dev/null
 }

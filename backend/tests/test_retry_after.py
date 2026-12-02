@@ -66,7 +66,7 @@ def test_onboarding_429_tells_how_long(settings):
     assert resp.status_code == 429
     wait = _retry_header(resp)
     assert 1 <= wait <= 3600
-    assert resp.json()["detail"] == retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")
+    assert resp.json()["detail"] == retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")
     assert re.search(r"(분|시간) 뒤에 다시", resp.json()["detail"])  # 한 시간 창이라 초가 아니라 분·시간으로 읽힌다
 
 

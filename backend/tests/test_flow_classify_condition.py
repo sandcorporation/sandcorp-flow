@@ -61,7 +61,8 @@ async def test_classify_then_condition_routes_by_label(tenant_with_key, fake_cha
     assert result["label"] == "refund" and result["confidence"] == 0.92
     cond = result["trace"][2]
     assert cond["handle"] == "refund"
-    assert "label == 'refund'" in cond["record"]["reason"]  # 고른 갈래와 이유가 판단 기록에 남는다
+    assert cond["record"]["reason"] == "‘refund’로 분류돼 ‘refund’ 갈래로"  # 고른 갈래와 이유가 화면 낱말로 남는다(#532)
+    assert cond["record"]["when"] == "label == 'refund'"  # 식 원문은 따로 — 화면이 접어서 보인다
 
 
 @pytest.mark.django_db(transaction=True)
@@ -85,6 +86,7 @@ async def test_no_branch_matches_takes_else(tenant_with_key, fake_chat_llm):
     cond = result["trace"][2]
     assert cond["handle"] == "else"
     assert cond["record"]["branch"] == "else"
+    assert cond["record"]["reason"] == "맞는 갈래가 없어 ‘그 밖’ 갈래로"  # 「기본(else)」 같은 내부 낱말 없음(#532)
     assert [t["node_id"] for t in result["trace"]][-1] == "general"
 
 
@@ -181,7 +183,10 @@ async def test_classify_failure_does_not_break_the_turn_and_falls_to_else(tenant
 
     assert result["confidence"] == 0.0 and result["label"] == ""
     assert result["trace"][2]["handle"] == "unsure"
-    assert "실패" in result["trace"][1]["record"]["reason"]
+    record = result["trace"][1]["record"]
+    assert record["reason"] == "분류 호출 실패 — 확신도 0으로 이어 감"  # 영어 예외 이름은 화면 문구에 없다(#532)
+    assert record["error"] == "ValueError"  # 이름은 record 에만
+    assert result["trace"][2]["record"]["reason"] == "조건이 맞아 ‘unsure’ 갈래로"  # 라벨 비교가 아닌 식은 원문 없이
 
 
 @pytest.mark.django_db(transaction=True)

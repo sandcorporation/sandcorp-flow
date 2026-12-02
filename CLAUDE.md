@@ -23,7 +23,7 @@
 - **이미지 빌드에 자격이 필요 없다**: backend 이미지는 `sandcorp-authkit`을 공개 저장소 sandcorp-auth에서 git+https로 받는다(#320). ssh-agent·`ssh-add`는 필요 없다.
 - **백엔드**: `bash scripts/test.sh` (전체) 또는 `bash scripts/test.sh tests/test_xxx.py[::test_fn]` (특정 대상). 이 스크립트가 `docker-compose.test.yml`로 필요한 인프라(db·redis·fake-llm)를 띄우고 종료 시 정리합니다. ollama는 기본으로 뜨지 않습니다(임베딩은 가짜). OCR은 테넌트 Vision Provider라 컨테이너가 없고 시험은 `transcribe_image` Fake입니다.
 - **compose 프로젝트 이름은 워크트리마다 다르다**(#386, `scripts/compose-project.sh`): `test.sh`·`gen-admin-api.sh`는 저절로 따르고, compose 를 직접 부를 때(e2e·vitest·`down -v`)는 `bash scripts/dc.sh <test|dev> …`를 쓴다 — 맨 `docker compose -f …`는 파일의 고정 `name:`이라 다른 워크트리 스택과 겹친다. `COMPOSE_PROJECT_NAME`을 주면 그것을 쓴다.
-- **프론트(admin/widget)**: Docker node 컨테이너에서 vitest 실행. 예) `bash scripts/dc.sh dev run --rm --no-deps admin sh -c "npm install && npm run test:run"`. (vitest는 jsdom+fetch mock이라 백엔드 인프라가 불필요하므로 `--no-deps`로 `api` 의존만 건너뛰는 것은 정상입니다.)
+- **프론트(admin/widget)**: Docker node 컨테이너에서 vitest 실행. 예) `bash scripts/dc.sh dev run --rm --no-deps admin sh -c "npm run test:run"`. node_modules 는 기계 공용 store(`~/.cache/sandcorp-dep-store`, `scripts/dep-store.sh`)의 잠금 파일 해시 트리를 마운트하므로 dc.sh 가 알아서 준비하고 `npm install` 은 필요 없다(#520). (vitest는 jsdom+fetch mock이라 백엔드 인프라가 불필요하므로 `--no-deps`로 `api` 의존만 건너뛰는 것은 정상입니다.)
 - **백엔드에선 테스트가 요구하는 인프라(DB·Redis·fake-llm)를 건너뛰지 마세요.** 일부만 띄우고 돌리면(`--no-deps` 등) 통과처럼 보여도 인프라 의존 테스트가 조용히 실패·누락됩니다. 백엔드 검증은 항상 `scripts/test.sh`로 풀스택에서.
 
 - **`real_embedding` 마커 시험**(`TEST_REAL_EMBEDDING=1 bash scripts/test.sh`)은 임베딩이 바뀔 때만 돌린다 — bge-m3 교체, 가짜 임베딩 계약 변경, 임베딩 코드를 바꾸는 PR에서 그 작업자가 실행한다. 정기 실행이나 배포 전 수동 실행은 하지 않는다.

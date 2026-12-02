@@ -15,8 +15,8 @@ class NoArgs(BaseModel):
 
 @register(
     "list_tenants",
-    "내가 멤버인 활성 Flow 테넌트 목록. 테넌트마다 id·slug(없을 수 있음; 둘 다 다른 도구의 tenant 인자로 쓴다)·이름·역할(admin|member)·"
-    "편집 가능 여부(can_edit, Admin만 true)를 돌려준다. 인자 없음. 멤버십이 없으면 빈 목록.",
+    "내가 멤버인 활성 Flow 조직 목록. 조직마다 id·slug(없을 수 있음; 둘 다 다른 도구의 tenant 인자로 쓴다)·이름·역할(admin|member)·"
+    "편집 가능 여부(can_edit, 관리자만 true)를 돌려준다. 인자 없음. 소속 조직이 없으면 빈 목록.",
     NoArgs,
     scope="flow.read",
     permission=None,

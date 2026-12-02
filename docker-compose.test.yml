@@ -42,9 +42,9 @@ services:
       - /var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
 
   redis-test:
     image: redis:7-alpine
@@ -52,9 +52,9 @@ services:
       - /data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 2s
       timeout: 3s
-      retries: 10
+      retries: 25
 
   # OCR 서비스 없음 — OCR은 테넌트 Vision Provider 하나(ADR-0020 보충). 시험은 transcribe_image Fake.
 
@@ -67,9 +67,9 @@ services:
       dockerfile: Dockerfile
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8090/health').status==200 else 1)\""]
-      interval: 5s
+      interval: 2s
       timeout: 3s
-      retries: 10
+      retries: 25
 
   # ── 백엔드 단위/통합 테스트 ───────────────────────────────────────────────
   test:
@@ -145,9 +145,9 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/.well-known/oauth-protected-resource || true"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 15
+      retries: 38
 
   # ── E2E용 Admin UI ───────────────────────────────────────────────────────
   admin-e2e:
@@ -162,9 +162,9 @@ services:
       - api-e2e
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5174/ || true"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
 
   # ── E2E용 Widget UI ──────────────────────────────────────────────────────
   widget-e2e:
@@ -177,9 +177,9 @@ services:
       - api-e2e
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ || true"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
 
   # ── E2E용 Celery Worker(배치 전담) ────────────────────────────────────────
   # chat은 taskiq(chat-worker-e2e)로 분리됐다 — 여기선 기본 큐(ingest/OCR/community 등)만 소비.

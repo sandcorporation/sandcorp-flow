@@ -114,6 +114,27 @@ def test_refresh_of_suspended_tenant_says_why(client, tenant_with_key):
 
 
 @pytest.mark.django_db
+def test_refresh_of_suspended_tenant_repeats_the_reason_and_recovers_on_reactivation(client, tenant_with_key):
+    """#527: 거절은 토큰을 소비하지 않는다 — 두 번째 새로고침이 「재사용(도난)」으로 세션을 죽이지 않는다."""
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    _member_login(client, make_membership(tenant))
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=False)
+
+    first = client.post("/api/tenant/members/auth/refresh")
+    second = client.post("/api/tenant/members/auth/refresh")
+
+    assert first.status_code == second.status_code == 401
+    assert first.json()["code"] == second.json()["code"] == "tenant_suspended"
+
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=True)
+    third = client.post("/api/tenant/members/auth/refresh")
+    assert third.status_code == 200 and "access_token" in third.json()
+
+
+@pytest.mark.django_db
 def test_refresh_with_unknown_session_is_session_invalid(client):
     client.cookies["member_refresh"] = "not-a-real-session"
 

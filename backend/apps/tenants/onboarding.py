@@ -44,10 +44,37 @@ class OnboardingRejected(Exception):
         return REJECT_MESSAGES[self.reason]
 
 
-def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bool = True) -> Membership:
-    """조직 + Admin 멤버십. ``seed_default_flow=False`` 는 체험 흐름을 옮겨 올 조직(#494) — 시드 기본 흐름을 만들지 않는다."""
+DEFAULT_WELCOME_MESSAGE = "안녕하세요. 무엇을 도와드릴까요?"
+BRAND_NAME_MAX = 100  # TenantConfig.brand_name 최대 길이
+
+
+def create_organization(
+    name: str, *, raw_key: str | None = None, slug: str | None = None, created_by: User | None = None,
+    seed_default_flow: bool = True,
+) -> Tenant:
+    """조직 생성 서비스 한 곳(#534) — 온보딩·운영자 화면이 같은 길로 만든다.
+
+    조직과 설정(브랜드 텍스트=조직 이름, 환영 문구 기본값)을 **한 트랜잭션**에 넣는다 — 손님 위젯 첫 화면이 비지 않게.
+    ``seed_default_flow=False`` 는 체험 흐름을 옮겨 올 조직(#494). 바깥 트랜잭션 안에서 불러도 된다.
+    """
     from apps.flows.defaults import ensure_default_flow
 
+    with transaction.atomic():
+        tenant = Tenant.objects.create_with_key(
+            name=name, raw_key=raw_key or secrets.token_urlsafe(32),
+            brand_name=name[:BRAND_NAME_MAX], welcome_message=DEFAULT_WELCOME_MESSAGE,
+        )
+        if slug is not None or created_by is not None:
+            tenant.slug = slug
+            tenant.created_by = created_by
+            tenant.save(update_fields=["slug", "created_by"])
+        if seed_default_flow:
+            ensure_default_flow(tenant.id)
+    return tenant
+
+
+def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bool = True) -> Membership:
+    """조직 + Admin 멤버십. ``seed_default_flow=False`` 는 체험 흐름을 옮겨 올 조직(#494) — 시드 기본 흐름을 만들지 않는다."""
     clean_name = (name or "").strip()
     clean_slug = normalize_slug(slug)
     if not clean_name or len(clean_name) > MAX_NAME_LEN:
@@ -61,12 +88,9 @@ def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bo
         raise OnboardingRejected("slug_taken")
     try:
         with transaction.atomic():
-            tenant = Tenant.objects.create_with_key(name=clean_name, raw_key=secrets.token_urlsafe(32))
-            tenant.slug = clean_slug
-            tenant.created_by = user
-            tenant.save(update_fields=["slug", "created_by"])
-            if seed_default_flow:
-                ensure_default_flow(tenant.id)
+            tenant = create_organization(
+                clean_name, slug=clean_slug, created_by=user, seed_default_flow=seed_default_flow
+            )
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
     except IntegrityError as exc:
         # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).

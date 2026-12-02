@@ -114,7 +114,9 @@ def test_other_tenants_flow_is_404(client, tenant_with_key, admin_token):
     foreign = make_flow(stranger, SIMPLE, name="남의")
     fid = str(foreign.id)
 
-    assert client.get(f"{BASE}{fid}/", **h(admin_token)).status_code == 404
+    res = client.get(f"{BASE}{fid}/", **h(admin_token))
+    assert res.status_code == 404
+    assert res.json()["detail"] == "흐름을 찾을 수 없습니다."  # 옛 낱말(테넌트)·id·어색한 조사 없음(#532)
     assert jpost(client, f"{BASE}{fid}/draft/", {"ops": OPS}, admin_token, "patch").status_code == 404
     assert jpost(client, f"{BASE}{fid}/deploy/", {"version": 1}, admin_token).status_code == 404
     assert client.get(BASE, **h(admin_token)).json() == []

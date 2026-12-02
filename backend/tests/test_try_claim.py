@@ -202,7 +202,7 @@ def test_member_only_tenant_is_refused_and_the_try_session_stays() -> None:
     r = _claim(browser, token)
 
     assert r.status_code == 403 and r.json()["code"] == "try_claim_forbidden"
-    assert _flows(tenant.id) == []
+    assert _flows(tenant.id) == []  # 팀원은 그 조직에 흐름을 만들지 못한다 — 기본 흐름도 만들지 않는다
     assert not _try_gone(started)
     assert browser.get(f"{BASE}/session/").status_code == 200
 
@@ -226,7 +226,7 @@ def test_without_login_or_cookie_or_from_another_origin_nothing_moves() -> None:
     assert (no_cookie.status_code, no_cookie.json()["code"]) == (401, "try_no_session")
     assert forged_cookie.json()["code"] == "try_no_session"
     assert (bad_origin.status_code, bad_origin.json()["code"]) == (403, "try_bad_origin")
-    assert _flows(tenant.id) == [] and not _try_gone(started)
+    assert len(_flows(tenant.id)) == 1 and not _try_gone(started)  # 흐름 0개로 두지 않는다(#534)
 
 
 @pytest.mark.django_db
@@ -255,7 +255,7 @@ def test_expired_session_cannot_be_claimed() -> None:
     r = _claim(browser, token)
 
     assert (r.status_code, r.json()["code"]) == (401, "try_no_session")
-    assert _flows(tenant.id) == []
+    assert len(_flows(tenant.id)) == 1  # 실패해도 흐름 0개로 두지 않는다(#534)
 
 
 @pytest.mark.django_db
@@ -310,7 +310,11 @@ def test_two_concurrent_claims_of_one_session_move_it_once() -> None:
         t.join()
 
     assert sorted(codes) == [201, 401]
-    assert len(_flows(tenant_a.id)) + len(_flows(tenant_b.id)) == 1
+    from apps.flows.defaults import DEFAULT_FLOW_NAME
+
+    # 옮긴 흐름은 하나뿐 — 진 쪽 조직은 흐름 0개로 남지 않게 기본 흐름이 생긴다(#534).
+    flows = _flows(tenant_a.id) + _flows(tenant_b.id)
+    assert sorted(f.name == DEFAULT_FLOW_NAME for f in flows) == [False, True]
 
 
 # ── 무엇을 옮기나: 지식 노드·가짜 API는 그대로, 도서관 문서는 안 옮김 ────────
@@ -336,3 +340,56 @@ def test_knowledge_nodes_and_fake_api_urls_move_as_they_are_but_library_document
     assert graph == original
     assert not Document.objects.filter(tenant_id=tenant.id).exists()
     assert try_tenant.knowledge_scope(tenant.id).store_tenant_id == str(tenant.id)  # 이제 자기 지식만 본다
+
+
+@pytest.mark.django_db
+def test_failed_claim_into_an_org_without_flows_leaves_its_default_flow() -> None:
+    """시드 없이 만든 옮기기 조직에서 claim 이 실패(체험 만료 등)해도 흐름은 하나 — 공개 주소가 404 가 아니다(#534)."""
+    from apps.flows.defaults import DEFAULT_FLOW_NAME
+    from apps.tenants.models import Tenant
+
+    tenant, token = _admin("Empty Co")
+    Tenant.objects.filter(pk=tenant.pk).update(slug="empty-co")
+    assert _flows(tenant.id) == []
+    browser = Client()  # 체험 쿠키가 없다 — claim 이 try_no_session 으로 실패한다
+
+    r = _claim(browser, token)
+
+    assert (r.status_code, r.json()["code"]) == (401, "try_no_session")
+    flows = _flows(tenant.id)
+    assert [f.name for f in flows] == [DEFAULT_FLOW_NAME] and flows[0].is_public and flows[0].deployed_version_id
+    resolved = Client().get("/api/chat/resolve", {"slug": "empty-co"})
+    assert resolved.status_code == 200 and resolved.json()["ready"] is True
+
+
+@pytest.mark.django_db
+def test_failed_claim_keeps_an_org_that_already_has_flows_as_it_was() -> None:
+    from apps.flows import services
+
+    tenant, token = _admin("Has Flows")
+    services.create_flow(tenant.id, "내 흐름")
+
+    r = _claim(Client(), token)
+
+    assert r.status_code == 401
+    assert [f.name for f in _flows(tenant.id)] == ["내 흐름"]  # 기본 흐름을 덧붙이지 않는다
+
+
+@pytest.mark.django_db
+def test_first_claimed_flow_becomes_default_through_the_locked_service_and_clears_the_embed_cache() -> None:
+    """옮긴 첫 흐름의 기본 흐름 지정은 직접 update 가 아니라 서비스를 거쳐 임베드 정책 캐시를 비운다(#534)."""
+    from apps.flows.embed_policy import _CACHE_KEY, _redis
+    from apps.tenants.models import Tenant
+
+    tenant, token = _admin("Cache Co")
+    Tenant.objects.filter(pk=tenant.pk).update(slug="cache-co")
+    key = _CACHE_KEY.format(tenant.id)
+    _redis().hset(key, "", "'self'")  # 흐름이 없던 때 읽힌 정책이 캐시에 남아 있다
+    browser = Client()
+    _try(browser)
+
+    r = _claim(browser, token)
+
+    assert r.status_code == 201, r.content
+    assert [f.is_public for f in _flows(tenant.id)] == [True]
+    assert not _redis().exists(key)
