@@ -375,8 +375,8 @@ describe('ChatWidget — 사람이 대화를 마침(#471)', () => {
 
     expect(screen.getByRole('log')).toHaveTextContent('대화를 마쳤습니다.')
     expect(screen.getByText('대화 종료')).toBeInTheDocument()
-    expect(textbox()).toBeDisabled()
-    expect(screen.getByRole('button', { name: '전송' })).toBeDisabled()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: '전송' })).toBeNull()
     expect(screen.queryByText(/AI 상담으로 전환/)).toBeNull()
   })
 
@@ -517,14 +517,15 @@ describe('ChatWidget — 전송 단추 초점·연결 중·끝난 대화(#508)',
     expect(textbox()).toHaveAttribute('placeholder', '연결 중…')
   })
 
-  it('사람이 대화를 마치면 입력칸 안내가 「대화가 끝났습니다」이고 「새 대화 시작」이 있다', () => {
+  it('사람이 대화를 마치면 입력칸·전송 대신 「새 대화 시작」만 남고 초점이 그 단추로 간다(#612)', () => {
     const { sources, transport } = makeReconnectable()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
     act(() => { sources[0].emit('connected', { session_id: 's1' }) })
     act(() => { sources[0].emit('hitl_closed', {}) })
 
-    expect(textbox()).toHaveAttribute('placeholder', '대화가 끝났습니다')
-    expect(screen.getByRole('button', { name: '새 대화 시작' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: '전송' })).toBeNull()
+    expect(screen.getByRole('button', { name: '새 대화 시작' })).toHaveFocus()
     expect(screen.getByRole('button', { name: '새 대화 시작' }).style.minHeight).toBe('44px')
   })
 
@@ -792,5 +793,62 @@ describe('ChatWidget — 문구·낭독(#549)', () => {
     expect(status).toHaveTextContent('대화를 마쳤습니다.')
     expect(screen.getAllByText('대화를 마쳤습니다.')).toHaveLength(1)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('대화 종료')
+  })
+})
+
+describe('ChatWidget — 오류 초점·상담원 이름 줄(#612)', () => {
+  const connected = () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    return es
+  }
+
+  it('연결이 끊기면 초점이 「다시 연결」로 가고, Enter 한 번으로 다시 붙는다', async () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    expect(textbox()).toHaveFocus()
+
+    act(() => { sources[0].disconnect() })
+    expect(screen.getByRole('button', { name: '다시 연결' })).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    expect(sources).toHaveLength(2)
+    act(() => { sources[1].emit('connected', { session_id: 's1' }) })
+    expect(textbox()).toHaveFocus()
+  })
+
+  it('위젯 밖 다른 곳에 초점이 있으면 오류가 나도 뺏지 않는다', () => {
+    const { es, transport } = makeTransport()
+    render(<><a href="#other">다른 링크</a><ChatWidget slug="t" visitorId="v" transport={transport} /></>)
+    act(() => { es.emit('connected', { session_id: 's1' }) })
+    act(() => { screen.getByRole('link', { name: '다른 링크' }).focus() })
+
+    act(() => { es.disconnect() })
+
+    expect(screen.getByRole('link', { name: '다른 링크' })).toHaveFocus()
+  })
+
+  // 말풍선 위의 보이는 이름 줄(낭독에서 뺀 것)만 센다.
+  const nameLines = (name: string) =>
+    screen.queryAllByText(name, { selector: 'div[aria-hidden="true"]' })
+
+  it('「상담원이 들어왔어요」 바로 뒤에는 기본 이름 「상담원」 줄을 더하지 않는다', () => {
+    const es = connected()
+    act(() => { es.emit('hitl_joined', {}) })
+    act(() => { es.emit('hitl_message', { content: '첫 답', agent_display_name: '상담원' }) })
+    act(() => { es.emit('hitl_message', { content: '둘째 답', agent_display_name: '상담원' }) })
+
+    expect(nameLines('상담원')).toHaveLength(0)
+    expect(screen.getAllByText('상담원:', { exact: false })).toHaveLength(2) // 낭독 접두어는 남는다
+  })
+
+  it('상담원 이름 줄은 이어지는 말 가운데 첫 말에만 보인다', () => {
+    const es = connected()
+    act(() => { es.emit('hitl_joined', {}) })
+    act(() => { es.emit('hitl_message', { content: '첫 답', agent_display_name: '봄 상담팀' }) })
+    act(() => { es.emit('hitl_message', { content: '둘째 답', agent_display_name: '봄 상담팀' }) })
+
+    expect(nameLines('봄 상담팀')).toHaveLength(1)
   })
 })

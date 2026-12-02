@@ -39,11 +39,11 @@ describe('Landing (흐름 챗봇 소개)', () => {
     ])
   })
 
-  it('「내 조직 로그인」이 먼저·크게, 「운영자 로그인」은 그 아래 작은 보조 줄이다 (#469)', () => {
+  it('「내 조직」이 먼저·크게, 「운영자」는 그 아래 작은 보조 줄이고, 둘 다 제목만이다 (#469·#613)', () => {
     render(<Landing />)
     const sec = screen.getByRole('region', { name: '로그인' })
-    const org = within(sec).getByRole('link', { name: /^내 조직 로그인/ })
-    const op = within(sec).getByRole('link', { name: /^운영자 로그인/ })
+    const org = within(sec).getByRole('link', { name: '내 조직' })
+    const op = within(sec).getByRole('link', { name: '운영자' })
     expect(org).toHaveAttribute('href', '/admin-ui/tenant')
     expect(op).toHaveAttribute('href', '/admin-ui/operator')
     // 문서 순서: 조직 로그인이 먼저, 운영자 로그인이 뒤
@@ -89,7 +89,7 @@ describe('Landing (흐름 챗봇 소개)', () => {
   it('실제 있는 기능만 쉬운 말로 소개한다 (#510)', () => {
     render(<Landing />)
     const sec = screen.getByRole('region', { name: '기능' })
-    for (const t of ['흐름 편집기', '시험 대화', '답한 이유 보기', '주문 조회 같은 바깥 연결', '올린 문서로 답하기', '사람에게 넘기기·금지 표현 막기']) {
+    for (const t of ['흐름 편집기', '시험 대화', '답한 이유 보기', '주문 조회 같은 바깥 연결', '지식으로 답하기', '사람에게 넘기기·금지 표현 막기']) {
       expect(within(sec).getByRole('heading', { name: t })).toBeInTheDocument()
     }
   })
@@ -135,10 +135,14 @@ describe('Landing (흐름 챗봇 소개)', () => {
     expect(screen.queryByText(/노드를 눌러/)).toBeNull()
   })
 
-  it('테마 전환 버튼이 .dark 를 토글하고 기억한다', () => {
+  it('「다크 테마」 단추가 눌림 상태를 따르며 .dark 를 토글하고 기억한다 (#613)', () => {
     render(<Landing />)
-    const btn = screen.getByRole('button', { name: '테마 전환' })
+    const btn = screen.getByRole('button', { name: '다크 테마' })
+    expect(btn).toHaveTextContent('다크') // 접근 이름은 보이는 글을 담는다
+    expect(btn).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(btn)
+    expect(btn).toHaveAttribute('aria-pressed', 'true')
+    expect(btn).toHaveTextContent('다크')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(localStorage.getItem('admin_theme')).toBe('dark')
     fireEvent.click(btn)

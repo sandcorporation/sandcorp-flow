@@ -222,7 +222,7 @@ relay·bridge 5개는 #290에서 `events` 하나로 합쳤다(그룹을 다시 �
 
 운영 오류를 자체 GlitchTip(Sentry SDK)으로 보낸다. 프로젝트는 `flow-backend`·`flow-admin`·`flow-widget`.
 
-- **운영 `.env` 세 줄**(값은 대장이 넣는다. 문서·PR·로그에 값을 적지 않는다):
+- **운영 `.env` 세 줄**(값은 운영 담당이 넣는다. 문서·PR·로그에 값을 적지 않는다):
   `SENTRY_DSN_BACKEND=`·`SENTRY_DSN_ADMIN=`·`SENTRY_DSN_WIDGET=`. 비면 그 앱의 SDK가 꺼진다(dev·시험 compose는 넣지 않는다).
 - compose가 컨테이너 env `SENTRY_DSN`으로 넘긴다 — BACKEND는 api·worker·worker-chat·events(모두 settings 끝의
   `configure_sentry()`로 켜진다), ADMIN·WIDGET은 `admin-init`·`widget-init`.
@@ -313,7 +313,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 - env 미설정이면 앱은 **완전 no-op**(코드는 가드형). `LANGFUSE_CAPTURE_CONTENT=false`로 본문 마스킹.
 - 전용 데이터스토어(postgres·redis·clickhouse·minio)라 운영 pg/redis와 분리. Clickhouse가 메모리를 쓰므로 A1 여유 확인.
 
-## 서버 쪽 할 일 (대장 체크리스트)
+## 서버 쪽 할 일 (운영 담당 체크리스트)
 
 저장소 밖에서 사람이 하는 일. 값은 쓰지 않고 이름만 적는다.
 
@@ -346,12 +346,12 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 
     | 이름 | 권장 기본값 | 설명 |
     |---|---|---|
-    | `PLATFORM_OPENAI_API_KEY` | (값은 대장 보관) | 플랫폼 OpenAI 키. 비면 Provider 없는 테넌트의 챗이 방문자에게 「상담 준비 중」으로 멈추고 관리 화면이 「플랫폼 체험이 준비되지 않았습니다」를 보인다(서버 오류 없음). |
+    | `PLATFORM_OPENAI_API_KEY` | (값은 운영 담당 보관) | 플랫폼 OpenAI 키. 비면 Provider 없는 테넌트의 챗이 방문자에게 「상담 준비 중」으로 멈추고 관리 화면이 「플랫폼 체험이 준비되지 않았습니다」를 보인다(서버 오류 없음). |
     | `PLATFORM_LLM_MODEL` | `gpt-4o-mini` | 체험 테넌트의 챗·자료 정리 모델. |
     | `PLATFORM_EMBED_MODEL` | `text-embedding-3-small` | 체험 테넌트의 임베딩. 본래 1536차원이지만 OpenAI `dimensions` 인자로 테넌트 `embed_dim`(기본 1024)에 맞춰 보낸다 — 인덱스 차원·「Provider 바꾸면 재임베딩」 규칙이 그대로다. |
     | `TRIAL_TURNS` | `200` | 조직이 받는 체험 턴(1턴 = 방문자 메시지 하나). 사용자가 만드는 조직은 계정마다 처음 하나만 받고 뒤 조직은 0, 운영자가 만든 조직은 받는다. 0009 마이그레이션 때 기존 조직도 이 값을 받는다. |
     | `FLOW_MCP_ALLOWED_ORIGINS` | (적지 않아도 된다) | sandcorp-kit 적용(#428) 설정. 값의 뜻은 README 「sandcorp-kit」. 키트는 `requirements.txt`가 커밋 SHA로 고정해 받는다(공개 저장소, 자격 불필요). `/mcp`는 키트 검증기·키트 엔진 하나뿐이다 — 이전의 롤백 스위치 `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE`은 **F10에서 없앴다**(운영 `.env`에 남아 있어도 읽지 않으니 지워도 된다). 병합 뒤 `wait-deploy.py --job <배포 잡> --pr <PR> --start-timeout 30`으로 배포를 기다리고 `McpAuditEvent`의 `started` 잔류와 `/mcp` 5xx·401 비율을 본다. 이상하면 `check_mcp_jwks`(아래)와 `MCP token rejected` 경고 줄의 사유를 먼저 본다. 거절된 토큰마다 경고 한 줄이 남는다(`MCP token rejected: reason=… kid=… alg=… iss=… aud=…`, 토큰·서명·sub는 없음). |
-    | `TENANT_SECRET_KEYS` | (선택, 값은 대장 보관) | 테넌트 비밀(공급자 API 키·`TenantSecret`) 암호화 키(#439) — Fernet 키를 쉼표로, **첫 키가 쓰기 키**. `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`로 만든다. **영구 보존**(잃으면 저장된 키를 풀 수 없다). 비면 지금처럼 `SECRET_KEY` 파생 키로 쓰고 기동 검사 경고 `flow_crypto.W001`만 난다 — 옛 암호문은 키를 켠 뒤에도 늘 풀린다. 켠 뒤 기존 행을 옮기려면 DB 덤프 → `manage.py rotate_secret_keys --dry-run`(`복호화 실패 0건` 확인) → `manage.py rotate_secret_keys`. 키를 바꿀 때는 새 키를 앞에 두고 옛 키를 남긴 채 같은 순서로 돌린 뒤에만 옛 키를 뺀다. |
+    | `TENANT_SECRET_KEYS` | (선택, 값은 운영 담당 보관) | 테넌트 비밀(공급자 API 키·`TenantSecret`) 암호화 키(#439) — Fernet 키를 쉼표로, **첫 키가 쓰기 키**. `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`로 만든다. **영구 보존**(잃으면 저장된 키를 풀 수 없다). 비면 지금처럼 `SECRET_KEY` 파생 키로 쓰고 기동 검사 경고 `flow_crypto.W001`만 난다 — 옛 암호문은 키를 켠 뒤에도 늘 풀린다. 켠 뒤 기존 행을 옮기려면 DB 덤프 → `manage.py rotate_secret_keys --dry-run`(`복호화 실패 0건` 확인) → `manage.py rotate_secret_keys`. 키를 바꿀 때는 새 키를 앞에 두고 옛 키를 남긴 채 같은 순서로 돌린 뒤에만 옛 키를 뺀다. |
     | `MCP_AUDIT_RETENTION_DAYS` | `180` | MCP 쓰기 감사 로그 보존 일수(#208). 지나면 `prune_mcp_audit`(하루 한 번 cron)가 지운다. |
     | `TRY_TENANT_TTL_HOURS` | `24` | Try Session 체험 테넌트의 수명(ADR-0030). 첫 쓰기(세션 생성)부터 잰다(ADR-0032). 지나면 `prune_try_tenants`가 테넌트째 지운다. |
     | `TRY_SESSION_TURNS` | `20` | Try Session(체험 테넌트)당 시험 대화 턴(#135). 체험 테넌트의 `trial_turns_remaining`으로 두고 `admit_turn`이 깎는다(dev 폴백 켜짐이면 세지 않음). |
@@ -448,14 +448,14 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 18. [ ] **위젯 허용 사이트(#248, ADR-0034 E3)** — 배포 직후 한 번. **배포만으로는 아무것도 바뀌지 않는다**(목록이 비면 `frame-ancestors *`, 도입 전과 같다). 마이그레이션은 새 칸 둘뿐이다(`flows.0008`·`tenants.0015` `embed_origins`, DB 기본값 `[]`).
     1. **nginx 재생성 확인**: 이번 배포가 `nginx.prod.conf`의 `/chatbot/`에 `auth_request`를 더했다. deploy.sh가 conf 변경을 감지해 nginx를 다시 만든다(수동이면 `docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate nginx`).
        확인: `curl -sI https://flow.sandcorp.co.kr/chatbot/sandcorp/ | grep -i content-security`가 `frame-ancestors *`, 상태 200. `curl -s -o /dev/null -w '%{http_code}' https://flow.sandcorp.co.kr/_internal/embed-policy`가 404(바깥에서 닿지 않음).
-    2. **목록 넣기(대장)**: 관리 화면 설정 > 보안 「내 사이트에 붙이기」 카드의 「허용 사이트」에 sandcorp 테넌트 목록 `https://sandcorp.co.kr`, `https://www.sandcorp.co.kr`(portfolio를 로컬에서 개발한다면 `http://localhost:*`도)을 넣고 저장한다(Admin, `flow.deploy`). 캐시는 저장 때 지워진다(그 밖에는 60초).
+    2. **목록 넣기(운영 담당)**: 관리 화면 설정 > 보안 「내 사이트에 붙이기」 카드의 「허용 사이트」에 sandcorp 테넌트 목록 `https://sandcorp.co.kr`, `https://www.sandcorp.co.kr`(그 사이트를 로컬에서 개발한다면 `http://localhost:*`도)을 넣고 저장한다(Admin, `flow.deploy`). 캐시는 저장 때 지워진다(그 밖에는 60초).
     3. **확인**: `curl -sI https://flow.sandcorp.co.kr/chatbot/sandcorp/ | grep -i content-security`가 `frame-ancestors 'self' https://sandcorp.co.kr https://www.sandcorp.co.kr`. portfolio 홈에서 위젯이 뜨고, 목록에 없는 출처(예: 임의의 정적 페이지에 같은 iframe)에서는 브라우저가 막는다(콘솔에 `frame-ancestors` 거부).
     4. **NPMplus**: `/chatbot/` 응답에 프록시가 `X-Frame-Options`나 다른 `Content-Security-Policy`를 덧붙이지 않는지 본다(`curl -sI …/chatbot/sandcorp/`에 XFO가 없어야 한다 — 있으면 iframe이 목록과 상관없이 막힐 수 있다).
     - **실패할 때**: 정책 엔드포인트가 죽거나 늦으면(api 재시작·롤아웃·5xx·2초 넘음) nginx는 `frame-ancestors *`로 위젯을 그대로 낸다(fail-open, 막지 않는다). 목록을 넣은 뒤라면 그 몇 초 동안 제한이 풀린다.
     - **MCP로도 바꿀 수 있다(#250)**: 테넌트 목록은 `set_embed_origins`, 흐름 목록은 `set_flow_embed`의 `origins`(Admin·`flow.deploy`·2단계·감사). 검증과 캐시 지우기는 화면과 같은 함수라 결과가 같다. 배포 후 확인(위 1~4)은 그대로다.
     - **되돌리기**: 목록을 비우면 곧바로 `*`. 설정째 되돌리려면 되돌리기 PR(병합 → 배포가 nginx를 다시 만든다). 칸은 남아도 옛 코드가 읽지 않는다.
 
-### portfolio(sandcorp.co.kr)가 쓰는 Flow 주소(#39, #165)
+### 바깥 사이트(sandcorp.co.kr)가 쓰는 Flow 주소(#39, #165)
 
 **이 표가 바깥(portfolio 등)에 약속한 주소의 단일 출처다.** README·다른 문서는 이 표를 가리키고, 주소를 바꾸면 `bash scripts/test-nginx-metrics.sh`(짧은 주소 계약)가 깨진다. 호스트는 `https://flow.sandcorp.co.kr`.
 
@@ -509,7 +509,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 
 - [ ] **nginx 재적재(#142)**: 이번 배포가 `backend/nginx/nginx.prod.conf`에 `location = /favicon.ico`를 더했다. nginx는 싱글톤이라 rollout 대상이 아니다 — 배포 후 nginx 컨테이너를 재시작(또는 `nginx -s reload`)해야 반영된다. 확인: `curl -sI https://flow.sandcorp.co.kr/favicon.ico`가 200.
 - [ ] **방문 지표 스니펫(#154)**: 운영 `.env`에 `METRICS_SNIPPET_URL=https://metrics.sandcorp.co.kr/m.js`(필요하면 `METRICS_SITE_KEY`, 기본 `flow`)를 넣는다. 방식: nginx 컨테이너가 시작할 때 `backend/nginx/flow-metrics.conf.template`을 envsubst해 `sub_filter`가 랜딩·약관·처리방침·admin `index.html`의 `</head>` 앞에 `<script defer src=… data-site=…>`를 넣는다(위젯 `/embed/`·`/chatbot/`은 제외, URL이 비면 태그 없음). 정적 HTML은 CI에서 빌드돼 env를 굽지 않는다. **반영**: nginx는 싱글톤·rollout 대상이 아니고 env는 컨테이너 시작 때만 읽으므로, `.env`를 바꾼 뒤 `docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate nginx`(이번 배포는 nginx.prod.conf가 바뀌어 deploy.sh가 자동 재생성하므로, `.env`를 **배포 전에** 채워 두면 추가 작업이 없다). 확인: `curl -s https://flow.sandcorp.co.kr/ | grep -o '<script defer src="https://metrics[^>]*>'`가 한 줄, `curl -s https://flow.sandcorp.co.kr/embed/ | grep -c metrics`가 0. 며칠 뒤 방문 지표 서비스(다른 사내 저장소, 비공개)에서 key `flow`의 방문 집계와 포트폴리오 Flow 카드·홈 합계를 확인. SPA 경로 전환(pushState)은 m.js가 스스로 잡는다. 시험: `bash scripts/test-nginx-metrics.sh`.
-- [x] **iframe 허용 출처(#179)**: 운영 `.env`에 `TRY_EMBED_ORIGINS=https://sandcorp.co.kr,https://www.sandcorp.co.kr`(대장이 이미 넣음; 이름은 `.env.example`). 앱 nginx는 `X-Frame-Options`를 내지 않고 CSP `frame-ancestors`만 낸다: `/admin-ui/try`·`/admin-ui/try/…` = `'self'` + `TRY_EMBED_ORIGINS`(공백 구분, 비면 `'self'`만), 그 외 `/admin-ui/`·랜딩 `/`·`/privacy`·`/terms` = `'self'`, 위젯 `/embed/` = `*`, `/chatbot/` = 허용 사이트 목록에 따라(#248 — 비면 `*`, 아래 18번). 방식은 지표와 같은 envsubst 템플릿(`flow-metrics.conf.template`)이고 env는 컨테이너 시작 때 읽는다(변경 시 nginx 재생성). 확인: `curl -sI https://flow.sandcorp.co.kr/admin-ui/try | grep -i content-security`. **NPMplus가 모든 경로에 붙이는 `X-Frame-Options: SAMEORIGIN`의 조정(경로별 또는 호스트 전체)은 대장 몫** — CSP `frame-ancestors`가 있으면 현대 브라우저는 XFO를 무시하지만 구형·비호환 클라이언트를 위해 프록시 쪽을 빼야 앱 계약이 그대로 보인다. 시험: `bash scripts/test-nginx-metrics.sh`.
+- [x] **iframe 허용 출처(#179)**: 운영 `.env`에 `TRY_EMBED_ORIGINS=https://sandcorp.co.kr,https://www.sandcorp.co.kr`(운영 담당이 이미 넣음; 이름은 `.env.example`). 앱 nginx는 `X-Frame-Options`를 내지 않고 CSP `frame-ancestors`만 낸다: `/admin-ui/try`·`/admin-ui/try/…` = `'self'` + `TRY_EMBED_ORIGINS`(공백 구분, 비면 `'self'`만), 그 외 `/admin-ui/`·랜딩 `/`·`/privacy`·`/terms` = `'self'`, 위젯 `/embed/` = `*`, `/chatbot/` = 허용 사이트 목록에 따라(#248 — 비면 `*`, 아래 18번). 방식은 지표와 같은 envsubst 템플릿(`flow-metrics.conf.template`)이고 env는 컨테이너 시작 때 읽는다(변경 시 nginx 재생성). 확인: `curl -sI https://flow.sandcorp.co.kr/admin-ui/try | grep -i content-security`. **NPMplus가 모든 경로에 붙이는 `X-Frame-Options: SAMEORIGIN`의 조정(경로별 또는 호스트 전체)은 운영 담당 몫** — CSP `frame-ancestors`가 있으면 현대 브라우저는 XFO를 무시하지만 구형·비호환 클라이언트를 위해 프록시 쪽을 빼야 앱 계약이 그대로 보인다. 시험: `bash scripts/test-nginx-metrics.sh`.
 - [ ] **링크 공유 카드(#186)**: 정적 head 메타(`og:*`·`twitter:*`)와 이미지는 이미지 빌드에 구워져 배포만으로 반영된다(nginx 재생성 불필요). 확인: `for u in / /terms /admin-ui/; do curl -s https://flow.sandcorp.co.kr$u | grep -o 'property="og:image" content="[^"]*"'; done`이 `/embed/flow/og.png`·`/admin-ui/flow/og.png`를 내고, `curl -sI https://flow.sandcorp.co.kr/embed/flow/og.png`가 200 `image/png`, `curl -s https://flow.sandcorp.co.kr/embed/ | grep -c og:image`가 0. 카드 미리보기(디스코드·X 카드 검사)는 사람이 붙여 보고, 안 갱신되면 각 서비스의 캐시(디스코드는 쿼리를 붙인 주소로 시험)를 의심한다. **이미지 재생성**: `bash scripts/og-image/build.sh`(원본 `scripts/og-image/og-*.svg`, docker 안 Chromium 렌더, Pretendard는 `PRETENDARD_DIR`) 후 `widget/public/flow/og.png`·`admin/public/flow/og.png`를 커밋. 시험: `bash scripts/test-nginx-metrics.sh`.
 - [ ] **nginx 접근 로그 시간(#185)**: 이번 배포가 `nginx.prod.conf`에 `log_format`을 더했다. deploy.sh가 conf 변경을 감지해 nginx 컨테이너를 자동 재생성한다(짧은 재시작). 확인: `docker compose -f docker-compose.prod.yml logs --tail 5 nginx`의 줄 끝에 `rt=0.00x urt=…`가 찍히는지, `curl -sI https://flow.sandcorp.co.kr/`가 200인지.
 

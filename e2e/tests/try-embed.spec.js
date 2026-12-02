@@ -13,7 +13,7 @@ for (const width of [390, 768, 1200]) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`${ADMIN_URL}/admin-ui/try?embed=1&template=home`)
     await expect(page.locator('.react-flow__node').first()).toBeVisible() // 방문 즉시 편집기(#195) — 버튼 없음
-    await expect(page.getByRole('button', { name: /고쳐 보기/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /체험해 보기/ })).toHaveCount(0)
     await expect(page.getByRole('banner')).toHaveCount(0)
     await expect(page.getByText('Sandcorp Flow 체험')).toHaveCount(0)
     expect(await noOverflow(page)).toBe(true)
@@ -61,7 +61,7 @@ test('사이트에 붙이기 편집기: SPA 이동·새로고침에도 유지, �
 })
 
 // 임베드 첫 화면(#199): iframe 위쪽 640px 안에 캔버스와 노드가 보인다. 929px 는 격자가 한 줄로 쌓이는 폭(lg 미만) —
-// 노드 목록 8칸이 캔버스를 아래로 밀던 폭(대장 운영 관찰)이라 캔버스가 먼저 와야 한다.
+// 노드 목록 8칸이 캔버스를 아래로 밀던 폭(운영 관찰)이라 캔버스가 먼저 와야 한다.
 const SHOTS = process.env.SHOTS_DIR
 for (const width of [929, 1200, 390]) {
   test(`사이트에 붙이기 첫 화면 @${width}: 위쪽 640px 안에 캔버스와 단계가 보인다`, async ({ page }) => {

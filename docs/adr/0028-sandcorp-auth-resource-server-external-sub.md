@@ -21,7 +21,7 @@ Embed Chat은 자체 계정을 가진다: Django `Operator`, `TenantAgent`(tenan
 - **Operator = 대표의 `admin` 스코프.** Flow 리소스(제안: `aud = https://flow.sandcorp.co.kr/api`, 스코프 `admin`·`login`)에 대해
   대표 토큰의 `admin` 스코프가 Operator 권한이다. 이 부분은 **지금 구현한다** — 단일 대표 규칙(T11)으로 그대로 동작한다.
   검증은 sandcorp-auth 문서 3~6절을 그대로 따른다(EdDSA만, JWKS 캐시 600초, `exp` 허용 30초, 실패 응답 헤더, 보호 리소스 메타데이터).
-  리소스·스코프·기밀 클라이언트 등록은 대장 세션이 sandcorp-auth에 한다.
+  리소스·스코프·기밀 클라이언트 등록은 운영 담당이 sandcorp-auth에 한다.
   **판정은 `acct`로 한다**: Operator는 `acct` 클레임이 없는 대표 토큰(아래 A1 통과)이면서 `admin` 스코프를 가진 토큰뿐이다. 일반 사용자 토큰은 스코프와 무관하게 Operator가 될 수 없다.
 - **Admin UI 로그인 세션**: 관리 화면 로그인 콜백에서 토큰을 한 번 검증한 뒤, Flow 자기 세션(ADR-0013의 Access/Refresh 구조 재사용)을
   연다. sandcorp-auth 액세스 토큰을 브라우저에 오래 들고 있지 않는다.

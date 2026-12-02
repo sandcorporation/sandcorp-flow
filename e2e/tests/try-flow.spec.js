@@ -13,19 +13,19 @@ const shot = async (page, name) => {
   await page.screenshot({ path: path.join(SHOTS, `${process.env.SHOT_TAG || 'after'}-${name}.png`) })
 }
 
-test('/try 카드 고르기 → 「고쳐 보기」는 이동만(세션 없음), 예전 /try/view 주소는 같은 템플릿 편집기로', async ({ page }) => {
+test('/try 카드 고르기 → 「체험해 보기」는 이동만(세션 없음), 예전 /try/view 주소는 같은 템플릿 편집기로', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   const sessionNow = () => page.evaluate(async () => (await fetch('/api/try/session/')).json())
 
-  // 카드 고르기(bare /try): 「흐름 보기」는 없고, 「고쳐 보기」는 이동만 한다(#199) — POST 없이 같은 템플릿 편집기
+  // 카드 고르기(bare /try): 「흐름 보기」는 없고, 「체험해 보기」는 이동만 한다(#199) — POST 없이 같은 템플릿 편집기
   const posts = []
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/try/sessions/')) posts.push(r.url()) })
   await page.goto(`${ADMIN_URL}/admin-ui/try`)
   const card = page.locator('[data-template="sandcorp_home"]')
-  await expect(card.getByRole('link', { name: '고쳐 보기' })).toBeVisible()
+  await expect(card.getByRole('link', { name: /체험해 보기$/ })).toBeVisible()
   await expect(page.getByRole('link', { name: '흐름 보기' })).toHaveCount(0)
   await shot(page, 'try-picker-1600')
-  await card.getByRole('link', { name: '고쳐 보기' }).click()
+  await card.getByRole('link', { name: /체험해 보기$/ }).click()
   await expect(page).toHaveURL(/\/try\?template=home$/)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   expect(await sessionNow()).toBeNull()
@@ -48,7 +48,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   page.on('response', (r) => { if (r.url().includes('/api/try/')) statuses.push(r.status()) })
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: /고쳐 보기/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /체험해 보기/ })).toHaveCount(0)
   expect(await sessionNow()).toBeNull()
   await expect(page.getByText('처음 고치면 체험이 시작돼요')).toHaveCount(0)
   await expect(page.getByText('초안 저장됨')).toHaveCount(0) // 세션 전엔 저장 상태 자리가 비어 있다
@@ -96,7 +96,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
       await expect(page.locator('.react-flow__node').first()).toBeVisible()
       await shot(page, `try-editor-${theme}-1600`)
       await page.goto(`${ADMIN_URL}/admin-ui/try`)
-      await expect(page.getByRole('link', { name: /이어서 고쳐 보기/ })).toBeVisible()
+      await expect(page.getByRole('link', { name: /이어서 체험하기/ })).toBeVisible()
       await shot(page, `try-picker-${theme}-1600`)
       await page.goBack()
     }
@@ -106,7 +106,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
     await expect(page.locator('.react-flow__node').first()).toBeVisible()
     await shot(page, 'try-editor-390')
     await page.goto(`${ADMIN_URL}/admin-ui/try`)
-    await expect(page.getByRole('link', { name: /이어서 고쳐 보기/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /이어서 체험하기/ })).toBeVisible()
     await shot(page, 'try-picker-390')
   }
 
