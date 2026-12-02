@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # oracle(Ampere A1) 무중단 배포 — Jenkins 잡 sandcorp-flow(공용 라이브러리 sandcorpDeploy의 deployScript)가 oracle 노드의
-# 잡 워크스페이스에서 부른다(ADR-0015·0036, jenkins-shared #9).
+# 잡 워크스페이스에서 부른다(ADR-0015·0036, 공용 배포 라이브러리).
 #
 # 사용법(원격 A1에서): bash scripts/deploy.sh <git-sha>
 #   인자가 없으면 라이브러리가 넘기는 SANDCORP_IMAGE_SHA(이번에 올릴 이미지 sha)를 쓴다.

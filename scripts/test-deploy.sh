@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/deploy.sh 시험 — 가짜 docker로 돌려 이미지 태그·migrate·자동 롤백 경로를 본다(jenkins-shared #9).
+# scripts/deploy.sh 시험 — 가짜 docker로 돌려 이미지 태그·migrate·자동 롤백 경로를 본다(공용 배포 라이브러리).
 # docker·운영 없이 1초 안에 끝난다. scripts/ci/check.sh ①이 부른다.
 #
 #   bash scripts/test-deploy.sh

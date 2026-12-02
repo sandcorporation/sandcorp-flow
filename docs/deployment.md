@@ -2,8 +2,8 @@
 
 실서버 **oracle**(Ampere A1, arm64, GPU 없음)에 무중단으로 배포하는 런북. main 병합을 GitHub Actions `release.yml`이 검사하고 **이미지를 굽고(arm64 실행기)
 `production` 브랜치로 승격**하면, Jenkins 잡 `sandcorp-flow`([Jenkinsfile](../Jenkinsfile))가 production push를 받아 **oracle에서 pull·교체만**
-한다(#340, [ADR-0037](./adr/0037-actions-image-build-production-promote.md)). 파이프라인은 공용 Jenkins 라이브러리 `sandcorp`(sandcorporation/jenkins-shared)의 `sandcorpDeploy`이고 이 저장소
-Jenkinsfile은 값만 넘긴다(jenkins-shared #9). PR은 GitHub Actions([.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml))가 검사한다(아래 「PR 검사」). 설계 근거는 [ADR-0015](./adr/0015-oracle-zero-downtime-rolling-deploy.md)(무중단 롤링)와
+한다(#340, [ADR-0037](./adr/0037-actions-image-build-production-promote.md)). 파이프라인은 공용 Jenkins 라이브러리 `sandcorp`(다른 사내 저장소, 비공개)의 `sandcorpDeploy`이고 이 저장소
+Jenkinsfile은 값만 넘긴다. PR은 GitHub Actions([.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml))가 검사한다(아래 「PR 검사」). 설계 근거는 [ADR-0015](./adr/0015-oracle-zero-downtime-rolling-deploy.md)(무중단 롤링)와
 [ADR-0037](./adr/0037-actions-image-build-production-promote.md)(Actions 이미지 빌드·production 승격, #340)이다. [ADR-0036](./adr/0036-image-build-on-jenkins.md)은 Jenkins 이미지 빌드의 이전 설계 기록이다.
 
 ## 전체 흐름
@@ -67,7 +67,7 @@ backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=g
 | `BUILD_ON` | `actions` | Actions가 빌드하고 `production`으로 승격한 이미지만 배포. `jenkins` 선택은 fail-closed로 거부한다. |
 | `ROLLBACK_SHA` | 빈 값 | 채우면 빌드 없이 그 커밋의 이미지로 배포(이미 배포한 sha여도 다시). production은 그대로 |
 
-파라미터·트리거는 라이브러리가 정한다(jenkins-shared README 「승격 브랜치에서 배포」).
+파라미터·트리거는 라이브러리가 정한다(공용 라이브러리 README 「승격 브랜치에서 배포」).
 
 ## 무중단 메커니즘
 
@@ -100,7 +100,6 @@ gunicorn/gevent→uvicorn + Celery worker-chat→taskiq로 전환하는 **첫 �
 | [.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml) | PR 검사(GitHub Actions): `check.sh` 단계별 잡 + 파괴적 migrate + vite build |
 | [scripts/ci/check.sh](../scripts/ci/check.sh) | PR 검사·배포 전 검사(로컬 Docker 시험 전부) |
 | [scripts/test-deploy.sh](../scripts/test-deploy.sh) | `deploy.sh` 시험(가짜 docker — 이미지 태그·자동 롤백 때 migrate 건너뜀) |
-| [docs/ops/jenkins-sandcorp-flow.config.xml](./ops/jenkins-sandcorp-flow.config.xml) | 잡 설정(파이프라인, SCM의 Jenkinsfile) — 잡을 다시 만들 때 쓴다 |
 | [docker-compose.prod.oracle.yml](../docker-compose.prod.oracle.yml) | A1 스택 — GHCR 이미지, `${IMAGE_TAG}` 핀, healthcheck·stop_grace·메모리 limit, nginx를 `${NGINX_PORT}`로 노출(NPM 연결용) |
 | [backend/nginx/nginx.oracle.conf](../backend/nginx/nginx.oracle.conf) | 동적 resolver + SSE + SPA 서빙, NPM의 `X-Forwarded-Proto` 보존 |
 | [scripts/deploy.sh](../scripts/deploy.sh) | A1에서 앱 이미지만 pull→migrate(자동 롤백 땐 건너뜀)→init swap→rollout→스모크 |
@@ -120,7 +119,7 @@ gunicorn/gevent→uvicorn + Celery worker-chat→taskiq로 전환하는 **첫 �
 # 1) .env 작성 — 워크스페이스(호스트 경로)에 템플릿 복사 후 채운다 (아래 "환경변수" 참조). 이미지·git에 절대 포함 금지
 cd /var/jenkins_home/workspace/sandcorp-flow
 cp .env.prod.example .env && chmod 600 .env && vi .env
-#    NGINX_PORT를 비어 있는 호스트 포트로 정한다(운영 18095). NPM이 이 포트로 붙는다. Oracle 보안목록엔 열지 말 것.
+#    NGINX_PORT를 비어 있는 호스트 포트로 정한다(운영 포트는 비공개 운영 문서). NPM이 이 포트로 붙는다. Oracle 보안목록엔 열지 말 것.
 
 # 2) GHCR pull 인증 (classic PAT, read:packages, org면 SSO authorize)
 echo "<PAT>" | docker login ghcr.io -u <github-user> --password-stdin
@@ -131,12 +130,12 @@ echo "<PAT>" | docker login ghcr.io -u <github-user> --password-stdin
 - **`docker rollout` 플러그인은 에이전트(빌드 실행 유저) 쪽에 설치**한다: 운영은 `/root/.docker/cli-plugins/docker-rollout`.
   확인은 `docker rollout --help | grep 'Rollout new Compose'` — 플러그인이 없으면 `docker rollout --help`가 docker 일반 도움말을 **exit 0**으로 내서
   「있음」으로 오판한다(첫 배포 build 2가 이걸로 롤링 단계에서 실패). `scripts/deploy.sh`도 시작할 때 같은 grep으로 확인하고 없으면 migrate 전에 멈춘다.
-- **Job `sandcorp-flow`(파이프라인)**: 설정은 [docs/ops/jenkins-sandcorp-flow.config.xml](./ops/jenkins-sandcorp-flow.config.xml).
-  - Pipeline script from SCM: `git@github.com:sandcorporation/sandcorp-flow.git`(자격 `<github-ssh-credentials-id>`), 브랜치 `*/production`(#340 전에는 `*/main`), Script Path `Jenkinsfile`.
+- **Job `sandcorp-flow`(파이프라인)**: 잡 설정(XML)은 공개 저장소에 두지 않는다 — 비공개 운영 문서에 있다.
+  - Pipeline script from SCM: `git@github.com:sandcorporation/sandcorp-flow.git`(자격은 비공개 운영 문서), 브랜치 `*/production`(#340 전에는 `*/main`), Script Path `Jenkinsfile`.
   - 트리거(GitHub hook)·동시 실행 금지·파라미터는 라이브러리 `sandcorpDeploy`가 정한다.
   - **Manage Jenkins → Security → Git Host Key Verification → "Accept first connection"**.
   - 배포 단계는 `oracle` 노드의 잡 워크스페이스에서 돈다. 파이프라인의 `checkout scm`은 추적 파일만 바꾸므로 `.env`·`media`는 그대로다.
-- **빌드 노드 자격은 필요 없다.** Jenkins는 이미지 빌드·GHCR 쓰기를 하지 않는다. oracle의 Docker 로그인은 GHCR **읽기** 권한만 쓴다. 알림 자격 `discord-deploy-webhook`은 기존대로 사용한다.
+- **빌드 노드 자격은 필요 없다.** Jenkins는 이미지 빌드·GHCR 쓰기를 하지 않는다. oracle의 Docker 로그인은 GHCR **읽기** 권한만 쓴다. 알림 자격은 기존대로 사용한다(자격 ID는 비공개 운영 문서).
 - **GHCR login**: Jenkins 컨테이너 안(빌드 실행 유저)에서 1회. 컨테이너를 자주 재생성하면 Execute
   shell 맨 앞에서 Credential로 매번 login하는 게 견고: `echo "$GHCR_PAT" | docker login ghcr.io -u "$GHCR_USER" --password-stdin`.
 
@@ -314,13 +313,13 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
    - [x] 워크스페이스에 `cp .env.prod.example .env` 후 아래 필수 키를 채운다. 파일 권한 600.
    - [ ] `docker login ghcr.io`(Jenkins 실행 유저, `read:packages` PAT) 확인. 이미지 이름은 `sandcorp-flow-{api,admin,widget}`.
    - [x] `docker rollout` 플러그인을 에이전트 `/root/.docker/cli-plugins/docker-rollout`에 설치, 확인은 `docker rollout --help | grep 'Rollout new Compose'`(exit 0만 보면 오판).
-3. [x] **운영 `.env` 필수 키**(16개 투입, `NGINX_PORT=18095`)(이름만): `DJANGO_SETTINGS_MODULE=config.settings.prod`, `SECRET_KEY`(생성 후 **영구 고정**), `ALLOWED_HOSTS`(`flow.sandcorp.co.kr,127.0.0.1,localhost`), `CSRF_TRUSTED_ORIGINS`(`https://flow.sandcorp.co.kr`), `DB_HOST`·`DB_PORT`·`DB_NAME=sandcorp_flow`·`DB_USER`·`DB_PASSWORD`, `REDIS_URL`, `EVENTS_TOPIC`, `NGINX_PORT`. `AUTH_OWNER_SUB=farrar142`(#20). `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`·`AUTH_WEBHOOK_SECRET`(#21, 7번). 플랫폼 키·체험 한도 이름은 10번.
-4. [x] **NGINX_PORT 정하기**(18095): 박스에서 비어 있는 호스트 포트(`ss -ltn`)를 골라 `.env`에 쓴다. Oracle 보안목록에는 열지 않는다.
-5. [x] **NPM**(NPMplus 호스트 19·인증서 27, `flow.sandcorp.co.kr` → `172.17.0.1:18095`): Proxy Host `flow.sandcorp.co.kr` → Forward `<A1 호스트>:<NGINX_PORT>`(http), Websockets 켬, SSL Let's Encrypt + Force SSL, Advanced 칸에 `proxy_buffering off; proxy_request_buffering off; proxy_read_timeout 3600s;`(SSE).
-6. [x] **Jenkins 잡** `sandcorp-flow`: 위 「Jenkins」 절의 파이프라인 잡(SCM `git@github.com:sandcorporation/sandcorp-flow.git`, 브랜치 `*/production`, Script Path `Jenkinsfile` — [config.xml](./ops/jenkins-sandcorp-flow.config.xml)). 저장소 웹훅은 push 이벤트만 전달한다.
+3. [x] **운영 `.env` 필수 키**(16개 투입)(이름만): `DJANGO_SETTINGS_MODULE=config.settings.prod`, `SECRET_KEY`(생성 후 **영구 고정**), `ALLOWED_HOSTS`(`flow.sandcorp.co.kr,127.0.0.1,localhost`), `CSRF_TRUSTED_ORIGINS`(`https://flow.sandcorp.co.kr`), `DB_HOST`·`DB_PORT`·`DB_NAME=sandcorp_flow`·`DB_USER`·`DB_PASSWORD`, `REDIS_URL`, `EVENTS_TOPIC`, `NGINX_PORT`. `AUTH_OWNER_SUB`(#20, 값은 대표 계정 username). `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`·`AUTH_WEBHOOK_SECRET`(#21, 7번). 플랫폼 키·체험 한도 이름은 10번.
+4. [x] **NGINX_PORT 정하기**: 박스에서 비어 있는 호스트 포트(`ss -ltn`)를 골라 `.env`에 쓴다. Oracle 보안목록에는 열지 않는다.
+5. [x] **NPM**(NPMplus 호스트 19·인증서 27, `flow.sandcorp.co.kr` → `<docker 호스트>:<NGINX_PORT>`): Proxy Host `flow.sandcorp.co.kr` → Forward `<A1 호스트>:<NGINX_PORT>`(http), Websockets 켬, SSL Let's Encrypt + Force SSL, Advanced 칸에 `proxy_buffering off; proxy_request_buffering off; proxy_read_timeout 3600s;`(SSE).
+6. [x] **Jenkins 잡** `sandcorp-flow`: 위 「Jenkins」 절의 파이프라인 잡(SCM `git@github.com:sandcorporation/sandcorp-flow.git`, 브랜치 `*/production`, Script Path `Jenkinsfile` — 잡 설정 XML은 비공개 운영 문서). 저장소 웹훅은 push 이벤트만 전달한다.
 7. **sandcorp-auth 등록**(ADR-0028):
    - [x] **리소스**(auth 리소스 id 6): sandcorp-auth에 Flow 리소스 `https://flow.sandcorp.co.kr/api`(스코프 `admin`·`login`)가 등록돼 있는지 확인한다. 토큰의 `aud`가 이 값과 정확히 같아야 한다(끝 `/` 없음).
-   - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB=farrar142`(대표 username). `AUTH_ISSUER`·`AUTH_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다). `AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)은 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
+   - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB`(값은 대표 계정 username — 예시는 `owner-sub`). `AUTH_ISSUER`·`AUTH_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다). `AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)은 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
    - [ ] **확인**: `curl -s https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource`가 `resource`=`https://flow.sandcorp.co.kr/api`인 JSON을 돌려주고, `curl -sI https://flow.sandcorp.co.kr/api/operator/tenants/`가 401 + `WWW-Authenticate: Bearer resource_metadata="https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource"`인지 본다(nginx `location = /.well-known/oauth-protected-resource`가 api로 넘긴다).
    - [ ] **로그인 클라이언트**(#21, sandcorp-auth 규칙 문서 7절) — 아래 순서대로 한다.
      1. **기밀(confidential) 클라이언트 등록**: 토큰 엔드포인트 인증 `client_secret_basic`, 인가 코드 + PKCE(S256).
@@ -499,7 +498,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 - [ ] **nginx 재적재(#165)**: 이번 배포가 `nginx.oracle.conf`에 짧은 주소 location을 더했다. nginx는 싱글톤이지만 deploy.sh가 conf 변경을 감지해 자동 재생성한다(추가 작업 없음; 수동이면 `docker compose -f docker-compose.prod.oracle.yml up -d --no-deps --force-recreate nginx`). 확인: `curl -sI 'https://flow.sandcorp.co.kr/try?template=home'`가 `301`·`location: /admin-ui/try?template=home`, `curl -sI https://flow.sandcorp.co.kr/flows/sandcorp`가 `301`·`location: /admin-ui/flows/sandcorp`. NPMplus 쪽 작업은 없다(같은 호스트·경로 전달 그대로 — `/try`·`/flows/`를 막는 별도 규칙이 있으면 풀 것).
 
 - [ ] **nginx 재적재(#142)**: 이번 배포가 `backend/nginx/nginx.oracle.conf`에 `location = /favicon.ico`를 더했다. nginx는 싱글톤이라 rollout 대상이 아니다 — 배포 후 nginx 컨테이너를 재시작(또는 `nginx -s reload`)해야 반영된다. 확인: `curl -sI https://flow.sandcorp.co.kr/favicon.ico`가 200.
-- [ ] **방문 지표 스니펫(#154)**: 운영 `.env`에 `METRICS_SNIPPET_URL=https://metrics.sandcorp.co.kr/m.js`(필요하면 `METRICS_SITE_KEY`, 기본 `flow`)를 넣는다. 방식: nginx 컨테이너가 시작할 때 `backend/nginx/flow-metrics.conf.template`을 envsubst해 `sub_filter`가 랜딩·약관·처리방침·admin `index.html`의 `</head>` 앞에 `<script defer src=… data-site=…>`를 넣는다(위젯 `/embed/`·`/chatbot/`은 제외, URL이 비면 태그 없음). 정적 HTML은 CI에서 빌드돼 env를 굽지 않는다. **반영**: nginx는 싱글톤·rollout 대상이 아니고 env는 컨테이너 시작 때만 읽으므로, `.env`를 바꾼 뒤 `docker compose -f docker-compose.prod.oracle.yml up -d --no-deps --force-recreate nginx`(이번 배포는 nginx.oracle.conf가 바뀌어 deploy.sh가 자동 재생성하므로, `.env`를 **배포 전에** 채워 두면 추가 작업이 없다). 확인: `curl -s https://flow.sandcorp.co.kr/ | grep -o '<script defer src="https://metrics[^>]*>'`가 한 줄, `curl -s https://flow.sandcorp.co.kr/embed/ | grep -c metrics`가 0. 며칠 뒤 metrics(대장의 sandcorp-metrics)에서 key `flow`의 방문 집계와 포트폴리오 Flow 카드·홈 합계를 확인. SPA 경로 전환(pushState)은 m.js가 스스로 잡는다. 시험: `bash scripts/test-nginx-metrics.sh`.
+- [ ] **방문 지표 스니펫(#154)**: 운영 `.env`에 `METRICS_SNIPPET_URL=https://metrics.sandcorp.co.kr/m.js`(필요하면 `METRICS_SITE_KEY`, 기본 `flow`)를 넣는다. 방식: nginx 컨테이너가 시작할 때 `backend/nginx/flow-metrics.conf.template`을 envsubst해 `sub_filter`가 랜딩·약관·처리방침·admin `index.html`의 `</head>` 앞에 `<script defer src=… data-site=…>`를 넣는다(위젯 `/embed/`·`/chatbot/`은 제외, URL이 비면 태그 없음). 정적 HTML은 CI에서 빌드돼 env를 굽지 않는다. **반영**: nginx는 싱글톤·rollout 대상이 아니고 env는 컨테이너 시작 때만 읽으므로, `.env`를 바꾼 뒤 `docker compose -f docker-compose.prod.oracle.yml up -d --no-deps --force-recreate nginx`(이번 배포는 nginx.oracle.conf가 바뀌어 deploy.sh가 자동 재생성하므로, `.env`를 **배포 전에** 채워 두면 추가 작업이 없다). 확인: `curl -s https://flow.sandcorp.co.kr/ | grep -o '<script defer src="https://metrics[^>]*>'`가 한 줄, `curl -s https://flow.sandcorp.co.kr/embed/ | grep -c metrics`가 0. 며칠 뒤 방문 지표 서비스(다른 사내 저장소, 비공개)에서 key `flow`의 방문 집계와 포트폴리오 Flow 카드·홈 합계를 확인. SPA 경로 전환(pushState)은 m.js가 스스로 잡는다. 시험: `bash scripts/test-nginx-metrics.sh`.
 - [x] **iframe 허용 출처(#179)**: 운영 `.env`에 `TRY_EMBED_ORIGINS=https://sandcorp.co.kr,https://www.sandcorp.co.kr`(대장이 이미 넣음; 이름은 `.env.example`). 앱 nginx는 `X-Frame-Options`를 내지 않고 CSP `frame-ancestors`만 낸다: `/admin-ui/try`·`/admin-ui/try/…` = `'self'` + `TRY_EMBED_ORIGINS`(공백 구분, 비면 `'self'`만), 그 외 `/admin-ui/`·랜딩 `/`·`/privacy`·`/terms` = `'self'`, 위젯 `/embed/` = `*`, `/chatbot/` = 허용 사이트 목록에 따라(#248 — 비면 `*`, 아래 18번). 방식은 지표와 같은 envsubst 템플릿(`flow-metrics.conf.template`)이고 env는 컨테이너 시작 때 읽는다(변경 시 nginx 재생성). 확인: `curl -sI https://flow.sandcorp.co.kr/admin-ui/try | grep -i content-security`. **NPMplus가 모든 경로에 붙이는 `X-Frame-Options: SAMEORIGIN`의 조정(경로별 또는 호스트 전체)은 대장 몫** — CSP `frame-ancestors`가 있으면 현대 브라우저는 XFO를 무시하지만 구형·비호환 클라이언트를 위해 프록시 쪽을 빼야 앱 계약이 그대로 보인다. 시험: `bash scripts/test-nginx-metrics.sh`.
 - [ ] **링크 공유 카드(#186)**: 정적 head 메타(`og:*`·`twitter:*`)와 이미지는 이미지 빌드에 구워져 배포만으로 반영된다(nginx 재생성 불필요). 확인: `for u in / /terms /admin-ui/; do curl -s https://flow.sandcorp.co.kr$u | grep -o 'property="og:image" content="[^"]*"'; done`이 `/embed/flow/og.png`·`/admin-ui/flow/og.png`를 내고, `curl -sI https://flow.sandcorp.co.kr/embed/flow/og.png`가 200 `image/png`, `curl -s https://flow.sandcorp.co.kr/embed/ | grep -c og:image`가 0. 카드 미리보기(디스코드·X 카드 검사)는 사람이 붙여 보고, 안 갱신되면 각 서비스의 캐시(디스코드는 쿼리를 붙인 주소로 시험)를 의심한다. **이미지 재생성**: `bash scripts/og-image/build.sh`(원본 `scripts/og-image/og-*.svg`, docker 안 Chromium 렌더, Pretendard는 `PRETENDARD_DIR`) 후 `widget/public/flow/og.png`·`admin/public/flow/og.png`를 커밋. 시험: `bash scripts/test-nginx-metrics.sh`.
 - [ ] **nginx 접근 로그 시간(#185)**: 이번 배포가 `nginx.oracle.conf`에 `log_format`을 더했다. deploy.sh가 conf 변경을 감지해 nginx 컨테이너를 자동 재생성한다(짧은 재시작). 확인: `docker compose -f docker-compose.prod.oracle.yml logs --tail 5 nginx`의 줄 끝에 `rt=0.00x urt=…`가 찍히는지, `curl -sI https://flow.sandcorp.co.kr/`가 200인지.

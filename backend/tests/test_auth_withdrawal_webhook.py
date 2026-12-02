@@ -89,10 +89,10 @@ def test_owner_sub_is_never_removed() -> None:
     from apps.tenants.models import Operator
     from apps.tenants.members import owner_operator
 
-    owner_operator(ISS, "farrar142")
+    owner_operator(ISS, "owner-sub")
 
-    assert deliver(event_body(sub="farrar142")).status_code == 200
-    assert Operator.objects.filter(user__sub="farrar142").exists()
+    assert deliver(event_body(sub="owner-sub")).status_code == 200
+    assert Operator.objects.filter(user__sub="owner-sub").exists()
 
 
 @pytest.mark.django_db

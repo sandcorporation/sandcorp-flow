@@ -12,7 +12,7 @@ def _operator_login(client):
     from apps.tenants.members import owner_operator
     from apps.tenants.refresh_tokens import issue_session
 
-    op = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    op = owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
     client.cookies["op_refresh"] = issue_session(op)
     return create_operator_access_token(op)
 

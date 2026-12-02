@@ -436,10 +436,10 @@ def test_forget_user_never_removes_the_owner() -> None:
     from apps.tenants.models import Operator
     from apps.tenants.members import owner_operator
 
-    owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
 
-    assert forget_user("https://auth.sandcorp.co.kr", "farrar142") is False
-    assert Operator.objects.filter(user__sub="farrar142").exists()
+    assert forget_user("https://auth.sandcorp.co.kr", "owner-sub") is False
+    assert Operator.objects.filter(user__sub="owner-sub").exists()
 
 
 @pytest.mark.django_db

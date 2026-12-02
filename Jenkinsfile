@@ -4,7 +4,7 @@
 //   production push → 여기: 굽지도 검사하지도 않는다. ghcr.io/sandcorporation/sandcorp-flow-{api,admin,widget}:<sha>가 있는지 짧게 보고
 //                     운영 호스트에서 pull → scripts/deploy.sh(무중단 롤링)
 //
-// 파이프라인은 Jenkins 공용 라이브러리 sandcorp(sandcorporation/jenkins-shared)의 sandcorpDeploy — README 「승격 브랜치에서 배포」.
+// 파이프라인은 Jenkins 공용 라이브러리 sandcorp(다른 사내 저장소, 비공개)의 sandcorpDeploy — README 「승격 브랜치에서 배포」.
 // 이 저장소 사정은 docs/deployment.md. 파라미터:
 //   ROLLBACK_SHA      비상 되돌리기: 빌드 없이 그 sha의 이미지로 배포. production은 그대로라 다음 승격이 다시 앞으로 간다.
 //                     정석은 main에 revert PR — docs/deployment.md 「배포 / 롤백」

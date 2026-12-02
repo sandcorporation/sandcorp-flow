@@ -1,6 +1,6 @@
 # ADR-0036: 운영 이미지를 Jenkins에서 굽는다 — mac 우선, 대체 home, 같은 잡이 oracle 배포
 
-> 갱신(2026-11-02, jenkins-shared #9): 파이프라인을 공용 라이브러리 `sandcorpDeploy`로 옮겼다. `scripts/ci/build-images.sh`는 없어지고
+> 갱신(2026-11-02, 공용 배포 라이브러리): 파이프라인을 공용 라이브러리 `sandcorpDeploy`로 옮겼다. `scripts/ci/build-images.sh`는 없어지고
 > 라이브러리 `build-image.sh`가 이미지마다 굽는다. `:latest`는 더 올리지 않는다(캐시 `:buildcache`·sha 태그는 그대로). 지금 흐름은 [deployment.md](../deployment.md).
 
 > 대체(2026-11-09, #340; 완결 2026-11-12): 이미지는 GitHub Actions(`image.yml`, arm64 호스팅 실행기)가 굽고 Jenkins는 `production` 브랜치만 배포한다 — [ADR-0037](0037-actions-image-build-production-promote.md). Jenkins 이미지 빌드 경로는 폐기했다.
@@ -30,8 +30,7 @@ pull·교체만 한다.
   (`scripts/ci/build-images.sh`) — mac은 네이티브라 빠르고, 실행기가 하나라 나눠도 병렬이 되지 않는다.
 - **태그·캐시는 그대로**: `ghcr.io/sandcorporation/sandcorp-flow-<image>:<sha>`와 `:latest`, 캐시 `:buildcache`(registry,
   `mode=max`). oracle의 compose·`deploy.sh`는 바꾸지 않는다.
-- **자격은 기존 것을 다시 쓴다**: ghcr 쓰기 `ghcr-push-token`, 비공개 sandcorp-auth 읽기 SSH `<github-ssh-credentials-id>`(portfolio가
-  sandcorp-authkit을 받는 것과 같은 키, api 빌드에만 BuildKit `--ssh default`), 알림 `discord-deploy-webhook`. GitHub
+- **자격은 기존 것을 다시 쓴다**: ghcr 쓰기·비공개 sandcorp-auth 읽기 SSH(api 빌드에만 BuildKit `--ssh default`)·알림 자격(자격 ID는 비공개 운영 문서로 옮겼다). GitHub
   secret `AUTHKIT_SSH_KEY`는 더 쓰지 않는다.
   (2026-11-09, #320: sandcorp-auth가 공개돼 authkit을 git+https로 받는다 — 이 SSH 키·`--ssh default`는 더 필요 없다.)
 - **롤백**: `release` 되감기 대신 파라미터 `ROLLBACK_SHA` — 빌드를 건너뛰고 그 sha 이미지로 배포 단계만 돈다.
@@ -43,8 +42,7 @@ pull·교체만 한다.
   오히려 느리다.
 
 ## Consequences
-- Jenkins 잡 `sandcorp-flow`를 freestyle에서 파이프라인으로 바꾸는 일은 Jenkins 설정이라 사람이 한다. 초안은
-  [docs/ops/jenkins-sandcorp-flow.config.xml](../ops/jenkins-sandcorp-flow.config.xml).
+- Jenkins 잡 `sandcorp-flow`를 freestyle에서 파이프라인으로 바꾸는 일은 Jenkins 설정이라 사람이 한다. 초안(XML)은 공개 저장소에 두지 않고 비공개 운영 문서로 옮겼다.
 - 잡 이름이 같으니 oracle 워크스페이스(`/var/jenkins_home/workspace/sandcorp-flow`, 운영 `.env`·`media`)도 같다.
 - 「CI 설정만 바꾼 커밋은 `[skip ci]`」 관례는 없어졌다 — main push는 모두 빌드·배포한다(빌드 캐시로 짧다).
 - 저장소에 GitHub Actions 워크플로가 남지 않는다.

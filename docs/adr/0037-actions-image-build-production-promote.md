@@ -1,7 +1,7 @@
 # ADR-0037: 이미지는 Actions가 굽고 production 브랜치로 승격한다 — Jenkins는 배포만
 
 ## Status
-Accepted (2026-11-09, #340). [ADR-0036](0036-image-build-on-jenkins.md)(Jenkins에서 굽기)을 대체한다. 본보기는 sandcorp-metrics #32.
+Accepted (2026-11-09, #340). [ADR-0036](0036-image-build-on-jenkins.md)(Jenkins에서 굽기)을 대체한다. 본보기는 다른 사내 저장소의 같은 흐름(비공개).
 
 ## Context
 ADR-0036 뒤 main push마다 Jenkins 잡 `sandcorp-flow`가 배포 전 검사(`scripts/ci/check.sh`)와 이미지 셋(api·admin·widget) 굽기를

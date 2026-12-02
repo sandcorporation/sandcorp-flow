@@ -1,6 +1,6 @@
 # 배포 이미지(#340): main push마다 linux/arm64 이미지 셋(api·admin·widget)을 GitHub 호스팅 arm64 실행기에서 네이티브로 굽고 ghcr에 올린다.
 # main push에서는 release.yml이 검사와 나란히 workflow_call로 부른다(#347). 이미지가 모두 오르면 release.yml이 production을 승격하고,
-# Jenkins `sandcorp-flow`는 production 머리의 이 태그를 받아(jenkins-shared sandcorpDeploy deployFrom) 운영 호스트에 배포한다.
+# Jenkins `sandcorp-flow`는 production 머리의 이 태그를 받아(공용 배포 라이브러리(비공개)의 sandcorpDeploy deployFrom) 운영 호스트에 배포한다.
 #
 # 보안 규칙(공개 저장소):
 #   - main push의 release.yml(workflow_call)과 수동 실행만. pull_request·pull_request_target으로 이미지를 굽거나 올리지 않는다.
@@ -10,7 +10,7 @@
 #   - 빌드 인자는 admin 의 VITE_ACCOUNT_URL(계정 화면 주소, #465) 하나 — 저장소 변수(vars)이고 비밀이 아니다.
 #
 # 이미지마다 잡 하나(strategy.matrix.include, fail-fast: false). 승격은 셋 다 통과해야 한다. 같은 목록이 Jenkinsfile의 images에 있다.
-# 이름·태그·라벨·플랫폼·캐시는 옛 Jenkins 빌드(jenkins-shared build-image.sh)와 같다 — 운영 compose(docker-compose.prod.oracle.yml)는
+# 이름·태그·라벨·플랫폼·캐시는 옛 Jenkins 빌드(공용 배포 라이브러리의 build-image.sh)와 같다 — 운영 compose(docker-compose.prod.oracle.yml)는
 # IMAGE_TAG 하나로 셋을 고정하므로 바꾸지 않는다:
 #   ghcr.io/sandcorporation/sandcorp-flow-<name>:<커밋 sha 40자>, linux/arm64, provenance 없음, 라벨 source·revision,
 #   빌드 캐시는 같은 패키지의 :buildcache 태그(레지스트리 캐시, mode=max). GitHub 캐시(10GB, PR 검사가 쓴다)는 쓰지 않는다.

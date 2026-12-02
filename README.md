@@ -260,7 +260,7 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | `AUTH_JWKS_URL` | 공개 키 JWKS(600초 캐시) | `https://auth.sandcorp.co.kr/.well-known/jwks.json`(기본) |
 | `AUTH_RESOURCE` | 이 서비스의 리소스(`aud` 정확히 일치). 원점이 401 `resource_metadata` 주소가 된다. **운영 필수**(#465) | `https://flow.sandcorp.co.kr/api` |
 | `AUTH_MCP_RESOURCE` | MCP 서버(`/mcp`)의 리소스(`aud`). API 리소스와 따로 둔다(#74). **운영 필수**(#465) | `https://flow.sandcorp.co.kr/mcp` |
-| `AUTH_OWNER_SUB` | 대표 계정 username(A1). **비우면 대표 토큰이 모두 거부**된다 | `farrar142` |
+| `AUTH_OWNER_SUB` | 대표 계정 username(A1). **비우면 대표 토큰이 모두 거부**된다 | `owner-sub` |
 | `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET` | 관리 화면 로그인용 sandcorp-auth 기밀 클라이언트(#21). 비우면 로그인 버튼이 「설정되지 않음」 거절 화면 | (sandcorp-auth에서 발급) |
 | `AUTH_REDIRECT_URI` | 로그인 콜백 주소. sandcorp-auth 등록값과 문자 하나까지 일치. **운영 필수**(#465) | `https://flow.sandcorp.co.kr/api/auth/callback` |
 | `AUTH_AUTHORIZE_URL` / `AUTH_TOKEN_URL` | sandcorp-auth 인가·토큰 엔드포인트 | `<AUTH_ISSUER>/authorize`·`<AUTH_ISSUER>/token`(기본) |
@@ -470,6 +470,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
   - **dev compose 의 `VITE_*` 환경(#512)**: 앱 소스가 읽는 `import.meta.env.VITE_*` 이름은 그 서비스의 dev 환경에 있어야 합니다(`VITE_ACCOUNT_URL` 이 widget 에만 들어가 admin 의 「내 계정」 링크가 사라졌던 일). `bash scripts/test-vite-env.sh` 가 확인하고(자체 시험 `test-test-vite-env.sh`) PR 검사 ① 단계에서 돕니다. 코드에 빈 값 대비가 있는 이름은 스크립트의 `OPTIONAL` 에 둡니다.
   - **migrate-guard 사본 전용 치환(#514)**: 사본은 공개 저장소에 내부 CI 저장소 이름을 두지 않으려고 받을 때 `sync-migrate-guard.sh` 의 `scrub()` 가 그 이름을 일반 낱말로 바꿉니다(머리말 해시는 치환 뒤 본문). `--rescrub` 로 지금 사본에 다시 적용하고, `--check` 는 남은 이름도 실패로 봅니다. 대기 검사기는 응답 약속을 동작 전에 걸고 `await` 해야 통과로 보고, e2e 의 `console.log` 도 막습니다.
   - **소스 검사(#515)**: 옛 낱말 검사(`admin/src/koreanLabelsSource.test.ts`)는 admin 에 더해 `widget/src`(랜딩·방침·위젯)를 읽고 면제 파일이 없습니다(dev compose 는 `./widget/src` 를 읽기 전용으로 마운트, PR 검사는 admin 실행의 tar 에 같이 넣습니다). `// failure-ok:` 면제는 영구 면제(이유만 — 「표시만 빠진다」)와 미뤄 둔 면제(`#번호` 필수, `DEFERRED_WAIVERS` 에 있어야 하고 `scripts/ci/check-waiver-issues.sh` 가 PR 검사 ① 에서 열린 이슈인지 Actions 기본 토큰으로 확인)로 나뉘며, 잠깐·나중·임시·TODO 가 든 면제는 번호가 없으면 실패합니다.
+  - **공개 저장소 이름 검사(#524)**: `scripts/ci/check-public-names.sh` 가 내부 CI 저장소·다른 사내 저장소 이름·자격 ID·운영 포트·기계 사양·대표 계정 식별자가 추적 파일 어디에도 없는지 `git grep` 으로 봅니다(PR 검사 ①, 시험은 `test-check-public-names.sh`). 낱말은 스크립트에도 통째로 두지 않고 조각으로 이어 붙입니다. 걸리면 목록을 고치지 말고 그 파일의 문구를 「다른 사내 저장소」·「공용 배포 라이브러리(비공개)」 같은 일반 명사로 바꿉니다. 배포 잡 설정(XML)은 공개 저장소에 두지 않습니다. 시험·예시의 대표 식별자는 `owner-sub` 자리값입니다.
   - **부하 재현(#177)**: `bash scripts/e2e-soak/soak.sh [판 수] [출력 폴더]` — 전체 e2e 판을 여러 번 돌리며 판마다 api 요청별 응답 시간·동시 처리 수, **이벤트 루프 지연과 막힌 순간의 스택**, 컨테이너 CPU, DB 대기를 따로 남기고 표로 요약합니다(`scripts/e2e-soak/README.md`).
   - api 워커는 시작 때 URLconf 와 async 경로의 무거운 지연 import(langgraph·langchain·taskiq)를 미리 불러옵니다(`config/warmup.py`). 첫 요청·첫 시험 턴이 루프 스레드에서 모듈을 불러오며 같은 프로세스의 모든 요청을 1초씩 멈추던 것을 없앴습니다(#177). 함수 안 import 를 새로 더하고 이 목록에 빼먹으면 `backend/tests/test_warmup_guard.py` 가 빨강이 됩니다(#189).
 - **시험 시간 한도(#257)**: 백엔드 시험 하나의 본문 CPU 1.0초(`TEST_CPU_LIMIT`, 0=끔), e2e 시험 하나 3초·재시도 0(스펙 안 `test.setTimeout` 금지, 워커 `E2E_WORKERS` 기본 4·api `E2E_API_WORKERS` 기본 2, e2e는 Vite dev 대신 빌드본 서빙 — #280). 재는 법·고치는 순서는 `CLAUDE.md`「시험 시간 한도」. 전체 백엔드 시험은 약 3분 40초에서 약 1분 15초로 줄었습니다(로컬 HTTP 시험 서버의 종료 대기 0.5초×수백 건 제거, warmup 서브프로세스 중복 제거).

@@ -8,8 +8,7 @@ grep -Fq "imageWaitHint:" Jenkinsfile
 ! grep -Eq 'dockerfile:|context:|cache:|sourceUrl:|builder:|buildSsh:|check:' Jenkinsfile
 ! grep -Eq 'BUILD_ON|BUILDER|MAC_WAIT_SECONDS|dockerfile:|context:|cache:|sourceUrl:|builder:|buildSsh:|check:' Jenkinsfile
 test ! -e Jenkinsfile.pr
-test ! -e docs/ops/jenkins-sandcorp-flow-pr.config.xml
-grep -Fq '<name>*/production</name>' docs/ops/jenkins-sandcorp-flow.config.xml
+test ! -e docs/ops  # 배포 잡 설정(XML)은 공개 저장소에 두지 않는다(#524)
 grep -Fq 'runs-on: ubuntu-24.04-arm' .github/workflows/image.yml
 ! grep -Eq 'runs-on:.*(self-hosted|macos)' .github/workflows/*.yml
 ! grep -Eq 'SANDCORP_BUILT_ON=home|on_home|건너뜀\(home' scripts/ci/check.sh

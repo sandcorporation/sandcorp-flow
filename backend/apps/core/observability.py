@@ -8,7 +8,7 @@
 (`manage.py run_event_pipeline`)가 모두 같은 백엔드 이미지에서 settings 를 거친다. taskiq 는 Sentry
 통합이 없지만 태스크 예외를 ERROR 로그(exc_info)로 남기므로 SDK 의 기본 로깅 통합이 이벤트로 보낸다.
 
-**보내지 않는 것**(codemit `core/observability.py` 를 따랐다):
+**보내지 않는 것**(다른 사내 저장소의 같은 모듈을 따랐다):
 
 - 요청 본문·쿠키(`max_request_body_size="never"` + `scrub_secrets`), 자격증명 헤더, 스택 프레임의
   지역 변수(`include_local_variables=False` — 프레임 변수에 테넌트 LLM 키·토큰이 실린다).

@@ -471,7 +471,7 @@ def _extra_charged_cpu_seconds() -> float:
     """자식 프로세스 중 `RUSAGE_CHILDREN` 에 안 잡히는 몫이 있으면 여기서 더한다.
 
     예: multiprocessing forkserver 의 자식은 이 프로세스의 자식이 아니다 — 자식이 자기 사용량을
-    돌려주게 해서 합산한다 (codemit `tests/boot_process.py` 의 `charged_cpu_seconds`).
+    돌려주게 해서 합산한다 (다른 사내 저장소의 같은 방식).
     그런 것이 없으면 0.0 그대로 둔다.
     """
 
@@ -500,7 +500,7 @@ def pytest_runtest_makereport(
     spent = item.stash.get(_spent_key, None)
     if report.when == "call" and spent is not None:
         # junitxml 은 teardown 보고서의 user_properties 를 쓰고, pytest 는 보고서마다 item 의
-        # 목록을 복사한다 — item 과 report 양쪽에 넣어야 junit 에 남는다 (codemit #701).
+        # 목록을 복사한다 — item 과 report 양쪽에 넣어야 junit 에 남는다 (다른 사내 저장소에서 먼저 겪은 일).
         item.user_properties.append(("cpu_seconds", round(spent, 3)))
         report.user_properties.append(("cpu_seconds", round(spent, 3)))
         if _CPU_LIMIT_SECONDS > 0 and spent > _CPU_LIMIT_SECONDS and report.passed:
