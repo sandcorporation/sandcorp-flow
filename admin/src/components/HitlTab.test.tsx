@@ -214,6 +214,9 @@ describe('HitlTab — 상담 카드 요청 중에는 그 버튼이 막힌다 (#4
     const button = await screen.findByRole('button', { name })
     await userEvent.click(button)
 
-    expect(button).toBeDisabled()
+    // disabled 가 아니라 aria-disabled — 초점이 body 로 빠지지 않는다(#504).
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(button)
+    expect(vi.mocked(api[call])).toHaveBeenCalledTimes(1)
   })
 })

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { focusSettled } from '@/lib/focus'
 import Markdown from './Markdown'
 import LoadError from './LoadError'
 import { useLoad } from '@/lib/useLoad'
@@ -23,6 +24,19 @@ const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
 const ROLE_LABEL: Record<string, string> = { user: 'Visitor', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = { user: 'self-start bg-muted', assistant: 'self-end bg-raised border border-line-soft', human_agent: 'self-end bg-ok/15 border border-ok/50' }
+
+/** 처리 중 단추: disabled 로 끄면 초점이 body 로 빠진다(#504). 눌려도 아무 일 없게 aria-disabled 로 둔다. */
+const busyProps = (busy: boolean) => ({
+  'aria-disabled': busy || undefined,
+  className: busy ? 'aria-[disabled=true]:pointer-events-none aria-[disabled=true]:opacity-50' : undefined,
+})
+
+/**
+ * 동작이 끝난 뒤 초점을 둘 곳의 요청(#504). 누른 요소(origin)를 기억해 두고, 끝났을 때 초점이 그 요소에 있거나 body 로 빠졌을 때만 옮긴다 —
+ * 그 사이 사용자가 다른 곳으로 옮겼으면 빼앗지 않는다. 동작이 끝나(settled) 한 번 그린 뒤에도 쓰이지 않았으면 버린다(뒤 재조회가 되살리지 않게).
+ * input: 새로 열린 답 입력칸. after-close: 카드가 사라진 뒤 다음 카드의 첫 단추, 없으면 제목.
+ */
+type FocusReq = { kind: 'input' | 'after-close'; escId: string; origin: HTMLElement | null; nextId: string | null; settled: boolean }
 
 type ChatMsg = { id?: string; role: string; content: string; created_at?: string; localId?: number }
 
@@ -80,9 +94,10 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey = 0, wantFocus = false, onFocusWanted, onFocused }: {
+function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
   esc: EscalationOut; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
-  wantFocus?: boolean; onFocusWanted?: () => void; onFocused?: () => void
+  focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => void
+  onFocusSettled?: () => void; onFocusUsed?: () => void
 }) {
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
@@ -116,17 +131,24 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
     if (incomingMessage) addLocal(incomingMessage)
   }, [incomingMessage])
 
-  // 수락·상담 시작 뒤에는 새로 열린 답 입력칸으로 초점을 옮긴다(#401).
+  // 수락·상담 시작 뒤에는 새로 열린 답 입력칸으로 초점을 옮긴다(#401). 누른 곳에 있거나 body 로 빠졌을 때만(#504).
   useEffect(() => {
-    if (wantFocus && canSend && inputRef.current) { inputRef.current.focus(); onFocused?.() }
+    if (focusReq?.kind === 'input' && canSend && inputRef.current) {
+      focusSettled(inputRef.current, focusReq.origin)
+      onFocusUsed?.()
+    }
   })
 
-  const handleClaim = async () => {
+  const handleClaim = async (btn: HTMLElement) => {
     setActionError('')
     const res = await claimEscalation(esc.id)
-    if (res.ok) { onFocusWanted?.(); await onUpdate() }
-    else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
-    else setActionError(ACTION_FAILED)
+    if (res.ok) { onFocusRequest?.('input', esc.id, btn); await onUpdate() }
+    else {
+      if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
+      else setActionError(ACTION_FAILED)
+      focusSettled(btn, btn)
+    }
+    onFocusSettled?.()
   }
 
   const handleMsgChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -160,24 +182,33 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
     addLocal({ role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
   }
 
-  const handleClose = async () => {
+  // 끝내기·넘기기로 카드가 사라지면 초점이 갈 곳이 없다 — 부모가 다음 카드·제목으로 옮긴다(#504). 실패하면 누른 단추로.
+  const handleClose = async (btn: HTMLElement) => {
     if (!window.confirm(CLOSE_CONFIRM)) return
+    onFocusRequest?.('after-close', esc.id, btn)
     const res = await closeEscalation(esc.id)
-    if (!res.ok) alert(res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status))
+    if (!res.ok) { alert(res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status)); focusSettled(btn, btn) }
     await onUpdate()
+    onFocusSettled?.()
   }
 
-  const handleResolve = async () => {
+  const handleResolve = async (btn: HTMLElement) => {
+    onFocusRequest?.('after-close', esc.id, btn)
     const res = await resolveEscalation(esc.id)
-    if (!res.ok) alert(escalationActionError(res.status))
+    if (!res.ok) { alert(escalationActionError(res.status)); focusSettled(btn, btn) }
     await onUpdate()
+    onFocusSettled?.()
+  }
+  const row = (act: (btn: HTMLElement) => Promise<void>) => (e: { currentTarget: HTMLElement }) => {
+    const btn = e.currentTarget
+    void runRow(esc.id, () => act(btn))
   }
 
   const idleMs = Date.now() - new Date(lastActivity).getTime()
   const isStale = isClaimed && idleMs >= STALE_ACTIVITY_MS
 
   return (
-    <Card data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
+    <Card data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
         <div className="flex items-center justify-between">
           <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{esc.visitor_id ? `방문자 ${esc.visitor_id}` : `세션 ${esc.session_id.slice(0, 8)}…`}</span>
@@ -196,10 +227,10 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
         </div>
 
         {isPending && <>
-          <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>
+          <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} {...busyProps(isRowBusy(esc.id))} onClick={row(handleClaim)}>수락하기</Button>
           <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
         </>}
-        {isPending && isAdmin && <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>}
+        {isPending && isAdmin && <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleClose)}>대화 끝내기</Button>}
         {isPending && actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
 
         {isClaimed && (
@@ -213,8 +244,8 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
             {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
             {canResolve && (
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
-                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>
+                <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleResolve)}>AI에게 넘기기</Button>
+                <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleClose)}>대화 끝내기</Button>
               </div>
             )}
           </div>
@@ -250,7 +281,10 @@ export default function HitlTab() {
   const [incomingBySession, setIncomingBySession] = useState<Record<string, ChatMsg>>({})
   const [takingOver, setTakingOver] = useState<string | null>(null)
   const [takeoverError, setTakeoverError] = useState<{ sessionId: string; message: string } | null>(null)
-  const [focusEscId, setFocusEscId] = useState<string | null>(null)
+  const [focusReq, setFocusReq] = useState<FocusReq | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const visibleIdsRef = useRef<string[]>([])
+  const takingOverRef = useRef(false)
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
   const [streamDown, setStreamDown] = useState(false)
@@ -302,10 +336,29 @@ export default function HitlTab() {
 
   const changeFlow = (id: string) => setFlowId(id)
 
+  const requestFocus = (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => {
+    const ids = visibleIdsRef.current
+    const nextId = kind === 'after-close' ? (ids[ids.indexOf(escId) + 1] ?? null) : null
+    setFocusReq({ kind, escId, origin, nextId, settled: false })
+  }
+  const settleFocus = () => setFocusReq(r => r && { ...r, settled: true })
+
+  // 카드가 사라진 뒤(끝내기·넘기기) 다음 카드의 첫 단추, 없으면 제목으로(#504). 동작이 끝나 한 번 그린 뒤에도 쓰이지 않은 요청은 버린다.
+  // 자식 카드의 effect 가 먼저 돈 뒤에 도는 부모 effect 라서, 카드가 입력칸으로 초점을 옮길 기회를 먼저 갖는다.
+  useEffect(() => {
+    if (!focusReq) return
+    if (focusReq.kind === 'after-close' && lists.data && !lists.data.escalations.some(e => e.id === focusReq.escId)) {
+      const next = Array.from(document.querySelectorAll<HTMLElement>('[data-esc-id]')).find(el => el.dataset.escId === focusReq.nextId)
+      const target = next?.querySelector<HTMLElement>('button:not([disabled]):not([aria-disabled="true"])') ?? headingRef.current
+      focusSettled(target, focusReq.origin)
+      setFocusReq(null)
+    } else if (focusReq.settled) setFocusReq(null)
+  })
+
   const header = (
     <div className="mb-4">
     <div className="flex items-center justify-between">
-      <h3 className="text-sm font-semibold">상담 콘솔</h3>
+      <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold focus:outline-none">상담 콘솔</h3>
       <div className="flex gap-2">
         {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
         <FlowFilter value={flowId} onChange={changeFlow} />
@@ -335,6 +388,7 @@ export default function HitlTab() {
   const lastActivityOf = (e: EscalationOut) => activityBySession.get(e.session_id) ?? e.created_at
   const visibleEsc = (escalationId ? escalations.filter(e => e.id === escalationId) : [...escalations])
     .sort((a, b) => Date.parse(lastActivityOf(a)) - Date.parse(lastActivityOf(b)))
+  visibleIdsRef.current = visibleEsc.map(e => e.id)
   // 다른 세션 = 진행 중 상담이 없는 세션. 활성(SSE) 먼저, 그다음 최근순.
   const otherSessions = escalationId ? [] : sessions
     .filter(s => !escSessionIds.has(s.session_id))
@@ -342,16 +396,23 @@ export default function HitlTab() {
       (Number(activeIds.has(b.session_id)) - Number(activeIds.has(a.session_id))) ||
       b.last_activity.localeCompare(a.last_activity))
 
-  const handleTakeover = async (sessionId: string) => {
+  const handleTakeover = async (sessionId: string, btn: HTMLElement) => {
+    if (takingOverRef.current) return
+    takingOverRef.current = true
     setTakingOver(sessionId)
     setTakeoverError(null)
-    const r = await takeoverSession(sessionId)
-    setTakingOver(null)
-    if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); return }
-    if (r.status === 410) { alert('이미 끝난 대화입니다.'); await refresh(); return }
-    if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); return }
-    if (r.escalation_id) setFocusEscId(r.escalation_id)
-    await refresh()
+    try {
+      const r = await takeoverSession(sessionId)
+      setTakingOver(null)
+      if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); focusSettled(btn, btn); return }
+      if (r.status === 410) { alert('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
+      if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
+      if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
+      await refresh()
+      settleFocus()
+    } finally {
+      takingOverRef.current = false
+    }
   }
 
   return (
@@ -372,7 +433,7 @@ export default function HitlTab() {
               </div>
             )}
             <EscalationCard esc={esc} lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
-              wantFocus={focusEscId === esc.id} onFocusWanted={() => setFocusEscId(esc.id)} onFocused={() => setFocusEscId(null)} />
+              focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} />
           </div>
         ))
       )}
@@ -399,8 +460,8 @@ export default function HitlTab() {
                       <Button size="sm" variant="ghost" onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
                       </Button>
-                      <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-describedby={`takeover-hint-${s.session_id}`} disabled={takingOver === s.session_id}
-                        onClick={() => handleTakeover(s.session_id)}>
+                      <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-describedby={`takeover-hint-${s.session_id}`} {...busyProps(takingOver === s.session_id)}
+                        onClick={e => void handleTakeover(s.session_id, e.currentTarget)}>
                         {takingOver === s.session_id ? '연결 중…' : '상담 시작'}
                       </Button>
                       <span id={`takeover-hint-${s.session_id}`} hidden>{TAKEOVER_HINT}</span>
