@@ -14,6 +14,7 @@ import {
   appsTenantsApiCreateTenant,
   appsTenantsApiDeleteTenant,
   appsTenantsApiSuspendTenant,
+  appsTenantsApiReactivateTenant,
   appsTenantsApiOperatorAdminInvite,
 } from './generated/endpoints/operator/operator'
 import {
@@ -127,6 +128,15 @@ export async function operatorAdminInvite(id: string) {
 export async function suspendTenant(id: string) {
   return (await appsTenantsApiSuspendTenant(id)).data
 }
+/** 정지된 조직을 되살린다(#555). 사유는 비어도 되지만 본문은 필수다. 정지 안 된 조직이면 409 — 사람이 읽는 문구로 바꿔 던진다. */
+export async function reactivateTenant(id: string, reason: string) {
+  try {
+    return (await appsTenantsApiReactivateTenant(id, { reason })).data
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 409) throw new Error('정지된 조직이 아닙니다. 목록을 새로 불러왔습니다.')
+    throw e
+  }
+}
 export async function deleteTenant(id: string) {
   await appsTenantsApiDeleteTenant(id)
 }
@@ -192,7 +202,7 @@ export async function createOrganization(name: string, slug: string) {
     if (e instanceof HttpError) {
       const body = (e.body ?? {}) as { detail?: string; reason?: string }
       if (e.status === 401) throw new OnboardingError('로그인이 만료되었습니다. 다시 로그인하세요.', 'expired')
-      throw new OnboardingError(body.detail || '조직을 만들지 못했습니다. 다시 시도하세요.', body.reason)
+      throw new OnboardingError(koreanDetail(body.detail, '조직을 만들지 못했습니다. 다시 시도하세요.'), body.reason) // 영어 서버 문구는 일반 문구로(#541)
     }
     throw e
   }

@@ -1,6 +1,6 @@
 import { useRef, useState, FormEvent } from 'react'
 import { formatDate } from '@/lib/dateFormat'
-import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
+import { listTenants, createTenant, suspendTenant, reactivateTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
 import { useLoad } from '@/lib/useLoad'
@@ -17,6 +17,17 @@ import { focusSettled } from '@/lib/focus'
 
 type AdminInvite = { name: string; url: string }
 type CreatedKey = { name: string; key: string; inviteUrl: string }
+
+/** 되살리기 확인창의 사유 칸 — 값은 칸이 들고 있다가 바깥(ref)에 알린다. 비어도 된다. */
+function ReasonField({ onChange }: { onChange: (v: string) => void }) {
+  const [v, setV] = useState('')
+  return (
+    <div className="space-y-1">
+      <label htmlFor="reactivate-reason" className="text-xs font-medium text-foreground">사유 (선택)</label>
+      <Input id="reactivate-reason" value={v} maxLength={500} onChange={(e) => { setV(e.target.value); onChange(e.target.value) }} />
+    </div>
+  )
+}
 
 // Operator 대시보드 콘텐츠(테넌트 생성 + 목록). 셸(헤더/로그아웃)은 DashboardLayout이 제공.
 export default function OperatorTenants() {
@@ -59,6 +70,24 @@ export default function OperatorTenants() {
     const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
     if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
   }
+  // 정지된 조직 되살리기(#555): 사유를 적는 확인 단계를 거치고, 끝나면 알린 뒤 초점이 그 행으로 돌아온다(누른 단추는 사라진다).
+  const reasonRef = useRef('')
+  const [notice, setNotice] = useState('')
+  const handleReactivate = async (t: TenantOut) => {
+    setNotice('')
+    const r = await runAction(() => reactivateTenant(t.id, reasonRef.current.trim()), setError, { fallback: `${label(t)}을 되살리지 못했습니다. 다시 시도하세요.` })
+    await load() // 정지 안 된 조직(409)이어도 목록은 실제 상태로 맞춘다
+    if (r.ok) setNotice(`「${t.name}」 조직을 되살렸습니다.`)
+    document.getElementById(`tenant-row-${t.id}`)?.focus({ preventScroll: true })
+  }
+  const askReactivate = (t: TenantOut) => async (e: { currentTarget: HTMLElement }) => {
+    reasonRef.current = ''
+    const ok = await confirm(e.currentTarget, {
+      title: `${t.name} 되살리기`, message: `${label(t)}을 되살릴까요? 다시 로그인할 수 있게 됩니다.`, confirmLabel: '되살리기', danger: false,
+      body: <ReasonField onChange={(v) => { reasonRef.current = v }} />,
+    })
+    if (ok) void runRow(t.id, () => handleReactivate(t))
+  }
   const handleDelete = async (t: TenantOut) => {
     const r = await runAction(() => deleteTenant(t.id), setError, { fallback: `${label(t)}을 삭제하지 못했습니다. 다시 시도하세요.` })
     if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
@@ -72,6 +101,7 @@ export default function OperatorTenants() {
     <div className="max-w-4xl space-y-6">
       <h1 className="text-lg font-semibold">조직</h1>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {createdKey && (
         <Card className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">
@@ -115,7 +145,7 @@ export default function OperatorTenants() {
           </TableHeader>
           <TableBody>
             {shown.map(t => (
-              <TableRow key={t.id}>
+              <TableRow key={t.id} id={`tenant-row-${t.id}`} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <TableCell className="max-w-[9rem] break-words whitespace-normal sm:max-w-none">
                   {t.name}
                   <span className="block text-xs text-muted-foreground">{tenantMark(t.id, t.slug)}</span>
@@ -127,6 +157,7 @@ export default function OperatorTenants() {
                 <TableCell className="space-x-1 space-y-1">
                   {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 관리자 초대 링크 만들기`} onClick={() => runRow(t.id, () => handleInvite(t))}>관리자 초대 링크 만들기</Button>}
                   {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 정지`} onClick={askThen(t, { title: `${t.name} 정지`, message: `${label(t)}을 정지할까요? 정지하면 그 조직의 관리자와 손님이 쓸 수 없습니다.`, confirmLabel: '정지' }, () => handleSuspend(t))}>정지</Button>}
+                  {!t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 되살리기`} onClick={askReactivate(t)}>되살리기</Button>}
                   <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 삭제`} onClick={askThen(t, { title: `${t.name} 삭제`, message: `${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`, confirmLabel: '삭제' }, () => handleDelete(t))}>삭제</Button>
                 </TableCell>
               </TableRow>
