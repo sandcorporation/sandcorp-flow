@@ -184,7 +184,15 @@ services:
   worker-e2e:
     image: ${E2E_BACKEND_IMAGE:-flow-backend-e2e:local}  # api-e2e 가 굽는다(#332)
     pull_policy: never
-    command: celery -A config worker --loglevel=info
+    # -I: 자식(prefork)을 만들기 전에 main 프로세스가 langchain_openai·openai.resources 를 불러 둔다(#453). 안 그러면 자식마다 첫 색인이
+    # build_llm_client 안에서 이 import 를 처음 치러(여유 있는 머신 1.2초, CPU 1개로 묶으면 7초) 업로드한 문서가 3초 안에 ready 가 못 된다.
+    command: celery -A config worker --loglevel=info -I langchain_openai,openai.resources
+    # 준비됐다 = worker_ready(자식까지 뜬 뒤)에 apps.core.heartbeat 가 만지는 파일이 있다(prod 와 같은 신호, #362). e2e 는 이걸 기다린다.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/flow-heartbeat -newermt '-90 seconds' 2>/dev/null)\" || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     environment: &worker-e2e-env
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DB_HOST: db-test
@@ -282,8 +290,8 @@ services:
         condition: service_healthy
       nginx-e2e:
         condition: service_started
-      worker-e2e:
-        condition: service_started
+      worker-e2e:  # 색인 작업을 받을 준비가 된 뒤에 시작한다(#453)
+        condition: service_healthy
       chat-worker-e2e:  # 챗 답변은 taskiq 워커가 만든다 — 없으면 위젯이 답을 못 받는다(#65)
         condition: service_started
       events-e2e:

@@ -5,7 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
-const { settled } = require('./settle')
+const { settled, watchConsoleErrors } = require('./settle')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -77,10 +77,12 @@ async function openFlow(page, { tenant, flow }, token = tenant.token) {
 }
 
 test.describe('흐름 버전·배포 — 실제 스택', () => {
+  let consoleErrors
   test.beforeEach(async ({ page }) => {
-    page.on('console', (m) => { if (m.type() === 'error') console.log('[console]', m.text().slice(0, 300)) })
+    consoleErrors = watchConsoleErrors(page)
     await page.setViewportSize({ width: 1600, height: 900 })
   })
+  test.afterEach(() => { expect(consoleErrors).toEqual([]) })
 
   test('버전 저장 → 배포(한 번 확인) → 위젯이 새 버전', async ({ page, browser }) => {
     const ctx = await prepare('Flow Versions Save')
@@ -151,7 +153,6 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
         document.querySelectorAll('aside, section, ul, li, button').forEach((el) => { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible') bad.push(el.tagName + ':' + (el.getAttribute('aria-label') || el.textContent.slice(0, 20))) })
         return bad
       })
-      console.log('[overflow-768]', JSON.stringify(over))
       expect(over).toEqual([])
     }
   })
