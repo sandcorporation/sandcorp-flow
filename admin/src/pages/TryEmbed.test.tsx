@@ -9,7 +9,7 @@ import { resetEmbedForTest } from '../lib/embed'
 import type { FlowGraph } from '../lib/flowGraph'
 import { cardEl, findCard } from '../cardLocator'
 
-// 임베드 모드(#180): portfolio 가 iframe 으로 넣는 /try?embed=1.
+// 임베드 모드(#180): 바깥 사이트가 iframe 으로 넣는 /try?embed=1.
 const GRAPH: FlowGraph = {
   nodes: [{ id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 0 }, config: {} }],
   edges: [],
