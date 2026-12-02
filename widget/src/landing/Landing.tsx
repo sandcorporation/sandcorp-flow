@@ -2,19 +2,21 @@ import SiteFooter from './SiteFooter'
 import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
 import { PRICING_NOTICE } from './pricing'
+import WidgetPreview from './WidgetPreview'
 
 // 랜딩: 흐름 챗봇 소개 + /try 체험 + 로그인. 경로는 같은 호스트의 admin 앱(basename /admin-ui).
 const TRY = '/try' // 짧은 주소(#165) — 운영 nginx 가 /admin-ui/try 로 301 (쿼리 보존)
 const INQUIRY = 'https://sandcorp.co.kr/#home-inquiry'
 
 // 실제로 있는 기능만(CONTEXT.md Flow 절). 새 기능을 쓰려면 먼저 구현돼 있어야 한다.
+// 가게 사장이 읽는 말로 쓴다 — 코드 번호·개발 용어(노드·턴·HTTP·가드레일·지식그래프)를 쓰지 않는다(#510).
 const FEATURES = [
-  { code: 'F-01', title: '흐름 편집기', desc: '상담을 노드와 선으로 그립니다. 지식 검색·AI 답변·조건·사람 넘김·가드레일을 이어 붙입니다.' },
-  { code: 'F-02', title: '시험 대화', desc: '배포 전에 초안 그대로 대화해 봅니다. 사람 넘김 알림은 나가지 않습니다.' },
-  { code: 'F-03', title: '판단 기록', desc: '한 턴마다 노드별 입력·출력·분기 이유·토큰·비용·걸린 시간을 남깁니다.' },
-  { code: 'F-04', title: 'HTTP 도구', desc: '허용한 도메인의 HTTPS API를 흐름에서 부릅니다. 응답 값을 다음 노드가 씁니다.' },
-  { code: 'F-05', title: '지식 검색', desc: '올린 문서를 지식그래프로 구조화해 근거를 찾아 답합니다.' },
-  { code: 'F-06', title: '사람 넘김·가드레일', desc: '확신이 낮거나 방문자가 원하면 상담원에게 넘기고, 금지 표현은 막거나 고쳐 씁니다.' },
+  { title: '흐름 편집기', desc: '상담을 단계와 선으로 그립니다. 문서 검색·AI 답변·조건·사람 상담 넘김·금지 표현 막기를 이어 붙입니다.' },
+  { title: '시험 대화', desc: '배포 전에 초안 그대로 대화해 봅니다. 사람 상담 알림은 나가지 않습니다.' },
+  { title: '답한 이유 보기', desc: '대화 한 번마다 단계별 입력·출력·갈라진 이유·토큰·비용·걸린 시간을 남깁니다.' },
+  { title: '주문 조회 같은 바깥 연결', desc: '허용한 사이트의 API를 흐름에서 불러 오고, 받은 값을 다음 단계가 씁니다.' },
+  { title: '올린 문서로 답하기', desc: '올린 문서를 정리해 두었다가 근거를 찾아 답합니다.' },
+  { title: '사람에게 넘기기·금지 표현 막기', desc: '확신이 낮거나 방문자가 원하면 상담원에게 넘기고, 금지 표현은 막거나 고쳐 씁니다.' },
 ]
 
 const TEMPLATES = [
@@ -42,8 +44,8 @@ export default function Landing() {
           <div className="eyebrow">SANDCORP FLOW</div>
           <h1>흐름으로 만드는 상담 챗봇</h1>
           <p className="lead">
-            상담의 길을 노드와 선으로 그리고, 시험 대화로 확인한 뒤 배포합니다.
-            무엇을 근거로 어떻게 답했는지는 판단 기록으로 남습니다.
+            상담의 길을 단계와 선으로 그리고, 시험 대화로 확인한 뒤 배포합니다.
+            무엇을 근거로 어떻게 답했는지는 기록으로 남아 나중에 볼 수 있습니다.
           </p>
           <div className="hero-cta">
             <a className="btn btn-primary" href={TRY}>체험해 보기</a>
@@ -57,13 +59,18 @@ export default function Landing() {
           <h2>기능</h2>
           <div className="grid">
             {FEATURES.map(f => (
-              <div className="cell" key={f.code}>
-                <span className="code">{f.code}</span>
+              <div className="cell" key={f.title}>
                 <h3>{f.title}</h3>
                 <p>{f.desc}</p>
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="container section" role="region" aria-label="손님이 보는 모습">
+          <h2>손님이 보는 모습</h2>
+          <p className="sub">내 사이트에 붙이면 손님은 이런 챗봇과 대화합니다.</p>
+          <WidgetPreview />
         </section>
 
         <section className="container section" role="region" aria-label="템플릿으로 바로 체험">

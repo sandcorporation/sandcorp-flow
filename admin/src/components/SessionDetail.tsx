@@ -9,7 +9,7 @@ import Markdown from './Markdown'
 import LoadError from './LoadError'
 import { useLoad } from '@/lib/useLoad'
 
-const ROLE_LABEL: Record<string, string> = { user: 'Visitor', assistant: 'AI', human_agent: '상담원' }
+const ROLE_LABEL: Record<string, string> = { user: '방문자', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = {
   user: 'self-end bg-primary text-primary-foreground',
   assistant: 'self-start bg-muted text-foreground',
