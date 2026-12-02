@@ -249,7 +249,7 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | `PLATFORM_DEFAULT_PROVIDERS_ENABLED` | 플랫폼 기본 Provider 폴백(OpenRouter LLM + ollama 임베딩). **dev만 `true`**, prod(GPU 없음)는 `false` → Tenant가 LLM·Embedding Provider 설정 필수. `dev.py`/`prod.py`에서 명시(env 아님) | `True`(dev)/`False`(prod) |
 | `PLATFORM_OPENAI_API_KEY` | 플랫폼 OpenAI 키(체험 한도, #41·ADR-0026). 자기 LLM Provider가 없는 prod 테넌트가 남은 체험 턴 동안 쓴다. 비면 그 테넌트의 챗은 방문자에게 「상담 준비 중」으로 멈춘다 | (운영 env에만) |
 | `PLATFORM_LLM_MODEL` / `PLATFORM_EMBED_MODEL` | 체험 테넌트의 챗·추출 모델 / 임베딩(OpenAI `dimensions`로 `embed_dim`에 맞춤) | `gpt-4o-mini` / `text-embedding-3-small`(기본) |
-| `TRIAL_TURNS` | 새 조직의 체험 턴(1턴 = 방문자 메시지 하나) | `200`(기본) |
+| `TRIAL_TURNS` | 조직의 체험 턴(1턴 = 방문자 메시지 하나). 계정마다 처음 만든 조직만 | `200`(기본) |
 | `TRY_TENANT_TTL_HOURS` | Try Session 체험 테넌트의 수명(지나면 `prune_try_tenants`가 삭제) | `24`(기본) |
 | `TRY_SESSION_TURNS` / `TRY_SESSIONS_PER_IP_PER_DAY` / `TRY_DAILY_BUDGET_USD` | Try Session 한도: 세션당 턴 / IP당 하루 세션 / 전체 하루 비용(USD) | `20` / `3` / `5`(기본) |
 | `TRY_QUOTA_TIMEZONE` / `TRY_ALLOWED_ORIGINS` | 한도의 「하루」 시간대 / `/api/try` 쓰기에 허용할 다른 Origin(쉼표, 같은 호스트는 항상 허용) | `Asia/Seoul` / 빈 값 |
@@ -327,7 +327,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 ### 고객 로그인·Tenant 발급 (#40)
 - **로그인**: 고객은 sandcorp-auth 계정으로 로그인합니다(`/admin-ui/tenant` → **sandcorp 계정으로 로그인**). Flow에는 비밀번호가 없습니다. 콜백은 속한 조직(Membership)이 하나면 바로 그 조직 화면을, 여럿이면 **조직 선택**(이름이 같은 조직은 공개 주소 `/slug`, 없으면 조직 ID 앞 8자 `#xxxxxxxx`로 구분, #402 — Operator 목록·`/try/claim`의 테넌트 고르기도 같은 표시(`admin/src/lib/tenantMark.ts`)이고, Operator의 삭제·정지 확인 창에는 조직 이름과 이 표시가 나옵니다)을, 없으면 **조직 만들기**(#41)(`TenantOnboarding`, 조직 만들기 온보딩은 #41)를 보여줍니다. 콜백 거절(`?login_error=`)은 사유별 문구로 안내하고, 상단 바에는 조직 이름·내 이름·**내 계정**(`https://auth.sandcorp.co.kr/account`)·**조직 바꾸기**가 있습니다.
 - **조직 만들기(온보딩, #41)**: 속한 조직이 없는 사람은 조직 이름과 공개 주소(`/chatbot/<slug>`, 이름에서 제안)를 넣어 조직을 만들고(이름은 다른 조직과 겹쳐도 되고 공개 주소만 유일, #402), 첫 관리자로 바로 들어갑니다. 계정당 조직 수(`TENANT_CREATE_LIMIT_PER_USER`)와 IP당 시도 수에 상한이 있습니다. 새 조직은 기존 챗 설정 그대로 시작하고, 기본 흐름(시작 → 지식 검색 → AI 답변 → 사람 넘김)이 배포 중·공개로 만들어집니다(#23). 조직은 서비스 한 곳(`onboarding.create_organization`)에서 만든다 — 온보딩도 운영자 화면(`POST /api/operator/tenants/`)도 조직과 설정(브랜드 텍스트=조직 이름·환영 문구 「안녕하세요. 무엇을 도와드릴까요?」)을 한 트랜잭션에 넣어, 화면이 설정을 따로 저장하지 않는다(#534). 옮기기 조직(시드 없음)의 첫 흐름은 `services.adopt_first_flow_as_default` 로 기본 흐름이 되고(테넌트 잠금·임베드 캐시 비움), 옮기기가 거절돼도 활성 흐름 0개면 기본 흐름을 만든다.
-- **체험 한도(#41, ADR-0026)**: 자기 LLM 키가 없는 조직은 플랫폼 OpenAI 키로 방문자 대화 `TRIAL_TURNS`(기본 200)턴을 체험합니다(문서 임베딩·자료 정리 포함, 스캔 OCR 제외). 관리 화면 상단 배너가 남은 턴을 보이고, 다 쓰면 「설정에서 LLM 키를 넣어 주세요」로 바뀝니다. 방문자에게는 한도·키 이야기 없이 「상담 준비 중」 문구만 갑니다. 키를 넣으면 한도와 무관하게 자기 키(BYOK)로 돕니다. 설정의 **요금** 탭은 「요금제 준비 중」과 체험 상태를 보입니다.
+- **체험 한도(#41, ADR-0026)**: 자기 LLM 키가 없는 조직은 플랫폼 OpenAI 키로 방문자 대화 `TRIAL_TURNS`(기본 200)턴을 체험합니다(문서 임베딩·자료 정리 포함, 스캔 OCR 제외). 관리 화면 상단 배너가 남은 턴을 보이고, 다 쓰면 「설정에서 LLM 키를 넣어 주세요」로 바뀝니다. 방문자에게는 한도·키 이야기 없이 「상담 준비 중」 문구만 갑니다. 키를 넣으면 한도와 무관하게 자기 키(BYOK)로 돕니다. 설정의 **요금** 탭은 「요금제 준비 중」과 체험 상태를 보입니다. 무료 대화는 계정마다 처음 한 번입니다(#570): 그 계정이 처음 만든 조직만 받고, 뒤에 만든 조직(체험 흐름 옮기기 포함)은 0입니다. 만들다 실패하면 쓴 것으로 치지 않고, 계정을 합치면 받은 이력도 따라갑니다. 운영자가 만든 조직은 그대로 받습니다.
 - **Operator 프로비저닝**: Operator로 로그인 → **Tenant 추가** → `TENANT_KEY`와 **첫 Admin 초대 링크**가 **1회** 표시. 링크를 고객에게 직접 전달하면, 고객이 그 링크로 로그인해 Admin이 됩니다. `TENANT_KEY`는 해시만 저장(분실 시 재발급), HMAC 신원검증 API·break-glass에만 사용(브라우저 비노출). 마지막 Admin이 탈퇴한 Tenant는 목록에 **「주인 없음」** 배지(활성 Admin 0)가 붙고, 「주인 없음만 보기」 필터와 행의 **Admin 초대 링크 만들기**(7일·1회용)로 복구합니다.
 
 ### 권한 (Tenant Admin / Tenant Member)

@@ -5,7 +5,7 @@
 - `allow_attempt(ip)`                    : IP당 시간당 시도 상한(Redis 고정 윈도우).
 - `client_ip(request)`                   : 프록시 뒤에서 클라이언트 IP.
 
-새 조직은 체험 턴(`TRIAL_TURNS`)을 받고(모델 기본값), 기존 챗 설정 그대로 만든다. 기본 흐름은 #23 몫이다.
+체험 턴(`TRIAL_TURNS`)은 계정마다 처음 만든 조직만 받는다(#570) — 뒤에 만든 조직은 0이다. 챗 설정은 기존 그대로 만든다. 기본 흐름은 #23 몫이다.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Literal
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
+from django.utils import timezone
 
 from apps.core.db_errors import violated_constraint
 from apps.tenants.models import Membership, Tenant, User
@@ -91,12 +92,21 @@ def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bo
             tenant = create_organization(
                 clean_name, slug=clean_slug, created_by=user, seed_default_flow=seed_default_flow
             )
+            if not _grant_trial(user):
+                tenant.trial_turns_remaining = 0
+                tenant.save(update_fields=["trial_turns_remaining"])
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
     except IntegrityError as exc:
         # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).
         if "slug" not in violated_constraint(exc):
             raise
         raise OnboardingRejected("slug_taken") from None
+
+
+def _grant_trial(user: User) -> bool:
+    """이 계정이 아직 받지 않았으면 받은 것으로 적고 True. 조건부 UPDATE 하나라 동시에 만들어도 한쪽만 True 다 —
+    늦은 쪽은 앞선 트랜잭션의 커밋을 기다렸다 다시 판정한다. 조직 생성이 되돌려지면 이 기록도 되돌려진다."""
+    return User.objects.filter(pk=user.pk, trial_granted_at__isnull=True).update(trial_granted_at=timezone.now()) == 1
 
 
 def client_ip(request: HttpRequest) -> str:
