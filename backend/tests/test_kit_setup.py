@@ -18,7 +18,17 @@ from django.test import Client, override_settings
 
 import config.settings.base as base_settings
 from apps.tenants.members import owner_operator
-from apps.tenants.refresh_tokens import issue_session
+from apps.tenants.models import Operator
+from authkit_fakes import (
+    AUTHORIZE_URL,
+    CLIENT_ID,
+    CLIENT_SECRET,
+    FLOW,
+    OWNER,
+    REDIRECT_URI,
+    TOKEN_URL,
+    flow_auth_server,
+)
 from mcp_helpers import clock, flow_validator, mcp_token, owner_token, post, rpc, signer  # noqa: F401 — 픽스처
 from sandcorp_kit.auth import tokens as kit_tokens
 from sandcorp_kit.core.mail import GUARDED_BACKEND, GuardedBackend, inner_backend_path
@@ -110,22 +120,40 @@ def test_operator_save_unaffected() -> None:
 
 
 @pytest.mark.django_db
-def test_kit_tables_unchanged_by_flow_smoke(signer, clock) -> None:  # noqa: F811
+def test_kit_tables_unchanged_by_flow_smoke(signer, clock, settings, monkeypatch) -> None:  # noqa: F811
+    """실제 로그인(시작 → 가짜 IdP 승인 → 콜백)부터 refresh·Operator API·MCP 호출(거부·스코프 부족 포함)까지 키트 표가 그대로다."""
+    settings.AUTH_CLIENT_ID = CLIENT_ID
+    settings.AUTH_CLIENT_SECRET = CLIENT_SECRET
+    settings.AUTH_REDIRECT_URI = REDIRECT_URI
+    settings.AUTH_AUTHORIZE_URL = AUTHORIZE_URL
+    settings.AUTH_TOKEN_URL = TOKEN_URL
+    settings.AUTH_RESOURCE = FLOW
+    server = flow_auth_server(monkeypatch, signer.jwks, clock)
     before = _snapshot()
 
-    # 소유자 로그인(콜백이 연 세션과 같은 상태) 뒤 refresh
+    # 소유자 로그인: 첫 로그인 콜백이 flow User·Operator·세션을 만든다
     client = Client()
-    operator = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
-    client.cookies["op_refresh"] = issue_session(operator)
-    assert client.post("/api/operator/auth/refresh").status_code == 200
+    started = client.get("/api/auth/authorize")
+    assert started.status_code == 302
+    callback = client.get("/api/auth/callback", server.approve(started["Location"]))
+    assert callback.status_code == 302 and "login_error" not in callback["Location"]
+    assert callback.cookies["op_refresh"].value
+    assert Operator.objects.filter(user__sub=OWNER).exists()
 
-    # MCP: 정상 호출·토큰 거부·스코프 부족
-    assert post(rpc("tools/list"), mcp_token(signer)).status_code == 200
-    assert post(rpc("tools/list"), "not-a-token").status_code == 401
-    assert post(rpc("tools/list"), None).status_code == 401
-    assert post(rpc("tools/list"), owner_token(signer, scope="flow.write")).status_code == 403  # flow.read 없음
-    denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
-    assert denied.status_code == 403
+    refreshed = client.post("/api/operator/auth/refresh")
+    assert refreshed.status_code == 200
+    access = refreshed.json()["access_token"]
+    assert Client().get("/api/operator/tenants/", HTTP_AUTHORIZATION=f"Bearer {access}").status_code == 200
+
+    # MCP: 정상 호출·토큰 거부·스코프 부족(기본 검증기와 authkit 롤백 둘 다)
+    for token_mode in ("kit", "authkit"):
+        settings.FLOW_MCP_TOKEN = token_mode
+        assert post(rpc("tools/list"), mcp_token(signer)).status_code == 200
+        assert post(rpc("tools/list"), "not-a-token").status_code == 401
+        assert post(rpc("tools/list"), None).status_code == 401
+        assert post(rpc("tools/list"), owner_token(signer, scope="flow.write")).status_code == 403  # flow.read 없음
+        denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
+        assert denied.status_code == 403
 
     assert _snapshot() == before
 

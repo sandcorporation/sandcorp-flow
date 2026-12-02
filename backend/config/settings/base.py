@@ -1,6 +1,7 @@
 import os
 from decimal import Decimal
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -212,12 +213,23 @@ def env_list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def env_choice(name: str, allowed: tuple[str, ...], default: str) -> str:
+    """허용 값만 받는 환경변수. 없으면 `default`, 있는데 허용 값이 아니면(빈 문자열·오타 포함) 시작 때 설정 오류 —
+    조용히 다른 경로로 내려가지 않는다."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if raw not in allowed:
+        raise ImproperlyConfigured(f"{name}={raw!r} — 허용 값은 {' | '.join(allowed)} (환경변수를 아예 빼면 기본 {default})")
+    return raw
+
+
 # MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 롤백 스위치와 무관하게 늘 켜 있다.
 FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude.ai"])
 # MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
-FLOW_MCP_TOKEN = os.environ.get("FLOW_MCP_TOKEN", "kit")
+FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
 # MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
-FLOW_MCP_ENGINE = os.environ.get("FLOW_MCP_ENGINE", "legacy")
+FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "legacy")
 
 # 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
 MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}

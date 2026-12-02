@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import pytest
+from django.conf import settings
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
@@ -101,10 +102,19 @@ def test_unknown_kid_401(mode: str, signer: Signer) -> None:  # noqa: F811
 
 
 def test_rs256_rejected(mode: str, signer: Signer) -> None:  # noqa: F811
+    """JWKS에 RSA 공개키(`rsa-key`)가 **실려 있어도** RS256 토큰은 두 경로 모두 거부 — 알고리즘 허용이 넓어지면 이 시험이 깨진다."""
     import jwt
+    from jwt.algorithms import RSAAlgorithm
 
+    from sandcorp_kit.auth.jwks import jwks_cache
+
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = {**RSAAlgorithm.to_jwk(private.public_key(), as_dict=True), "kid": "rsa-key", "alg": "RS256", "use": "sig"}
+    signer.jwks.document = {"keys": [*signer.jwks.document["keys"], jwk]}  # type: ignore[index]
+    # 전제: 키트 JWKS 캐시는 이 RSA 키를 쓸 수 있는 키로 받아 둔다(그래서 거부는 키가 없어서가 아니라 알고리즘 때문이다).
+    assert jwks_cache(settings.AUTH_JWKS_URL, issuer=settings.AUTH_ISSUER).key_for("rsa-key") is not None
     claims = signer.claims(sub=MEMBER_SUB, acct="member", aud=MCP, scope="flow.read")
-    token = jwt.encode(claims, rsa.generate_private_key(public_exponent=65537, key_size=2048), algorithm="RS256", headers={"kid": signer.jwks.key.kid, "typ": "JWT"})
+    token = jwt.encode(claims, private, algorithm="RS256", headers={"kid": "rsa-key", "typ": "JWT"})
 
     _assert_401(_list(token))
 

@@ -13,6 +13,7 @@ import logging
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
@@ -61,10 +62,16 @@ async def _authenticate_authkit(request: HttpRequest) -> AccessToken | HttpRespo
 async def _authenticate(request: HttpRequest) -> AccessToken | HttpResponse:
     """Bearer 검증은 여기서 한 번만(`FLOW_MCP_TOKEN`: authkit | kit). 성공하면 어느 경로든 같은 곳에 결과를 둔다:
     `request.flow_mcp_token`(authkit `AccessToken`) — 뒤 단계가 읽는 유일한 인증 결과다."""
-    result = await (authenticate_kit if settings.FLOW_MCP_TOKEN == "kit" else _authenticate_authkit)(request)
+    switch = settings.FLOW_MCP_TOKEN
+    if switch not in _TOKEN_VALIDATORS:
+        raise ImproperlyConfigured(f"FLOW_MCP_TOKEN={switch!r} — authkit | kit")
+    result = await _TOKEN_VALIDATORS[switch](request)
     if isinstance(result, AccessToken):
         request.flow_mcp_token = result  # type: ignore[attr-defined]
     return result
+
+
+_TOKEN_VALIDATORS = {"authkit": _authenticate_authkit, "kit": authenticate_kit}
 
 
 @csrf_exempt
