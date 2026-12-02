@@ -14,6 +14,7 @@ type TypingActor = null | 'ai' | 'human_agent'
 type Status = 'connecting' | 'ready' | 'streaming' | 'error' | 'closed' | 'ended'
 
 export const CLOSED_NOTICE = '지금 열려 있지 않은 상담입니다.'
+export const NOT_READY_NOTICE = '아직 준비 중입니다. 조금 뒤에 다시 와 주세요.'
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
 const ENDED_NOTICE = '대화를 마쳤습니다.'
@@ -52,6 +53,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [isHitl, setIsHitl] = useState(false)
   // 상담원이 실제로 말을 건 뒤부터는 「연결 중」이 아니라 「상담 중」이다.
   const [agentJoined, setAgentJoined] = useState(false)
+  const [closedNotice, setClosedNotice] = useState(CLOSED_NOTICE)
   const [inputFocused, setInputFocused] = useState(false)
   const connectedOnce = useRef(false)
   const [brandName, setBrandName] = useState('')
@@ -200,8 +202,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     }
 
     try {
-      if (await transport.postMessage(sessionId, userMsg) === 'closed') {
+      const result = await transport.postMessage(sessionId, userMsg)
+      if (result === 'closed' || result === 'notready') {
         setTypingActor(null)
+        setClosedNotice(result === 'notready' ? NOT_READY_NOTICE : CLOSED_NOTICE)
         setStatus('closed')
       }
     } catch {
@@ -270,7 +274,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
             </div>
           </div>
         )}
-        {status === 'closed' && <div role="status" style={styles.closedNotice}>{CLOSED_NOTICE}</div>}
+        {status === 'closed' && <div role="status" style={styles.closedNotice}>{closedNotice}</div>}
       </div>
 
       {errorNotice && <div role="alert" style={styles.errorNotice}>{errorNotice}</div>}

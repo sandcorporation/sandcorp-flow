@@ -387,3 +387,24 @@ describe('ChatWidget — 사람이 대화를 마침(#471)', () => {
   })
 })
 
+describe('ChatWidget — 배포 전 흐름(#463)', () => {
+  it('전송이 notready 로 막히면 「아직 준비 중입니다」를 알리고 입력을 막는다', async () => {
+    const es = new MockEventSource()
+    renderConnected({ createEventSource: () => es, postMessage: async () => 'notready' }, es)
+
+    await userEvent.type(textbox(), '안녕{Enter}')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('아직 준비 중입니다')
+    expect(textbox()).toBeDisabled()
+  })
+
+  it('closed 로 막히면 기존 「지금 열려 있지 않은 상담입니다」다', async () => {
+    const es = new MockEventSource()
+    renderConnected({ createEventSource: () => es, postMessage: async () => 'closed' }, es)
+
+    await userEvent.type(textbox(), '안녕{Enter}')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('지금 열려 있지 않은 상담입니다')
+  })
+})
+
