@@ -66,6 +66,7 @@ job 하나는 3분 안이고 `timeout-minutes`가 지킨다. matrix·샤드·xdi
 | --- | --- | --- | --- |
 | ② 백엔드 pytest(`backend`) | 4분 | 208초 / 149초 | #561 · 후속 #563 |
 | ⑥ e2e(`e2e`) | 4분 | 219초 / 151초 | #561 · 후속 #563 |
+| ③ admin·widget vitest(`vitest`) | 4분 | 일꾼 1 에서 184초(3분 한도에 끊김) | #625(일꾼 1) · 후속 #649 |
 
 - Jenkins 멀티브랜치 PR 검사 잡은 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡도 검사하지 않는다(release의 check가 한다, #340).
 - A1은 **arm64·CPU 전용** — ollama·paddle 없음(임베딩·OCR은 per-Tenant Provider / Vision OCR).

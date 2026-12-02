@@ -71,7 +71,7 @@ jobs:
   vitest:
     name: ③ admin·widget vitest + widget typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
