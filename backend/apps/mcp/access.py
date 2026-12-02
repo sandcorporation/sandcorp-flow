@@ -35,6 +35,23 @@ async def caller_memberships(token: AccessToken, issuer: str) -> list[Membership
     return await sync_to_async(active_memberships)(user)
 
 
+def caller_memberships_sync(token: AccessToken, issuer: str) -> list[Membership]:
+    user = User.objects.filter(iss=issuer, sub=token.sub).first()
+    return active_memberships(user) if user is not None else []
+
+
+def membership_or_none_sync(token: AccessToken, issuer: str, tenant: object) -> Membership | None:
+    """감사 기록용 — 스코프에서 막힌 호출도 어느 테넌트였는지 남긴다. 못 풀면 None(사유는 묻지 않는다)."""
+    try:
+        return resolve_membership(caller_memberships_sync(token, issuer), tenant if isinstance(tenant, str) else None)
+    except ToolError:
+        return None
+
+
+async def membership_or_none(token: AccessToken, issuer: str, tenant: object) -> Membership | None:
+    return await sync_to_async(membership_or_none_sync)(token, issuer, tenant)
+
+
 def resolve_membership(memberships: list[Membership], slug: str | None) -> Membership:
     if not memberships:
         raise ToolError("no_membership", "이 계정은 활성 멤버십이 있는 Flow 테넌트가 없습니다.")

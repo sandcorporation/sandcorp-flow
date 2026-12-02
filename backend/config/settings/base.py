@@ -77,6 +77,8 @@ LOGGING = {
     # root엔 핸들러가 없어 prod는 한 줄만, 테스트는 pytest caplog(root)가 캡처한다.
     "loggers": {
         "apps.events": {"handlers": ["console"], "level": "INFO", "propagate": True},
+        # MCP 토큰 거절 사유 경고(`apps.mcp.auth_log`)를 시각·수준과 함께 찍는다 — 운영 확인 장치가 이 줄을 읽는다.
+        "apps.mcp": {"handlers": ["console"], "level": "INFO", "propagate": True},
     },
 }
 
@@ -200,9 +202,9 @@ AUTH_WEBHOOK_SECRET = os.environ.get("AUTH_WEBHOOK_SECRET", "")
 
 # ── sandcorp-kit(#428) ──────────────────────────────────────────────────────────
 # 단계 A: 키트는 MCP Bearer 검증기와 Origin 허용 목록만 쓴다. 사람 로그인·세션·refresh·쿠키는 그대로(IdP + sandcorp-authkit).
-# 키트 앱은 flow 표를 건드리지 않는다 — Tenant·Membership·FederatedSubject 투영 없음. kit_mcp 는 단계 B(F05).
+# 키트 앱은 flow 표를 건드리지 않는다 — Tenant·Membership·FederatedSubject 투영 없음. kit_mcp 는 MCP 엔진(단계 B, F05)이 쓴다.
 # kit_auth 가 kit_perm 모델을 import 하므로 perm 도 켠다(PERM 설정은 두지 않는다 — 키트 역할을 쓰지 않는다).
-INSTALLED_APPS += ["sandcorp_kit.core", "sandcorp_kit.audit", "sandcorp_kit.perm", "sandcorp_kit.auth"]
+INSTALLED_APPS += ["sandcorp_kit.core", "sandcorp_kit.audit", "sandcorp_kit.perm", "sandcorp_kit.auth", "sandcorp_kit.mcp"]
 
 
 def env_list(name: str, default: list[str]) -> list[str]:
@@ -229,7 +231,7 @@ FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude
 # MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
 FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
 # MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
-FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "legacy")
+FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "kit")
 
 # 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
 MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}
@@ -239,6 +241,7 @@ from apps.mcp.server_info import INSTRUCTIONS as _MCP_INSTRUCTIONS, SERVER_INFO 
 SANDCORP_KIT = {
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",  # Django 기본값 그대로
     "TENANCY": "multi",  # 키트 TenantMiddleware 는 넣지 않으므로 키트 테넌트 문맥은 늘 없다
+    "AUDIT": {"IP_STORAGE": "truncate"},  # 보안 기록의 IP 는 IPv4 /24·IPv6 /48 로 줄여 남긴다
     "AUTH": {
         "MODES": ["resource_server"],  # 키트 세션 로그인·인가 서버 끔
         "TRUSTED_ISSUERS": [
@@ -257,6 +260,11 @@ SANDCORP_KIT = {
         "SERVER_NAME": _MCP_SERVER_INFO["name"],
         "SERVER_VERSION": _MCP_SERVER_INFO["version"],
         "INSTRUCTIONS": _MCP_INSTRUCTIONS,
+        # 엔진 스위치 FLOW_MCP_ENGINE=kit 일 때만 쓰인다. 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
+        "PRINCIPAL_RESOLVER": "apps.mcp.kit_bridge.resolve_principal",
+        "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다) — legacy 와 같다
+        # `AUDIT_ARGS`(도구별 호출 감사 인자 제한)는 쓰지 않는다 — 키트 호출 감사 행이 없고, flow 는 `McpAuditEvent.arguments`를 4000자로 자른다.
+        "CALL_AUDIT": "apps.mcp.kit_bridge.FlowCallAudit",  # 키트 호출 감사 행(mcp.tool.called) 대신 flow 의 McpAuditEvent 자리
     },
 }
 

@@ -1,6 +1,6 @@
 """F01(#429) — sandcorp-kit 설치·설정 뼈대. 단계 A는 flow 요청 동작 변화가 0이다.
 
-키트 앱(`kit_core`·`kit_audit`·`kit_auth`)이 뜨고, 시스템 검사가 깨끗하고, 마이그레이션이 적용되고, flow 요청이
+키트 앱(`kit_core`·`kit_audit`·`kit_auth`·`kit_mcp`)이 뜨고, 시스템 검사가 깨끗하고, 마이그레이션이 적용되고, flow 요청이
 키트 표에 행을 만들지 않는 것을 본다. 내부 모듈은 mock 하지 않는다 — 실제 설정·DB·마이그레이션·뷰.
 """
 
@@ -30,6 +30,7 @@ from authkit_fakes import (
     flow_auth_server,
 )
 from mcp_helpers import clock, flow_validator, mcp_token, owner_token, post, rpc, signer  # noqa: F401 — 픽스처
+from sandcorp_kit.audit.models import AuditEvent
 from sandcorp_kit.auth import tokens as kit_tokens
 from sandcorp_kit.core.mail import GUARDED_BACKEND, GuardedBackend, inner_backend_path
 from sandcorp_kit.core.models import OpsSettings
@@ -57,8 +58,7 @@ def module_mailers():
 
 def test_kit_apps_ready(module_mailers) -> None:
     labels = {config.label for config in apps.get_app_configs()}
-    assert {"kit_core", "kit_audit", "kit_perm", "kit_auth"} <= labels
-    assert "kit_mcp" not in labels  # kit_mcp 는 F05
+    assert {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp"} <= labels
 
     found = run_checks()
 
@@ -84,7 +84,7 @@ def test_mail_guard_configured(module_mailers) -> None:
 def test_kit_apps_migrate() -> None:
     executor = MigrationExecutor(connection)
     targets = [key for key in executor.loader.graph.leaf_nodes() if key[0].startswith("kit_")]
-    assert {app for app, _ in targets} >= {"kit_core", "kit_audit", "kit_perm", "kit_auth"}
+    assert {app for app, _ in targets} >= {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp"}
     assert executor.migration_plan(targets) == []  # 전부 적용됨
 
     call_command("makemigrations", "--check", "--dry-run", verbosity=0)  # 모델과 마이그레이션이 같다
@@ -155,7 +155,11 @@ def test_kit_tables_unchanged_by_flow_smoke(signer, clock, settings, monkeypatch
         denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
         assert denied.status_code == 403
 
-    assert _snapshot() == before
+    # 기본 엔진이 kit이라(F09) 도구 스코프 거부는 키트 보안 행(SECURITY) 1건씩만 남긴다(D10) — 위 루프의 두 번. 다른 키트 표는 그대로다.
+    after = _snapshot()
+    assert after["counts"].pop("kit_audit.AuditEvent") == before["counts"].pop("kit_audit.AuditEvent") + 2  # type: ignore[union-attr]
+    assert AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY, result=AuditEvent.Result.DENIED, action="flow.deploy").count() == 2
+    assert after == before
 
 
 @pytest.mark.django_db(transaction=True)

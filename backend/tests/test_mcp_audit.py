@@ -40,6 +40,9 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write
 from authkit_fakes import MEMBER_SUB, Signer
 from tests.utils import make_membership, member_token
 
+# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
+pytestmark = pytest.mark.usefixtures("legacy_engine")
+
 
 class _Args(TenantArgs):
     text: str = ""
