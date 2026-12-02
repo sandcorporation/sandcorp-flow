@@ -294,23 +294,6 @@ def test_handler_exception_internal_error(engine: str, signer: Signer, boom_tool
         assert body["result"]["structuredContent"]["error"] == "internal_error"
 
 
-def test_write_tool_refused_until_audit_bound(settings, signer: Signer, write_tool: str) -> None:  # noqa: F811
-    """F07 전까지 kit 엔진의 쓰기 도구는 실행하지 않고 -32603(감사 자리가 아직 없다 — 기록 없는 쓰기를 만들지 않는다)."""
-    from mcp_helpers import ECHO_CALLS
-
-    token = member_setup(signer)
-    settings.FLOW_MCP_ENGINE = "kit"
-
-    body = call(token, write_tool, {"text": "hi"})
-
-    assert body["error"]["code"] == -32603
-    assert ECHO_CALLS == []
-    assert McpAuditEvent.objects.count() == 0
-    # 키트는 감사 자리 begin 이 실패한 호출을 CHANGE 행 하나(call_audit=begin_failed)로 대신 남긴다 — 호출이 어디에도 안 남는 일이 없게. F07이 자리를 묶으면 사라진다.
-    [fallback] = AuditEvent.objects.filter(kind=AuditEvent.Kind.CHANGE)
-    assert fallback.meta["outcome"] == "audit_failed" and fallback.meta["call_audit"] == "begin_failed"
-
-
 # ── 키트 감사 행(D10) ────────────────────────────────────────────────────────────
 
 

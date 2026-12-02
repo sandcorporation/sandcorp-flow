@@ -14,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from apps.mcp import tools as _tools  # noqa: F401  도구 등록(import 부작용)
 from apps.mcp import audit, confirm
-from apps.mcp.access import TenantArgs, caller_memberships, require_tool_permission, resolve_membership
+from apps.mcp.access import TenantArgs, caller_memberships, membership_or_none, require_tool_permission, resolve_membership
 from apps.mcp.models import McpAuditEvent
 from apps.mcp.registry import (
     JSONObject,
@@ -147,7 +147,7 @@ async def _run(
     if tool.scope not in token.scopes:  # 스코프는 상한(#74 결정 4) — 403으로 올려 클라이언트가 더 받게
         outcome.code = "insufficient_scope"
         if tool.writes:
-            outcome.membership = await _membership_or_none(token, issuer, arguments.get("tenant"))
+            outcome.membership = await membership_or_none(token, issuer, arguments.get("tenant"))
         raise InsufficientScope(tool.scope)
 
     try:
@@ -194,14 +194,6 @@ async def run_two_step(tool: Tool, ctx: ToolContext, args: BaseModel, given: obj
         return {"confirm_required": True, "preview": preview, "confirm_token": issued.token, "expires_in": issued.expires_in}
     await confirm.spend(confirm.verify(given, binding))
     return await tool.handler(ctx, args)
-
-
-async def _membership_or_none(token: AccessToken, issuer: str, tenant: JSON) -> Membership | None:
-    """감사 기록용 — 스코프에서 막힌 호출도 어느 테넌트였는지 남긴다. 못 풀면 None(사유는 묻지 않는다)."""
-    try:
-        return resolve_membership(await caller_memberships(token, issuer), tenant if isinstance(tenant, str) else None)
-    except ToolError:
-        return None
 
 
 def _tool_error(exc: ToolError) -> JSONObject:
