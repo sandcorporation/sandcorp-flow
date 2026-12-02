@@ -79,8 +79,8 @@ describe('설정 저장 실패(#474)', () => {
 
 describe('slug 저장 실패(#474)', () => {
   const saveSlug = async () => {
-    await userEvent.type(await screen.findByLabelText('조직 Slug'), 'x')
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
+    await userEvent.type(await screen.findByLabelText('조직 공개 주소'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
   }
 
   it('응답 없음·5xx 는 「형식·중복·예약어 확인」이 아니라 일반 문구', async () => {
@@ -90,7 +90,7 @@ describe('slug 저장 실패(#474)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(ACTION_FAILED)
 
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'boom' }, 503) : undefined))
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent(ACTION_FAILED)
     expect(alertSpy).not.toHaveBeenCalled() // 브라우저 기본 창이 아니라 화면 안 alert(#495)
   })
@@ -102,7 +102,7 @@ describe('slug 저장 실패(#474)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('이미 쓰는 주소')
 
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'Invalid slug format' }, 400) : undefined))
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
     await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('형식이 맞지 않습니다'))
     expect(alertSpy).not.toHaveBeenCalled()
   })

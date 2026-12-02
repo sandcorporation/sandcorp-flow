@@ -43,7 +43,7 @@ test.describe('고객 Admin 플로우', () => {
     const promptInput = page.locator('[data-testid="system-prompt-input"]')
     await expect(promptInput).toBeVisible()
 
-    // "Slug 저장" 버튼과 모호하지 않게 exact 셀렉터 사용
+    // "공개 주소 저장" 버튼과 모호하지 않게 exact 셀렉터 사용
     await promptInput.fill('E2E 테스트용 프롬프트입니다.')
     await page.getByRole('button', { name: '저장', exact: true }).click()
 

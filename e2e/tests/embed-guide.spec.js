@@ -46,8 +46,8 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
     await expect(page.getByTestId('embed-code')).toHaveCount(0)
 
     const slug = `embed-e2e-${Date.now()}`
-    await page.getByLabel('조직 Slug').fill(slug)
-    await page.getByRole('button', { name: 'Slug 저장' }).click()
+    await page.getByLabel('조직 공개 주소').fill(slug)
+    await page.getByRole('button', { name: '공개 주소 저장' }).click()
     await expect(page.getByTestId('embed-code')).toContainText(`/chatbot/${slug}/`)
 
     // 복사 → 앱이 clipboard 에 쓴 값. 비밀 값은 없다.
@@ -85,7 +85,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
         // #174: 접두 라벨 「/chatbot/」이 줄바꿈되지 않고(한 줄 높이), 입력칸은 쓸 만한 폭을 가진다.
         const row = await page.evaluate(() => {
           const label = [...document.querySelectorAll('span')].find(e => e.textContent === '/chatbot/')
-          const input = document.querySelector('input[aria-label="조직 Slug"]')
+          const input = document.querySelector('input[aria-label="조직 공개 주소"]')
           const l = label.getBoundingClientRect(), i = input.getBoundingClientRect()
           return { labelH: l.height, labelW: l.width, inputH: i.height, inputW: i.width }
         })

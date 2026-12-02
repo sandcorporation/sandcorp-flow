@@ -45,18 +45,18 @@ beforeEach(() => {
 })
 
 describe('ConfigTab — 세부 탭', () => {
-  it('기본 탭은 일반이고, AI 모델 탭으로 전환하면 LLM Provider 타입이 보인다', async () => {
+  it('기본 탭은 일반이고, AI 모델 탭으로 전환하면 LLM 공급자 유형이 보인다', async () => {
     renderConfig('general')
     await screen.findByLabelText('브랜드 텍스트')
-    expect(screen.queryByLabelText('LLM Provider 타입')).toBeNull()  // 다른 탭이라 미노출
+    expect(screen.queryByLabelText('LLM 공급자 유형')).toBeNull()  // 다른 탭이라 미노출
     await userEvent.click(screen.getByRole('tab', { name: 'AI 모델' }))
-    expect(await screen.findByLabelText('LLM Provider 타입')).toBeInTheDocument()
+    expect(await screen.findByLabelText('LLM 공급자 유형')).toBeInTheDocument()
     expect(screen.queryByLabelText('브랜드 텍스트')).toBeNull()
   })
 
   it('?section=ai 딥링크로 진입하면 AI 모델 탭이 렌더된다', async () => {
     renderConfig('ai')
-    expect(await screen.findByLabelText('LLM Provider 타입')).toBeInTheDocument()
+    expect(await screen.findByLabelText('LLM 공급자 유형')).toBeInTheDocument()
   })
 
   it('탭을 오가도 입력이 보존되어 한 번에 atomic 저장된다', async () => {
@@ -74,7 +74,7 @@ describe('ConfigTab — 세부 탭', () => {
 describe('ConfigTab — 친절 설명', () => {
   it('AI 탭에 API Key·Embedding 평이한 설명이 보인다', async () => {
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     expect(screen.getByText(/AI 서비스에서 발급받은 비밀 키/)).toBeInTheDocument()
     expect(screen.getByText(/검색하도록.*바꾸는 엔진/)).toBeInTheDocument()
   })
@@ -155,7 +155,7 @@ describe('ConfigTab — 브랜드/신원검증', () => {
 
   it('신원검증 토글을 켜고 저장하면 require_identity_verification=true', async () => {
     renderConfig('security')
-    const toggle = await screen.findByLabelText('visitor_id 신원검증 요구')
+    const toggle = await screen.findByLabelText('방문자 신원 확인 요구')
     expect(toggle).not.toBeChecked()
     await userEvent.click(toggle)
     await save()
@@ -168,9 +168,9 @@ describe('ConfigTab — 브랜드/신원검증', () => {
 describe('ConfigTab — LLM Provider', () => {
   it('LLM provider 설정을 저장 payload에 담는다', async () => {
     renderConfig('ai')
-    await userEvent.selectOptions(await screen.findByLabelText('LLM Provider 타입'), 'custom')
-    await userEvent.type(screen.getByLabelText('LLM Base URL'), 'https://x/v1')
-    await userEvent.type(screen.getByLabelText('LLM API Key'), 'sk-llm')
+    await userEvent.selectOptions(await screen.findByLabelText('LLM 공급자 유형'), 'custom')
+    await userEvent.type(screen.getByLabelText('LLM 접속 주소'), 'https://x/v1')
+    await userEvent.type(screen.getByLabelText('LLM API 키'), 'sk-llm')
     await save()
     await waitFor(() => expect(api.updateTenantConfig).toHaveBeenCalledWith(expect.objectContaining({
       llm_provider_type: 'custom', llm_base_url: 'https://x/v1', llm_api_key: 'sk-llm',
@@ -183,7 +183,7 @@ describe('ConfigTab — AI 모델', () => {
     // 모델 옵션은 provider에서 조회한 것만(하드코딩 제안 없음) → 불러온 뒤 선택한다.
     vi.mocked(api.fetchProviderModels).mockResolvedValue(['gpt-4o', 'gpt-4o-mini'])
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')   // config 로딩 완료 대기
+    await screen.findByLabelText('LLM 공급자 유형')   // config 로딩 완료 대기
     await userEvent.click(screen.getByRole('button', { name: 'LLM 모델 불러오기' }))
     await screen.findByRole('option', { name: 'gpt-4o' })
     await userEvent.selectOptions(screen.getByLabelText('AI 모델', { selector: 'select, input' }), 'gpt-4o')
@@ -213,13 +213,13 @@ describe('ConfigTab — 고급 설정(자료 정리 모델)', () => {
   })
 })
 
-describe('ConfigTab — OCR(Vision) Provider', () => {
+describe('ConfigTab — 이미지 글자 읽기 공급자', () => {
   it('OCR provider 설정을 저장 payload에 담는다', async () => {
     renderConfig('ai')
-    await userEvent.selectOptions(await screen.findByLabelText('OCR Provider 타입'), 'custom')
-    await userEvent.type(screen.getByLabelText('OCR Base URL'), 'https://x/v1')
-    await userEvent.type(screen.getByLabelText('OCR API Key'), 'sk-ocr')
-    await userEvent.type(screen.getByLabelText('OCR 모델 직접 입력'), 'gpt-4o')
+    await userEvent.selectOptions(await screen.findByLabelText('이미지 글자 읽기 공급자 유형'), 'custom')
+    await userEvent.type(screen.getByLabelText('이미지 글자 읽기 접속 주소'), 'https://x/v1')
+    await userEvent.type(screen.getByLabelText('이미지 글자 읽기 API 키'), 'sk-ocr')
+    await userEvent.type(screen.getByLabelText('이미지 글자 읽기 모델 직접 입력'), 'gpt-4o')
     await save()
     await waitFor(() => expect(api.updateTenantConfig).toHaveBeenCalledWith(expect.objectContaining({
       ocr_provider_type: 'custom', ocr_base_url: 'https://x/v1',
@@ -227,19 +227,19 @@ describe('ConfigTab — OCR(Vision) Provider', () => {
     })))
   })
 
-  it('OCR Provider 타입에 anthropic 옵션이 있다(vision)', async () => {
+  it('이미지 글자 읽기 공급자 유형에 anthropic 옵션이 있다(vision)', async () => {
     renderConfig('ai')
-    const select = await screen.findByLabelText('OCR Provider 타입')
+    const select = await screen.findByLabelText('이미지 글자 읽기 공급자 유형')
     expect(select.querySelector('option[value="anthropic"]')).not.toBeNull()
   })
 })
 
-describe('ConfigTab — Embedding Provider', () => {
+describe('ConfigTab — Embedding 공급자', () => {
   it('embedding provider 설정(차원 포함)을 저장 payload에 담는다', async () => {
     renderConfig('ai')
-    await userEvent.selectOptions(await screen.findByLabelText('Embedding Provider 타입'), 'custom')
-    await userEvent.type(screen.getByLabelText('Embedding Base URL'), 'https://api.openai.com/v1')
-    await userEvent.type(screen.getByLabelText('Embedding API Key'), 'sk-emb')
+    await userEvent.selectOptions(await screen.findByLabelText('Embedding 공급자 유형'), 'custom')
+    await userEvent.type(screen.getByLabelText('Embedding 접속 주소'), 'https://api.openai.com/v1')
+    await userEvent.type(screen.getByLabelText('Embedding API 키'), 'sk-emb')
     await userEvent.type(screen.getByLabelText('Embedding 모델 직접 입력'), 'text-embedding-3-small')
     const dim = screen.getByLabelText('Embedding 차원')
     await userEvent.clear(dim)
@@ -255,32 +255,32 @@ describe('ConfigTab — Embedding Provider', () => {
 describe('ConfigTab — Base URL은 custom일 때만 노출', () => {
   it('기본/openai 타입에선 Base URL 입력이 숨겨진다', async () => {
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
-    expect(screen.queryByLabelText('LLM Base URL')).toBeNull()
-    expect(screen.queryByLabelText('Embedding Base URL')).toBeNull()
-    await userEvent.selectOptions(screen.getByLabelText('LLM Provider 타입'), 'openai')
-    expect(screen.queryByLabelText('LLM Base URL')).toBeNull()
+    await screen.findByLabelText('LLM 공급자 유형')
+    expect(screen.queryByLabelText('LLM 접속 주소')).toBeNull()
+    expect(screen.queryByLabelText('Embedding 접속 주소')).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('LLM 공급자 유형'), 'openai')
+    expect(screen.queryByLabelText('LLM 접속 주소')).toBeNull()
   })
 
   it('custom 타입을 고르면 Base URL 입력이 나타난다', async () => {
     renderConfig('ai')
-    await userEvent.selectOptions(await screen.findByLabelText('LLM Provider 타입'), 'custom')
-    expect(screen.getByLabelText('LLM Base URL')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Embedding Provider 타입'), 'custom')
-    expect(screen.getByLabelText('Embedding Base URL')).toBeInTheDocument()
+    await userEvent.selectOptions(await screen.findByLabelText('LLM 공급자 유형'), 'custom')
+    expect(screen.getByLabelText('LLM 접속 주소')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Embedding 공급자 유형'), 'custom')
+    expect(screen.getByLabelText('Embedding 접속 주소')).toBeInTheDocument()
   })
 
   it('custom LLM Provider 도움말에 스트리밍 사용량 옵션(include_usage)을 안내한다', async () => {
     renderConfig('ai')
     expect(screen.queryByText(/stream_options\(include_usage\)/)).toBeNull()
-    await userEvent.selectOptions(await screen.findByLabelText('LLM Provider 타입'), 'custom')
+    await userEvent.selectOptions(await screen.findByLabelText('LLM 공급자 유형'), 'custom')
     expect(screen.getByText(/스트리밍 사용량 집계를 위해 stream_options\(include_usage\)를 보냅니다.*오류가 날 수 있습니다/)).toBeInTheDocument()
   })
 
   it('custom→openai로 바꾸면 base_url을 비워 저장한다(표준 주소 사용)', async () => {
     mockConfig({ embed_provider_type: 'custom', embed_base_url: 'https://old-custom/v1' })
     renderConfig('ai')
-    await userEvent.selectOptions(await screen.findByLabelText('Embedding Provider 타입'), 'openai')
+    await userEvent.selectOptions(await screen.findByLabelText('Embedding 공급자 유형'), 'openai')
     await save()
     await waitFor(() => expect(api.updateTenantConfig).toHaveBeenCalledWith(
       expect.objectContaining({ embed_provider_type: 'openai', embed_base_url: '' }),
@@ -292,7 +292,7 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
   it('platform_default_providers_enabled=false면 "기본" Provider 옵션을 숨긴다', async () => {
     mockConfig({ platform_default_providers_enabled: false })
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     expect(screen.queryByRole('option', { name: /기본 \(dev: OpenRouter\)/})).toBeNull()
     expect(screen.queryByRole('option', { name: /기본.*ollama/ })).toBeNull()
   })
@@ -300,14 +300,14 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
   it('platform_default_providers_enabled=true면 "기본" 옵션을 보여준다', async () => {
     mockConfig({ platform_default_providers_enabled: true })
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     expect(screen.queryByRole('option', { name: /기본 \(dev: OpenRouter\)/})).not.toBeNull()
   })
 
   it('LLM Provider 안내 문구도 게이팅된다 — prod면 OpenRouter 폴백 문구 대신 "설정 필수"를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: false })
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     expect(screen.queryByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeNull()
     expect(screen.getByText(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)).toBeInTheDocument()
   })
@@ -315,14 +315,14 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
   it('dev(platform_default_providers_enabled=true)면 OpenRouter 폴백 문구를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: true })
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     expect(screen.getByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeInTheDocument()
   })
 
   it('OCR은 플랫폼 기본이 없다 — dev에서도 "(미설정)"과 업로드 차단 안내를 보인다(ADR-0020 보충)', async () => {
     mockConfig({ platform_default_providers_enabled: true })
     renderConfig('ai')
-    await screen.findByLabelText('OCR Provider 타입')
+    await screen.findByLabelText('이미지 글자 읽기 공급자 유형')
     expect(screen.queryByRole('option', { name: /PaddleOCR/ })).toBeNull()
     expect(screen.queryByText(/PaddleOCR/)).toBeNull()
     expect(screen.getByText(/미설정 시 이미지·스캔 문서 업로드는 막힙니다/)).toBeInTheDocument()
@@ -333,7 +333,7 @@ describe('ConfigTab — 모델 불러오기', () => {
   it('LLM 모델 불러오기가 model_id 옵션을 채운다', async () => {
     vi.mocked(api.fetchProviderModels).mockResolvedValue(['gpt-4o', 'gpt-4o-mini'])
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     await userEvent.click(screen.getByRole('button', { name: 'LLM 모델 불러오기' }))
     await waitFor(() => expect(screen.getAllByRole('option', { name: 'gpt-4o-mini' }).length).toBeGreaterThan(0))
     expect(vi.mocked(api.fetchProviderModels).mock.calls[0][0]).toBe('llm')
@@ -342,7 +342,7 @@ describe('ConfigTab — 모델 불러오기', () => {
   it('Embedding 모델 불러오기가 embed_model 옵션을 채운다', async () => {
     vi.mocked(api.fetchProviderModels).mockResolvedValue(['text-embedding-3-small'])
     renderConfig('ai')
-    await screen.findByLabelText('Embedding Provider 타입')
+    await screen.findByLabelText('Embedding 공급자 유형')
     await userEvent.click(screen.getByRole('button', { name: 'Embedding 모델 불러오기' }))
     await waitFor(() => expect(screen.getByRole('option', { name: 'text-embedding-3-small' })).toBeInTheDocument())
     expect(vi.mocked(api.fetchProviderModels).mock.calls[0][0]).toBe('embed')
@@ -351,7 +351,7 @@ describe('ConfigTab — 모델 불러오기', () => {
   it('LLM 조회 실패 시 LLM 섹션에 에러를 표시한다(임베딩 에러와 별개)', async () => {
     vi.mocked(api.fetchProviderModels).mockRejectedValue(new Error('연결 실패'))
     renderConfig('ai')
-    await screen.findByLabelText('LLM Provider 타입')
+    await screen.findByLabelText('LLM 공급자 유형')
     await userEvent.click(screen.getByRole('button', { name: 'LLM 모델 불러오기' }))
     await waitFor(() => expect(screen.getByText(/LLM 모델 조회 실패/)).toBeInTheDocument())
     expect(screen.queryByText(/Embedding 모델 조회 실패/)).toBeNull()
@@ -360,7 +360,7 @@ describe('ConfigTab — 모델 불러오기', () => {
   it('Embedding 조회 실패 시 Embedding 섹션에 에러를 표시한다(LLM 에러와 별개)', async () => {
     vi.mocked(api.fetchProviderModels).mockRejectedValue(new Error('연결 실패'))
     renderConfig('ai')
-    await screen.findByLabelText('Embedding Provider 타입')
+    await screen.findByLabelText('Embedding 공급자 유형')
     await userEvent.click(screen.getByRole('button', { name: 'Embedding 모델 불러오기' }))
     await waitFor(() => expect(screen.getByText(/Embedding 모델 조회 실패/)).toBeInTheDocument())
     expect(screen.queryByText(/LLM 모델 조회 실패/)).toBeNull()
@@ -374,7 +374,7 @@ describe('ConfigTab — OpenAI 한방 설정', () => {
       embed_provider_type: 'openai', ocr_provider_type: 'openai',
     } as any)
     renderConfig('ai')
-    await userEvent.type(await screen.findByLabelText('OpenAI API Key'), 'sk-abc')
+    await userEvent.type(await screen.findByLabelText('OpenAI API 키'), 'sk-abc')
     await userEvent.click(screen.getByRole('button', { name: '시작하기' }))
     await waitFor(() => expect(api.quickSetupOpenAI).toHaveBeenCalledWith('sk-abc'))
   })
@@ -387,24 +387,24 @@ describe('ConfigTab — OpenAI 한방 설정', () => {
     })
     renderConfig('ai')
     expect(await screen.findByText(/AI 제공자: OpenAI/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('OpenAI API Key')).toBeNull()
+    expect(screen.queryByLabelText('OpenAI API 키')).toBeNull()
   })
 
   it('provider가 섞이면 요약·한방 없이 상세 Provider 설정이 보인다', async () => {
     mockConfig({ llm_provider_type: 'openai', embed_provider_type: 'custom', ocr_provider_type: 'anthropic' })
     renderConfig('ai')
-    expect(await screen.findByLabelText('LLM Provider 타입')).toBeInTheDocument()
+    expect(await screen.findByLabelText('LLM 공급자 유형')).toBeInTheDocument()
     expect(screen.queryByText(/AI 제공자:/)).toBeNull()
-    expect(screen.queryByLabelText('OpenAI API Key')).toBeNull()
+    expect(screen.queryByLabelText('OpenAI API 키')).toBeNull()
   })
 })
 
-describe('ConfigTab — 조직 Slug', () => {
-  it('slug 입력 후 Slug 저장을 누르면 updateTenantSlug를 호출한다', async () => {
+describe('ConfigTab — 조직 공개 주소', () => {
+  it('slug 입력 후 공개 주소 저장을 누르면 updateTenantSlug를 호출한다', async () => {
     vi.mocked(api.updateTenantSlug).mockResolvedValue({ slug: 'abc-shop' } as any)
     renderConfig('security')
-    await userEvent.type(await screen.findByLabelText('조직 Slug'), 'abc-shop')
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
+    await userEvent.type(await screen.findByLabelText('조직 공개 주소'), 'abc-shop')
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
     await waitFor(() => expect(api.updateTenantSlug).toHaveBeenCalledWith('abc-shop'))
   })
 })
@@ -420,7 +420,7 @@ describe('ConfigTab — 공개 URL(slug) 복원·복사', () => {
   it('config의 slug가 입력 필드에 복원된다(새로고침)', async () => {
     mockConfig({ slug: '우리가게' })
     renderConfig('security')
-    expect(await screen.findByLabelText('조직 Slug')).toHaveValue('우리가게')
+    expect(await screen.findByLabelText('조직 공개 주소')).toHaveValue('우리가게')
   })
 
   it('URL·사이트에 붙이기 코드 복사 버튼이 clipboard에 쓴다', async () => {
@@ -428,9 +428,9 @@ describe('ConfigTab — 공개 URL(slug) 복원·복사', () => {
     Object.assign(navigator, { clipboard: { writeText } })
     mockConfig({ slug: 'myshop' })
     renderConfig('security')
-    await screen.findByLabelText('조직 Slug')
+    await screen.findByLabelText('조직 공개 주소')
 
-    await userEvent.click(screen.getByRole('button', { name: /URL 복사/ }))
+    await userEvent.click(screen.getByRole('button', { name: /주소 복사/ }))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/chatbot/myshop/'))
 
     await userEvent.click(screen.getByRole('button', { name: /사이트에 붙이기 코드 복사/ }))
@@ -440,8 +440,8 @@ describe('ConfigTab — 공개 URL(slug) 복원·복사', () => {
   it('slug가 없으면 복사 버튼이 보이지 않는다', async () => {
     mockConfig({ slug: '' })
     renderConfig('security')
-    await screen.findByLabelText('조직 Slug')
-    expect(screen.queryByRole('button', { name: /URL 복사/ })).toBeNull()
+    await screen.findByLabelText('조직 공개 주소')
+    expect(screen.queryByRole('button', { name: /주소 복사/ })).toBeNull()
   })
 })
 
@@ -476,12 +476,12 @@ describe('ConfigTab — 주제범위 제어', () => {
 })
 
 describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
-  it('Member는 Slug 변경·API KEY 재발급 컨트롤을 보지 못한다', async () => {
+  it('Member는 Slug 변경·API 키 재발급 컨트롤을 보지 못한다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('member')
     renderConfig('security')
-    expect(await screen.findByText('Slug 변경은 Admin만 할 수 있습니다.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Slug 저장/ })).toBeNull()
-    expect(screen.queryByText('API KEY 재발급')).toBeNull()
+    expect(await screen.findByText('공개 주소 변경은 관리자만 할 수 있습니다.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /공개 주소 저장/ })).toBeNull()
+    expect(screen.queryByText('API 키 재발급')).toBeNull()
   })
 
   it('요금 탭은 「준비 중」과 이 조직의 체험 상태를 보여 주고 저장 버튼은 없다 (#41)', async () => {
@@ -551,12 +551,12 @@ describe('ConfigTab — Provider·알림 주소 입력은 Admin 전용(#162)', (
   it('Member: AI 탭의 Provider 타입·Base URL·API Key·모델 입력이 비활성이고 안내가 보인다', async () => {
     mockConfig({ llm_provider_type: 'custom', llm_api_key: '********', embed_provider_type: 'custom', ocr_provider_type: 'custom' })
     renderConfig('ai')
-    expect(await screen.findByLabelText('LLM Provider 타입')).toBeDisabled()
-    expect(screen.getByLabelText('LLM Base URL')).toBeDisabled()
-    expect(screen.getByLabelText('LLM API Key')).toBeDisabled()
+    expect(await screen.findByLabelText('LLM 공급자 유형')).toBeDisabled()
+    expect(screen.getByLabelText('LLM 접속 주소')).toBeDisabled()
+    expect(screen.getByLabelText('LLM API 키')).toBeDisabled()
     expect(screen.getByLabelText('AI 모델 직접 입력')).toBeDisabled()
-    expect(screen.getByLabelText('Embedding API Key')).toBeDisabled()
-    expect(screen.getByLabelText('OCR API Key')).toBeDisabled()
+    expect(screen.getByLabelText('Embedding API 키')).toBeDisabled()
+    expect(screen.getByLabelText('이미지 글자 읽기 API 키')).toBeDisabled()
     expect(screen.getByText(/관리자만 바꿀 수 있습니다/)).toBeInTheDocument()
   })
 
@@ -576,16 +576,16 @@ describe('ConfigTab — Provider·알림 주소 입력은 Admin 전용(#162)', (
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     mockConfig({ llm_provider_type: 'custom', webhook_type: 'slack' })
     renderConfig('ai')
-    expect(await screen.findByLabelText('LLM API Key')).toBeEnabled()
+    expect(await screen.findByLabelText('LLM API 키')).toBeEnabled()
   })
 })
 
-describe('ConfigTab — 새 API KEY 복사 실패 (#387)', () => {
+describe('ConfigTab — 새 API 키 복사 실패 (#387)', () => {
   it('클립보드가 거부하면 실패 문구를 보이고 KEY를 선택해 둔다', async () => {
     mockConfig({ slug: 'myshop' })
     vi.mocked(api.resetTenantKey).mockResolvedValue({ new_tenant_key: 'new-key-123' } as any)
     renderConfig('security')
-    await userEvent.click(await screen.findByRole('button', { name: 'API KEY 재발급' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'API 키 재발급' }))
     await userEvent.click(screen.getByRole('button', { name: /정말 재발급/ }))
     await screen.findByText('new-key-123')
     const user = userEvent.setup()
@@ -602,15 +602,15 @@ describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
   it('일반 설정 칸은 보이는 이름으로 찾는다', async () => {
     mockConfig({ topic_scope_enabled: true })
     renderConfig('general')
-    for (const name of ['환영 메시지', 'Base System Prompt', '상담원 표시 이름']) {
+    for (const name of ['환영 메시지', '기본 지시문', '상담원 표시 이름']) {
       expect(await screen.findByRole('textbox', { name })).toBeInTheDocument()
     }
   })
 
-  it('넘김 설정의 알림 주소 URL 칸에 이름이 있다', async () => {
+  it('넘김 설정의 알림 주소 칸에 이름이 있다', async () => {
     mockConfig({ webhook_type: 'slack' })
     renderConfig('handoff')
-    expect(await screen.findByRole('textbox', { name: '알림 주소 URL' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '알림 주소' })).toBeInTheDocument()
   })
 
   it('저장 결과를 role=status 로 알린다', async () => {

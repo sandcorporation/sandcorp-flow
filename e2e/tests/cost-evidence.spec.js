@@ -45,7 +45,7 @@ test.describe('비용 표시 증거 사진', () => {
       await page.goto(`${ADMIN_URL}/admin-ui/tenant/config`)
       await page.getByRole('tab', { name: 'AI 모델' }).click()
       await page.getByRole('button', { name: /고급 설정/ }).click()
-      await page.getByLabel('LLM Provider 타입').selectOption('custom')
+      await page.getByLabel('LLM 공급자 유형').selectOption('custom')
       await expect(page.getByText(/stream_options\(include_usage\)/)).toBeVisible()
       await shot(page, `provider-help-${theme}`)
     }
