@@ -250,14 +250,12 @@ export default function ConfigTab() {
           <div className="space-y-2">
             <Label>브랜드 텍스트</Label>
             <Input aria-label="브랜드 텍스트" value={config.brand_name || ''}
-              onChange={e => setConfig(c => ({ ...c, brand_name: e.target.value }))}
-              placeholder="위젯 헤더 상단에 표시 (비우면 상태 텍스트만)" />
+              onChange={e => setConfig(c => ({ ...c, brand_name: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="welcome-message">환영 메시지</Label>
             <Textarea id="welcome-message" value={config.welcome_message}
-              onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
-              placeholder="위젯이 열릴 때 손님에게 표시될 메시지 (비워두면 표시 안 함)" />
+              onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="system-prompt">기본 지시문</Label>
@@ -273,12 +271,15 @@ export default function ConfigTab() {
 
           {/* ── 주제범위 제어 ── */}
           <div className="space-y-2 border-t border-border pt-6">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제 범위 제어"
-                checked={!!config.topic_scope_enabled}
-                onChange={e => setConfig(c => ({ ...c, topic_scope_enabled: e.target.checked }))} />
-              주제 범위 제어 (응대 범위 밖 질문 거절)
-            </label>
+            <div className="flex items-center gap-2 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제 범위 제어"
+                  checked={!!config.topic_scope_enabled}
+                  onChange={e => setConfig(c => ({ ...c, topic_scope_enabled: e.target.checked }))} />
+                주제 범위 제어
+              </label>
+              <InfoTip label="주제 범위 제어 안내">응대 범위 밖 질문을 거절합니다.</InfoTip>
+            </div>
             {config.topic_scope_enabled && (
               <div className="space-y-4 border-l-2 border-border pl-3 pt-2">
                 <div className="space-y-2">

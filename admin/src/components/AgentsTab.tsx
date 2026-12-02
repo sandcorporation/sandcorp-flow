@@ -162,14 +162,14 @@ export default function AgentsTab() {
           </form>
 
           {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}
-          <p role="status" className="sr-only">{copied ? '초대 링크를 복사했습니다.' : created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다. 한 번만 보이니 지금 복사하세요.` : ''}</p>
+          <p role="status" className="sr-only">{copied ? '초대 링크를 복사했습니다.' : created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다.` : ''}</p>
           {created && (
             <div ref={cardRef}>
             <Card className="border-primary bg-primary/15 border-l-4">
               <CardContent className="space-y-2 pt-5 text-sm">
                 <p>
                   {ROLE_LABEL[created.role] ?? created.role} 초대 링크 · {formatExpiry(created.expires_at)}까지.
-                  이 링크는 지금 한 번만 보입니다 — 직접 전달하세요.
+                  이 링크는 지금 한 번만 보입니다.
                 </p>
                 <div className="flex gap-2">
                   <Input ref={linkRef} readOnly aria-label="초대 링크" value={created.url} onFocus={e => e.target.select()} />

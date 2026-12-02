@@ -93,7 +93,7 @@ test.describe('사용량 화면 — 비용', () => {
         await page.addInitScript((t) => localStorage.setItem('admin_theme', t), theme)
         await page.setViewportSize({ width: w, height: h })
         await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/usage')
-        await expect(page.getByTestId('usage-cost-unknown')).toContainText('일부 미포함')
+        await expect(page.getByTestId('usage-cost-unknown')).toContainText('단가 모르는 호출 제외')
         await expect(page.getByTestId('usage-cost-unknown')).toHaveAttribute('title', /my-custom-model-v2/) // 모델 이름은 툴팁(#542)
         await expect(page.getByTestId('daily-cost-row')).toHaveCount(3)
         expect(await overflow(page)).toEqual([])

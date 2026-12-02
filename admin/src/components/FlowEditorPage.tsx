@@ -320,9 +320,8 @@ export default function FlowEditorPage() {
             {viewingBar}
             {canvas}
           </div>
-          {/* 폰에는 단계 목록이 없다 — 보기·시험만 두고, 더할 수 없는 까닭은 한 줄로 알린다(#553) */}
           {/* 아래 탭 높이(3rem)만큼 비워 둔 자리에 두면 문서가 길어져 세로로 넘치지 않는다 */}
-          {isAdmin && !viewing ? <p className="h-12 text-xs text-muted-foreground">단계 더하기는 넓은 화면에서</p> : <div className="h-12" aria-hidden="true" />}
+          <div className="h-12" aria-hidden="true" />
           {sheet && (
             <section ref={sheetRef} role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onSheetKeyDown} aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg outline-none">
               <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">

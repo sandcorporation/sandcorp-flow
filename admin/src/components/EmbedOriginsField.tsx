@@ -47,7 +47,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
 
   return (
     <div className="min-w-0 space-y-1.5">
-      <p className="text-sm font-medium">허용 사이트</p>
+      <p className="text-sm font-medium">허용 사이트 (20개까지)</p>
       {canManage ? (
         <>
           <textarea aria-label="허용 사이트" rows={3} value={text} placeholder={'https://example.com\nhttps://*.example.com'}
@@ -56,10 +56,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" type="button" disabled={busy} onClick={save}>{saved ? '✓ 저장됨' : '허용 사이트 저장'}</Button>
           </div>
-          <p className={`${hint} flex items-center gap-1`}>
-            한 줄에 하나씩, https://내사이트.com 꼴로 20개까지.
-            <InfoTip label="형식 안내">하위 주소 전부는 https://*.내사이트.com 으로 적습니다. 주소 앞에 https:// 를 붙이고, http 는 localhost·127.0.0.1 만 됩니다.</InfoTip>
-          </p>
+          <InfoTip label="형식 안내">한 줄에 하나씩 https://내사이트.com 꼴로 적습니다. 하위 주소 전부는 https://*.내사이트.com 으로 적고, http 는 localhost·127.0.0.1 만 됩니다.</InfoTip>
         </>
       ) : origins.length > 0 ? (
         <ul className="space-y-0.5">{origins.map((o) => <li key={o} className="break-all font-mono text-xs">{o}</li>)}</ul>

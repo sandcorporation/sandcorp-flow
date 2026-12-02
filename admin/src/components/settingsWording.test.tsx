@@ -76,24 +76,14 @@ describe('설정 화면 낱말(#499)', () => {
     expect(screen.getByLabelText('알림 주소')).toBeInTheDocument()
   })
 
-  it('허용 사이트 안내는 https://내사이트.com 꼴이고, 형식 세부(http 예외)는 ⓘ 툴팁에만 있다', async () => {
-    renderConfig('security')
-    const hint = await screen.findByText(/https:\/\/내사이트\.com 꼴/)
-    expect(hint.textContent).not.toMatch(/scheme|iframe/)
-    const tip = within(hint).getByRole('button', { name: '형식 안내' })
+  it('허용 사이트 형식 안내(https://내사이트.com 꼴·http 예외)는 ⓘ 툴팁에만 있고 칸 밑에 문장으로 깔리지 않는다(#604)', async () => {
+    const { container } = renderConfig('security')
+    const tip = await screen.findByRole('button', { name: '형식 안내' })
+    expect(tip).toHaveAccessibleDescription(/https:\/\/내사이트\.com 꼴/)
     expect(tip).toHaveAccessibleDescription(/localhost·127\.0\.0\.1 만 됩니다/)
-  })
-})
-
-describe('「설정 > …」 안내는 있는 탭 이름을 가리킨다(#499)', () => {
-  it('붙이기 칸의 「비어 있음」 안내가 가리키는 탭이 설정에 있다', async () => {
-    const f = { id: 'f1', name: '상담', is_public: false, embed_key: 'k', embed_enabled: true, embed_path: '/chatbot/acme/k/', deployed_version: 1, updated_at: '', has_pending_request: false, embed_origins: [] }
-    render(<FlowEmbedPanel flow={f as never} deployed canManage={false} origin="https://x.example" onChange={() => {}} />)
-    const hint = screen.getByText(/조직 목록을 따름/)
-    const target = /설정 > ([^)]+)\)/.exec(hint.textContent ?? '')?.[1]
-    expect(target).toBeTruthy()
-    renderConfig('general')
-    expect(await screen.findByRole('tab', { name: target! })).toBeInTheDocument()
+    expect(screen.getByText('허용 사이트 (20개까지)')).toBeInTheDocument()
+    expect(tip.getAttribute('aria-describedby') && document.getElementById(tip.getAttribute('aria-describedby')!)?.textContent).not.toMatch(/scheme|iframe/)
+    expect(Array.from(container.querySelectorAll('p')).some((p) => /한 줄에 하나씩/.test(p.textContent ?? '') && !p.closest('[role="tooltip"]'))).toBe(false)
   })
 })
 

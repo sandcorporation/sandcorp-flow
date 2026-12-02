@@ -112,7 +112,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('검색')
-    const k = await screen.findByLabelText('가져올 근거 수')
+    const k = await screen.findByLabelText('가져올 근거 수 (1~20)')
     fireEvent.change(k, { target: { value: '8' } })
     fireEvent.blur(k)
     await waitFor(() => expect(lastConfig(fake, 'ks1')).toEqual({ top_k: 8 }))
@@ -120,17 +120,18 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: /답한 뒤 손님의 답을 기다립니다/ }))
     await waitFor(() => expect(lastConfig(fake, 'ai1')).toEqual({ instructions: '친절하게', await_reply: true }))
     await pick('상담원')
-    const reason = await screen.findByLabelText('넘기는 사유')
+    const reason = await screen.findByLabelText('넘기는 사유 (상담원용)')
     fireEvent.change(reason, { target: { value: '환불 요청' } })
     fireEvent.blur(reason)
     await waitFor(() => expect(lastConfig(fake, 'human1')).toEqual({ reason: '환불 요청' }))
   })
 
-  it('시작 단계는 설정할 것이 없다고 말한다', async () => {
+  it('시작 단계는 설정할 항목이 없어도 자기 설명 문장을 붙이지 않는다(#604)', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('시작')
-    expect(await screen.findByText(/설정할 항목이 없습니다/)).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /시작/ })
+    expect(screen.queryByText(/설정할 항목이 없습니다/)).toBeNull()
   })
 
   it('HTTP 도구: 메서드·주소·헤더 표. 인증 헤더에 비밀 원문을 쓰면 {{secret.이름}} 참조를 안내한다', async () => {

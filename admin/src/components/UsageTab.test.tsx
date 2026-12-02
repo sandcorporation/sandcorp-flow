@@ -83,20 +83,20 @@ describe('TenantUsageTab', () => {
     expect(container.textContent).not.toMatch(/embedding|extraction|총 사용 토큰/)
   })
 
-  it('비용 합계·유형별·일별 비용을 보이고, 단가 모름 모델이 있으면 일부 미포함을 알리고 모델 이름은 툴팁이다(#542)', async () => {
+  it('비용 합계·유형별·일별 비용을 보이고, 단가 모름 모델이 있으면 단가 모르는 호출 제외을 알리고 모델 이름은 툴팁이다(#542)', async () => {
     render(<TenantUsageTab />)
     expect(await screen.findByTestId('usage-cost')).toHaveTextContent('$0.0123')
-    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('일부 미포함')
+    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('단가 모르는 호출 제외')
     expect(screen.getByTestId('usage-cost-unknown')).not.toHaveTextContent('mystery-model')
     expect(screen.getByTestId('usage-cost-unknown')).toHaveAttribute('title', '단가를 모르는 모델: mystery-model')
-    expect(screen.getAllByTestId('usage-row')[0]).toHaveTextContent('일부 미포함')
+    expect(screen.getAllByTestId('usage-row')[0]).toHaveTextContent('단가 모르는 호출 제외')
     expect(document.body.textContent).not.toMatch(/단가 모름/)
     const days = screen.getAllByTestId('daily-cost-row')
     expect(days).toHaveLength(2)
     expect(days[0]).toHaveTextContent('2026-06-24')
     expect(days[0]).toHaveTextContent('$0.0123')
-    expect(days[0]).toHaveTextContent('일부 미포함')
-    expect(days[1]).not.toHaveTextContent('일부 미포함')
+    expect(days[0]).toHaveTextContent('단가 모르는 호출 제외')
+    expect(days[1]).not.toHaveTextContent('단가 모르는 호출 제외')
   })
 })
 
