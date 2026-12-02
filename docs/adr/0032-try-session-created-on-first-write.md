@@ -61,9 +61,9 @@ IP 한도와 숨은 테넌트(설정·키·흐름 행)를 쓴다. 다행히 세�
     공개 흐름 보기(`/flows/{slug}`, ADR 없음·#39)는 그대로다.
 12. **임베드 첫 화면 배치(#199).** 격자가 한 줄로 쌓이는 폭(Tailwind `lg` 미만, 929px 등)에서 노드 목록 8칸이 캔버스를 밀어내던 것을,
     임베드일 때만 캔버스에 `order-first lg:order-none`을 주어 **캔버스를 먼저** 보이게 했다(노드 목록은 아래). 일반 화면 배치는 그대로다.
-    이 폭에서 캔버스는 위쪽 약 100~520px에 보이고 내용 높이는 약 932px로 고정이며 부모에게는 높이 메시지로 전달된다. portfolio iframe의 초기 높이 권장값은 480px에서 **640px**로 올린다(`docs/deployment.md`).
+    이 폭에서 캔버스는 위쪽 약 100~520px에 보이고 내용 높이는 약 932px로 고정이며 부모에게는 높이 메시지로 전달된다. 바깥 사이트 iframe의 초기 높이 권장값은 480px에서 **640px**로 올린다(`docs/deployment.md`).
 13. **호환.** `/try/flow/:id`(지금 열린 탭·북마크)는 기존 `tryBackend`로 계속 연다. `POST /sessions/`의 `graph`는 선택 칸이라 캐시된 옛 번들(본문 `{template}`만)도 그대로 돈다.
-    짧은 주소 301·`TRY_EMBED_ORIGINS`·CSP·portfolio iframe `src`(`/try?embed=1&template=home`)는 바꾸지 않는다.
+    짧은 주소 301·`TRY_EMBED_ORIGINS`·CSP·바깥 사이트 iframe `src`(`/try?embed=1&template=home`)는 바꾸지 않는다.
 
 ## Alternatives
 - **① a. 클라이언트 메모리 + 첫 쓰기에 `POST {template}` 후 대기 중인 연산을 PATCH로 다시 보낸다(백엔드 변경 없음).** T1(#195)에서 첫 tracer bullet로 쓰고 T2(#196)에서 ①b로 바꿨다.

@@ -1,4 +1,4 @@
-// 임베드 e2e 여정(#181): 같은 사이트 두 호스트 — 부모 portfolio.flowtest.test 가 iframe 으로 flow.flowtest.test 의 /try 를 품는다.
+// 임베드 e2e 여정(#181): 같은 사이트 두 호스트 — 부모 outer.flowtest.test 가 iframe 으로 flow.flowtest.test 의 /try 를 품는다.
 // 두 호스트 모두 admin-e2e(Vite)로 풀리고(Chromium --host-resolver-rules), eTLD+1 이 flowtest.test 로 같아 SameSite=Strict 체험 쿠키가 iframe 에서도 간다.
 // 부모 HTML 은 page.route 로 서빙한다(스니펫은 docs/deployment.md 「임베드」 절의 것과 같다). 쓰기 Origin 검사를 위해 api-e2e 는 TRY_ALLOWED_ORIGINS 에 FLOW 호스트를 가진다.
 // ④ 다른 사이트에서의 프레임 거부(frame-ancestors)는 e2e 스택(Vite)에 그 헤더가 없어 nginx 계약 시험(scripts/test-nginx-metrics.sh)이 맡는다.
@@ -6,12 +6,12 @@ const { test, expect } = require('@playwright/test')
 const { settled } = require('./settle')
 
 const FLOW = 'http://flow.flowtest.test:5174'
-const PARENT = 'http://portfolio.flowtest.test:9999'
+const PARENT = 'http://outer.flowtest.test:9999'
 
 test.use({
   launchOptions: {
     args: [
-      '--host-resolver-rules=MAP flow.flowtest.test admin-e2e, MAP portfolio.flowtest.test admin-e2e',
+      '--host-resolver-rules=MAP flow.flowtest.test admin-e2e, MAP outer.flowtest.test admin-e2e',
       // 공개(가짜) 호스트의 부모가 사설망 iframe 을 막는 Chromium 규칙을 푼다(운영은 둘 다 공개 주소)
       '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests',
     ],
@@ -19,7 +19,7 @@ test.use({
 })
 
 const parentHtml = ({ hello }) => `<!doctype html><html><body>
-<h1>portfolio</h1>
+<h1>바깥 사이트</h1>
 <iframe id="flow-try" src="${FLOW}/admin-ui/try?embed=1&template=home" title="Flow 체험" style="width:100%;border:0;height:300px"></iframe>
 <script>
   window.__heights = []

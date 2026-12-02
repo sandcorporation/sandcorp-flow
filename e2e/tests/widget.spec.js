@@ -103,23 +103,26 @@ test.describe('Widget 다시 연결·초점(#579)', () => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       res.end('<!doctype html><meta name="viewport" content="width=device-width"><input id="outer" aria-label="바깥 입력"><div style="height:1500px"></div>')
     })
-    await page.goto(host.url)
-    await page.getByLabel('바깥 입력').tap()
-    await page.evaluate((src) => {
-      const frame = document.createElement('iframe')
-      frame.src = src
-      frame.title = '상담'
-      frame.style.cssText = 'width:100%;height:600px;border:0'
-      document.body.appendChild(frame)
-    }, widgetUrl(slug, 'e2e-widget-embed-focus'))
-    const widget = page.frameLocator('iframe')
-    await expect(widget.getByRole('textbox', { name: '메시지' })).toBeEditable()
+    try {
+      await page.goto(host.url)
+      await page.getByLabel('바깥 입력').tap()
+      await page.evaluate((src) => {
+        const frame = document.createElement('iframe')
+        frame.src = src
+        frame.title = '상담'
+        frame.style.cssText = 'width:100%;height:600px;border:0'
+        document.body.appendChild(frame)
+      }, widgetUrl(slug, 'e2e-widget-embed-focus'))
+      const widget = page.frameLocator('iframe')
+      await expect(widget.getByRole('textbox', { name: '메시지' })).toBeEditable()
 
-    await expect(page.getByLabel('바깥 입력')).toBeFocused()
-    expect(await page.evaluate(() => window.scrollY)).toBe(0)
-    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/579-embed-focus-390.png` })
-    host.close()
-    await context.close()
+      await expect(page.getByLabel('바깥 입력')).toBeFocused()
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/579-embed-focus-390.png` })
+    } finally {
+      host.close()
+      await context.close()
+    }
   })
 })
 
