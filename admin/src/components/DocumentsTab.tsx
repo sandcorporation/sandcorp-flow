@@ -3,9 +3,7 @@ import { listDocuments, uploadDocument, updateDocument, deleteDocument, listDocu
 import type { DocumentOut, ChunkOut } from '../generated/model'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
 import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
@@ -33,14 +31,13 @@ export default function DocumentsTab() {
   // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
   const docList = useLoad<DocumentOut[]>(listDocuments, [])
   const docs = docList.data ?? []
+  // 막 올린 문서가 처리 중이면 문서 줄의 「처리 중」 하나만 보인다 — 지식 정리 상태·「다시 정리」는 처리가 끝난 뒤에, 정말 정리가 필요할 때만(#609).
+  const settling = docs.some(d => d.status === 'pending' || d.status === 'processing')
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const pickRef = useRef<HTMLButtonElement>(null) // 「문서 업로드」 단추
-  const labelRef = useRef<HTMLInputElement>(null)
   const uploadErrorRef = useRef<HTMLParagraphElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const [pendingFile, setPendingFile] = useState<File | null>(null)
-  const [uploadLabel, setUploadLabel] = useState('')
   const [uploadError, setUploadError] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editLabel, setEditLabel] = useState('')
@@ -61,17 +58,15 @@ export default function DocumentsTab() {
       seenStatus.current = new Map(list.map(d => [d.id, d.status]))
       if (prev) parts.push(...list.filter(d => prev.get(d.id) !== d.status).map(d => `${d.name} ${STATUS_LABEL[d.status] || d.status}`)) // 처음 불러온 목록은 알리지 않는다
     }
-    if (graphFreshness) {
+    if (graphFreshness && !settling) {
       const prev = seenGraph.current
       seenGraph.current = graphFreshness
       if (prev !== null && prev !== graphFreshness) parts.push(`지식 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
     }
     if (parts.length) setAnnounce(parts.join(', '))
-  }, [docList.data, graphFreshness])
+  }, [docList.data, graphFreshness, settling])
 
-  // 동작 뒤 초점(#475): 파일을 고르면 레이블 칸으로, 업로드가 실패하면 그 문구로, 끝나거나 취소하면 「문서 업로드」 단추로.
-  // 업로드 중에는 확인 단추가 비활성이 되고 끝나면 카드가 사라져 초점이 body 로 빠진다.
-  useEffect(() => { if (pendingFile) focusSettled(labelRef.current, rootRef.current) }, [pendingFile])
+  // 동작 뒤 초점(#475): 업로드가 실패하면 그 문구로, 끝나면 「문서 올리기」 단추로 돌아온다.
   useEffect(() => { if (uploadError) focusSettled(uploadErrorRef.current, rootRef.current) }, [uploadError])
   const backToPick = () => focusSettled(pickRef.current, rootRef.current)
 
@@ -97,36 +92,27 @@ export default function DocumentsTab() {
     return () => clearInterval(interval)
   }, [])
 
-  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setUploadError('')
-    setPendingFile(file)
-    setUploadLabel(file.name)
-  }
-
-  const cancelUpload = () => {
-    setPendingFile(null)
-    setUploadLabel('')
-    setUploadError('')
-    if (fileRef.current) fileRef.current.value = ''
-  }
-
-  const confirmUpload = async () => {
-    if (!pendingFile || uploading) return
+  // 파일을 고르면 이름 칸을 따로 거치지 않고 바로 올린다 — 이름은 파일 이름이고 바꾸기는 목록에서 한다(#609).
+  const uploadNow = async (file: File) => {
+    if (uploading) return
     setUploading(true)
     setUploadError('')
     try {
-      await uploadDocument(pendingFile, uploadLabel.trim())
+      await uploadDocument(file, file.name)
     } catch (e) {
-      setUploadError(uploadErrorMessage(e, pendingFile.name))
+      setUploadError(uploadErrorMessage(e, file.name))
       return
     } finally {
       setUploading(false)
+      if (fileRef.current) fileRef.current.value = '' // 같은 파일을 다시 골라도 변경으로 읽히게
     }
-    cancelUpload()
     await load()
     backToPick()
+  }
+  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    void uploadNow(file)
   }
 
   const startEdit = (doc: DocumentOut) => {
@@ -177,11 +163,11 @@ export default function DocumentsTab() {
       <div className="flex flex-wrap items-center gap-3">
         <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
           onChange={handleFileSelect} id="file-upload" hidden />
-        <Button ref={pickRef} type="button" onClick={() => fileRef.current?.click()}>
+        <Button ref={pickRef} type="button" aria-disabled={uploading || undefined} onClick={() => { if (!uploading) fileRef.current?.click() }}>
           {uploading ? '올리는 중...' : '문서 올리기'}
         </Button>
         <InfoTip label="올릴 수 있는 형식">{DOCUMENT_KINDS}</InfoTip>
-        {graphFreshness && (
+        {graphFreshness && !settling && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
             <span className="text-xs text-muted-foreground">지식</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
@@ -197,27 +183,7 @@ export default function DocumentsTab() {
 
       <p role="status" className="sr-only">{announce}</p>
 
-      {pendingFile && (
-        <Card className="border-primary/30" data-testid="upload-modal">
-          <CardContent className="space-y-2 pt-5">
-            <div className="flex items-center gap-1">
-              <Label htmlFor="upload-label">문서 이름</Label>
-              <InfoTip label="문서 이름 설명">제품명·모델명으로 지정하면 검색이 정확해집니다.</InfoTip>
-            </div>
-            <div className="flex items-center gap-2">
-              <Input ref={labelRef} id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
-                onChange={e => setUploadLabel(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && confirmUpload()} />
-              <Button data-testid="upload-confirm" onClick={confirmUpload} disabled={uploading || !uploadLabel.trim()}>
-                {uploading ? '업로드 중...' : '업로드'}
-              </Button>
-              <Button variant="destructive" onClick={() => { cancelUpload(); backToPick() }} disabled={uploading}>취소</Button>
-            </div>
-            <div className="text-xs text-muted-foreground">{pendingFile.name}</div>
-            {uploadError && <p ref={uploadErrorRef} tabIndex={-1} role="alert" className="text-sm text-destructive">{uploadError}</p>}
-          </CardContent>
-        </Card>
-      )}
+      {uploadError && <p ref={uploadErrorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{uploadError}</p>}
 
       {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {docList.error && <LoadError message={docList.error} onRetry={docList.reload} />}

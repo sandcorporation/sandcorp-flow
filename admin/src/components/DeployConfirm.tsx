@@ -1,16 +1,20 @@
 import { useEffect, useRef } from 'react'
 import { focusSettled } from '@/lib/focus'
 import { Button } from './ui/button'
+import type { DemoStep } from '@/lib/deployDemo'
 
 /**
  * 배포·승인 확인(#502, #537). 머리는 한 번, 경고는 목록으로. 열리면 초점은 경고에 들어가고(낭독기가 경고를 읽은 뒤 Tab 으로 단추),
  * Esc·취소는 onCancel — 부른 쪽이 연 단추로 초점을 돌려놓는다. scope 밖으로 초점을 옮겨 둔 사람의 초점은 빼앗지 않는다.
  */
-export default function DeployConfirm({ version, mode, demo, untested, busy, confirmLabel, onConfirm, onCancel, scope }: {
+export default function DeployConfirm({ version, mode, demo, steps, onOpenStep, untested, busy, confirmLabel, onConfirm, onCancel, scope }: {
   version: number
   /** 「배포」·「배포 요청」·「승인」 등 이 확인이 누르려는 동작 이름. */
   mode: string
   demo: string[]
+  /** 가짜 API 단계의 id·이름. 있고 `onOpenStep` 이 있으면 단계마다 「‘이름’ 단계 열기」 단추가 붙는다(#609). */
+  steps?: DemoStep[]
+  onOpenStep?: (id: string) => void
   untested: boolean
   busy: boolean
   confirmLabel: string
@@ -30,7 +34,14 @@ export default function DeployConfirm({ version, mode, demo, untested, busy, con
           {demo.length > 0 && (
             <li>
               예제용 가짜 API를 부르는 단계가 있습니다. 손님에게 가짜 정보가 나갈 수 있습니다.
-              <ul className="list-[circle] pl-5">{demo.map((name, i) => <li key={i}>{name}(가짜 API)</li>)}</ul>
+              <ul className="list-[circle] space-y-1 pl-5">{demo.map((name, i) => (
+                <li key={i}>
+                  <span>{name}(가짜 API)</span>
+                  {steps?.[i] && onOpenStep && (
+                    <Button type="button" size="sm" variant="outline" className="ml-2 h-7" onClick={() => onOpenStep(steps[i].id)}>‘{name}’ 단계 열기</Button>
+                  )}
+                </li>
+              ))}</ul>
             </li>
           )}
           {untested && <li>이 편집기에서 시험 대화를 한 기록이 없습니다. 시험해 보지 않은 흐름이 손님 대화에 적용될 수 있습니다.</li>}

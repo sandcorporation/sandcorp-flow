@@ -142,7 +142,24 @@ describe('가짜 API 를 부르는 버전의 배포 확인(#502)', () => {
     const group = p.getByRole('group', { name: '배포 확인' })
     await waitFor(() => expect(group.querySelector('#deploy-confirm-warn')).toHaveFocus())
     await userEvent.tab()
+    expect(within(group).getByRole('button', { name: '‘주문 조회’ 단계 열기' })).toHaveFocus() // 경고 바로 뒤에 그 단계로 가는 길(#609)
+    await userEvent.tab()
     expect(within(group).getByRole('button', { name: '가짜 API 그대로 배포' })).toHaveFocus()
+  })
+
+  it('가짜 API 줄의 「‘주문 조회’ 단계 열기」는 확인을 닫고 그 단계를 골라 설정 머리로 초점을 옮긴다(#609)', async () => {
+    const fake = fakeFlowsApi({ graph: DEMO, versions: V, deployedVersion: 1, graphs: { 2: DEMO } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const group = p.getByRole('group', { name: '배포 확인' })
+    expect(within(group).getByText('주문 조회(가짜 API)')).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /재고 확인/ })).toBeNull() // 실제 주소 단계에는 단추가 없다
+    await userEvent.click(within(group).getByRole('button', { name: '‘주문 조회’ 단계 열기' }))
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
+    expect(posts(fake, '/deploy/')).toHaveLength(0) // 배포하지 않았다
+    const head = await screen.findByRole('heading', { name: '주문 조회' })
+    await waitFor(() => expect(head).toHaveFocus())
   })
 
   it('가짜 API 단계가 없으면 기존 확인(시험 대화 기록 없음)만 나온다', async () => {

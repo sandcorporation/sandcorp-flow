@@ -149,6 +149,28 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     expect(held.seen.posts).toBe(1)
   })
 
+  test('가짜 API 줄의 「단계 열기」로 확인을 닫고 그 단계의 설정 머리에 닿는다(#609)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Demo Step')
+    const graph = {
+      nodes: [
+        { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 60 }, config: {} },
+        { id: 'lookup', kind: 'http_tool', code: 'N-02', name: '주문 조회', position: { x: 260, y: 60 }, config: { method: 'GET', url: 'https://demo-api.flow.sandcorp.co.kr/orders/1' } },
+      ],
+      edges: [{ from: 'start', to: 'lookup' }],
+    }
+    expect((await ctx.api.put(`/api/tenant/flows/${ctx.flow.id}/draft/`, { data: { graph } })).ok()).toBeTruthy()
+    await ctx.saveVersion('가짜 API')
+    const versions = await openFlow(page, ctx)
+    await versions.getByRole('button', { name: 'v2 배포' }).click()
+    const group = versions.getByRole('group', { name: '배포 확인' })
+    await expect(group).toContainText('주문 조회(가짜 API)')
+    await group.getByRole('button', { name: '‘주문 조회’ 단계 열기' }).click()
+    await expect(versions.getByRole('group', { name: '배포 확인' })).toHaveCount(0)
+    const head = page.getByRole('tabpanel', { name: '단계 설정' }).getByRole('heading', { name: '주문 조회' }) // 캔버스 카드의 제목과 가른다
+    await expect(head).toBeVisible()
+    await expect(head).toBeFocused()
+  })
+
   test('두 번째 버전을 배포하면 이전 버전의 배포 중이 사라지고 위젯이 따른다', async ({ page, browser }) => {
     const ctx = await prepare('Flow Versions Second')
     await ctx.setDraft('답변-ONE')

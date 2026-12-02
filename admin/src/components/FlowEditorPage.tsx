@@ -129,6 +129,16 @@ export default function FlowEditorPage() {
     setPendingRequest(d.pending_request ?? null)
   }, [id, backend])
 
+  /** 배포 확인의 「단계 열기」(#609): 확인을 닫고 그 단계를 골라 설정 머리로 초점을 옮긴다. 지금 초안에 없는 단계(옛 버전의 것)는 열지 않는다. */
+  const openStep = (nodeId: string) => {
+    if (!graphRef.current.nodes.some((n) => n.id === nodeId)) { setNotice('이 단계는 지금 초안에 없습니다.'); return }
+    setViewing(null)
+    setSelectedId(nodeId)
+    setRightTab('config')
+    setFocusHeadId(nodeId)
+    if (narrow) setSheet('config')
+  }
+
   const viewVersion = async (n: number) => {
     try {
       const v = await backend.loadVersion!(id, n)
@@ -210,6 +220,7 @@ export default function FlowEditorPage() {
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
       requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns}
       deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener} onBusy={setVersionsBusy}
+      onOpenStep={openStep}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
