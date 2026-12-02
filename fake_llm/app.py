@@ -12,6 +12,14 @@ HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 �
   네트워크 수준에서 보려는 것이다. 서버가 스레드라 다른 요청은 막지 않는다.
 - ``[[fail]]`` — 400 오류를 돌려준다(재시도 없는 클라이언트 오류). 노드 예외 → ``node_error`` 시험용.
 
+의도 분류(``ClassifyResult``, #513): 요청 system 의 「## 분류 라벨」·「## 추출 필드」를 읽어 결정적으로 고른다. 분류 대상은 user 메시지의
+「## 분류·추출할 마지막 방문자 메시지」 블록이다(앞선 대화는 보지 않는다). 확신도는 0.9.
+- ``[[label:이름]]`` 마커가 있고 그 이름이 라벨 목록에 있으면 그 라벨.
+- 말에 「상담원」이 있으면 「사람」이 든 라벨(``FAKE_LLM_HITL_KEYWORD`` 로 바꾼다).
+- 말에 4~12자리 숫자가 있으면 「주문」이 든 라벨.
+- 그 밖에는 사람·주문이 든 라벨이 아닌 첫 라벨(없으면 첫 라벨). 해당 라벨이 없으면 다음 규칙으로 넘어간다.
+- 「## 추출 필드」: number 필드는 말 속 첫 숫자(없으면 null), 나머지는 null.
+
 임베딩(#260): ``POST /v1/embeddings``(OpenAI 호환)와 ``GET /api/tags``(ollama 모델 목록 흉내)도 준다.
 - 벡터는 입력 글에서만 정해진다(같은 글 → 같은 1024차원 L2 정규화 벡터). 낱말·글자 2-gram을 해시해 주머니 모양으로 더하므로
   낱말이 많이 겹치는 글끼리 더 가깝다 — 실제 의미 임베딩은 아니다. 실제 bge-m3는 ``real_embedding`` 마커 시험이 맡는다.
@@ -53,6 +61,58 @@ def _marker_text(body: dict) -> str:
 
 _GLOBAL_KEYWORDS = ("공통", "전체", "요약", "전반", "모든 문서")
 
+CLASSIFY_SCHEMA = "ClassifyResult"
+_CLASSIFY_TARGET = re.compile(r"## 분류·추출할 마지막 방문자 메시지\n<<<DATA\n(.*?)\nDATA>>>", re.DOTALL)
+_LABEL_MARKER = re.compile(r"\[\[label:([^\]]+)\]\]")
+_ORDER_NO = re.compile(r"(?<!\d)\d{4,12}(?!\d)")
+_FIELD_LINE = re.compile(r"^- (\S+) \((\w+)\):")
+
+
+def _section_lines(system: str, title: str) -> list[str]:
+    """system 프롬프트의 ``## title`` 섹션 줄들(다음 빈 줄·섹션 전까지)."""
+    lines = system.split("\n")
+    if f"## {title}" not in lines:
+        return []
+    out = []
+    for line in lines[lines.index(f"## {title}") + 1:]:
+        if not line.strip() or line.startswith("## "):
+            break
+        out.append(line)
+    return out
+
+
+def classify_result(messages: list) -> dict:
+    """「의도 분류」 구조화 출력(#513) — 규칙은 모듈 머리 docstring."""
+    system = next((m.get("content", "") for m in messages if m.get("role") == "system"), "")
+    system = system if isinstance(system, str) else ""
+    last_user = _last_user_message(messages)
+    last_user = last_user if isinstance(last_user, str) else ""
+    target = _CLASSIFY_TARGET.search(last_user)
+    text = target.group(1) if target else last_user
+
+    labels = [line[2:].strip() for line in _section_lines(system, "분류 라벨") if line.startswith("- ")]
+    fields = [m.groups() for m in map(_FIELD_LINE.match, _section_lines(system, "추출 필드")) if m]
+
+    result: dict = {}
+    if labels:
+        marker = _LABEL_MARKER.search(text)
+        label = None
+        if marker and marker.group(1).strip() in labels:
+            label = marker.group(1).strip()
+        elif HUMAN_AGENT_KEYWORD in text:
+            label = next((x for x in labels if "사람" in x), None)
+        if label is None and _ORDER_NO.search(text):
+            label = next((x for x in labels if "주문" in x), None)
+        if label is None:
+            label = next((x for x in labels if "사람" not in x and "주문" not in x), labels[0])
+        result["label"] = label
+    if fields:
+        digits = re.search(r"\d+", text)
+        result["fields"] = {
+            name: (int(digits.group()) if kind == "number" and digits else None) for name, kind in fields}
+    result["confidence"] = 0.9
+    return result
+
 
 def build_completion(body: dict) -> dict:
     """OpenAI chat.completions 요청 dict → 응답 dict (결정적)."""
@@ -82,6 +142,8 @@ def build_completion(body: dict) -> dict:
     elif schema_name == "SearchRoute":
         scope = "global" if any(k in (last_user or "") for k in _GLOBAL_KEYWORDS) else "local"
         content = json.dumps({"search_scope": scope})
+    elif schema_name == CLASSIFY_SCHEMA:
+        content = json.dumps(classify_result(messages), ensure_ascii=False)
     elif is_structured:
         needs_hitl = HUMAN_AGENT_KEYWORD in (last_user or "")
         content = json.dumps(

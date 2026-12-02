@@ -81,7 +81,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await aside.getByRole('button', { name: '보내기' }).click()
   const chat = aside.getByRole('region', { name: '시험 대화' })
   // Fake LLM 이 분류를 어떻게 하든 한 턴이 돌아 답 또는 넘김 안내가 나온다
-  await expect(chat.locator('li').first().locator('[data-reply], :text("사람 넘김 노드에 닿았습니다")').first()).toBeVisible({ timeout: 90_000 })
+  await expect(chat.locator('li').first().locator('[data-reply], :text("사람 넘김 단계에 닿았습니다")').first()).toBeVisible({ timeout: 90_000 })
   await aside.getByRole('tab', { name: '판단 기록' }).click()
   const log = aside.getByRole('region', { name: '판단 기록' })
   await expect(log.getByText(/^대화 1$/)).toBeVisible()
