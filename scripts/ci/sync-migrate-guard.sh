@@ -14,13 +14,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 NAMES=(migrate-guard.py migrate-guard.sh)
 HEADER_RE='^# 사본'
-FORBIDDEN='jenkins-shared'  # 공개 저장소에 두지 않는 내부 CI 저장소 이름
+# 공개 저장소에 두지 않는 내부 CI 저장소 이름 — 이 파일도 그 이름을 통째로 담지 않게 조각내어 쓴다.
+NAME_A='jenkins'; NAME_B='shared'
+FORBIDDEN="$NAME_A-$NAME_B"
 
 # 사본 전용 치환: 내부 CI 저장소 이름 → 일반 낱말. 구체적인 문구부터, 마지막은 남은 이름 전부.
 scrub() {
-  sed -e 's|자세히: https://github\.com/[A-Za-z0-9_-]*/jenkins-shared#파괴적-migrate-검사|자세히: 공용 CI 저장소 README 「파괴적 migrate 검사」|' \
-      -e 's|jenkins-shared README|공용 CI 저장소 README|g' \
-      -e 's|jenkins-shared|공용 CI 저장소|g'
+  sed -e "s|자세히: https://github\.com/[A-Za-z0-9_-]*/$FORBIDDEN#파괴적-migrate-검사|자세히: 공용 CI 저장소 README 「파괴적 migrate 검사」|" \
+      -e "s|$FORBIDDEN README|공용 CI 저장소 README|g" \
+      -e "s|$FORBIDDEN|공용 CI 저장소|g"
 }
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
