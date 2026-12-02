@@ -207,7 +207,7 @@ export async function createOrganization(name: string, slug: string) {
     throw e
   }
 }
-export type TrialState = 'byok' | 'trial' | 'exhausted' | 'unavailable' | 'platform_default'
+export type TrialState = 'byok' | 'trial' | 'exhausted' | 'not_granted' | 'unavailable' | 'platform_default'
 export async function getTrial() {
   return (await appsTenantsApiGetTrial()).data as { state: TrialState; remaining: number; limit: number }
 }

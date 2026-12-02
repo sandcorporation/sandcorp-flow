@@ -13,6 +13,7 @@ export const TrialOutState = {
   byok: 'byok',
   trial: 'trial',
   exhausted: 'exhausted',
+  not_granted: 'not_granted',
   unavailable: 'unavailable',
   platform_default: 'platform_default',
 } as const;

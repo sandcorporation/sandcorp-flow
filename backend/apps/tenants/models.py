@@ -84,6 +84,8 @@ class Tenant(models.Model):
     # 체험 한도(Trial Quota, ADR-0026): 자기 LLM Provider가 없을 때 플랫폼 키로 돌 수 있는 남은 방문자 턴.
     # 차감은 apps.tenants.trial.admit_turn의 조건부 UPDATE로만 한다(음수 없음).
     trial_turns_remaining = models.PositiveIntegerField(default=default_trial_turns)
+    # 처음부터 무료 대화가 없던 조직(계정이 이미 받은 뒤 만든 조직, #570) — 「다 썼다」가 아니라 「첫 조직에만」으로 보이게 한다.
+    trial_not_granted = models.BooleanField(default=False)
     # 온보딩으로 이 조직을 만든 사람(사용자당 생성 상한용). Operator가 만든 조직은 비어 있다.
     created_by = models.ForeignKey(
         "User", on_delete=models.SET_NULL, null=True, blank=True, related_name="created_tenants"

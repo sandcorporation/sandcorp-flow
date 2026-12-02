@@ -94,7 +94,8 @@ def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bo
             )
             if not _grant_trial(user):
                 tenant.trial_turns_remaining = 0
-                tenant.save(update_fields=["trial_turns_remaining"])
+                tenant.trial_not_granted = True
+                tenant.save(update_fields=["trial_turns_remaining", "trial_not_granted"])
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
     except IntegrityError as exc:
         # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).

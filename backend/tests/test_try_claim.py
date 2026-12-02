@@ -202,6 +202,7 @@ def test_member_only_tenant_is_refused_and_the_try_session_stays() -> None:
     r = _claim(browser, token)
 
     assert r.status_code == 403 and r.json()["code"] == "try_claim_forbidden"
+    assert "Admin" not in r.json()["detail"] and "테넌트" not in r.json()["detail"]  # 내부 권한 이름 없이 역할 이름만(#566)
     assert _flows(tenant.id) == []  # 팀원은 그 조직에 흐름을 만들지 못한다 — 기본 흐름도 만들지 않는다
     assert not _try_gone(started)
     assert browser.get(f"{BASE}/session/").status_code == 200
