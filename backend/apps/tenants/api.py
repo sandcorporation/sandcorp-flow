@@ -214,6 +214,9 @@ def _invite_created(request, invite: TenantInvite, raw: str) -> dict:
     return {**_invite_out(invite), "token": raw, "url": _invite_url(request, raw)}
 
 
+REFRESH_SESSION_INVALID = "session_invalid"
+
+
 @member_router.post("/auth/refresh", response={200: LoginOut, 401: dict}, auth=None)
 def member_refresh(request, response: HttpResponse):
     raw = request.COOKIES.get(cookie_name(MEMBER))
@@ -222,9 +225,14 @@ def member_refresh(request, response: HttpResponse):
     try:
         subject, new_raw = rotate(raw)
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
-    if not isinstance(subject, Membership) or not subject.is_active or not subject.tenant.is_active:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
+    if not isinstance(subject, Membership):
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
+    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
+    if not subject.tenant.is_active:
+        return 401, {"detail": "Invalid refresh token", "code": "tenant_suspended"}
+    if not subject.is_active:
+        return 401, {"detail": "Invalid refresh token", "code": "membership_inactive"}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_member_access_token(subject)}
 
@@ -376,7 +384,7 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         except InviteRejected as exc:
             return _redirect(target, login_error=exc.reason)
         if joined.is_active and joined.tenant.is_active:
-            response = _redirect(target)
+            response = _redirect(target, joined="1")  # 화면이 「○○ 조직에 합류했어요」를 한 번 띄운다
             set_refresh_cookie(response, joined, issue_session(joined))
             return response
     memberships = active_memberships(login.user)
@@ -583,9 +591,9 @@ def operator_refresh(request, response: HttpResponse):
     try:
         subject, new_raw = rotate(raw)
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     if not isinstance(subject, Operator) or subject.user_id is None:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_operator_access_token(subject)}
 

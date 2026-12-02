@@ -35,7 +35,7 @@ INVITE_LIFETIME = timedelta(days=7)
 TICKET_MAX_AGE_SECONDS = 600
 _TICKET_SALT = "flow.member-login.ticket"
 
-InviteRejectReason = Literal["invite_invalid", "invite_expired", "invite_used"]
+InviteRejectReason = Literal["invite_invalid", "invite_revoked", "invite_expired", "invite_used"]
 
 
 class InviteRejected(Exception):
@@ -153,8 +153,10 @@ def accept_invite(user: User, raw: str) -> Membership:
             .filter(token_hash=_hash(raw))
             .first()
         )
-        if invite is None or invite.revoked or not invite.tenant.is_active:
+        if invite is None or not invite.tenant.is_active:
             raise InviteRejected("invite_invalid")
+        if invite.revoked:
+            raise InviteRejected("invite_revoked")
         if invite.used_at is not None:
             raise InviteRejected("invite_used")
         if timezone.now() >= invite.expires_at:
