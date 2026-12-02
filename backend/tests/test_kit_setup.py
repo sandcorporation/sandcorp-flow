@@ -111,7 +111,7 @@ def test_mcp_resource_config_reads() -> None:
 def test_operator_save_unaffected() -> None:
     before = _snapshot()
 
-    operator = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    operator = owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
     operator.set_unusable_password()
     operator.save()
 

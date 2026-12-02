@@ -25,7 +25,7 @@ const SRC = fileURLToPath(new URL('.', import.meta.url))
 const HELPERS = new Set(['settle', 'runAction', 'useLoad'])
 /** 미뤄 둔 면제가 기대는 열린 이슈 번호. 시험은 네트워크를 못 쓰므로 사람이 이 목록을 이슈 상태와 맞춘다. 지금은 없다. */
 /** 미루는 뜻의 말 — 이런 면제는 영구 면제가 아니라 미뤄 둔 면제라 이슈 번호가 있어야 한다. */
-const DEFERRAL_WORDS = /잠깐|잠시|나중|임시|미뤄|미룸|미룬|TODO|추후|이후에/
+const DEFERRAL_WORDS = /잠깐|잠시|나중|임시|미뤄|미룸|미룬|보류|다음에|TODO|FIXME|XXX|추후|이후에|\bhold\b/i
 export const DEFERRED_WAIVERS: ReadonlySet<number> = new Set<number>()
 const isApiModule = (spec: string) => /(^|\/)api$/.test(spec) || /(^|\/)generated\//.test(spec)
 /** api.ts 에서 실패를 값({status, ok})으로 정규화해 돌려주는 함수 — 던지지 않으니 받는 쪽 갈래가 필요 없다. */
@@ -111,12 +111,21 @@ export function unhandledInSource(fileName: string, code: string): string[] {
   const lineOf = (n: ts.Node) => file.getLineAndCharacterOfPosition(n.getStart()).line
   /** 같은 줄 `// failure-ok: 이유`. 면제는 둘로 나뉜다(#479·#515): 영구 면제(이유만 — 왜 괜찮은지)와 미뤄 둔 면제(`#번호` 필수,
    *  DEFERRED_WAIVERS 에 있어야 인정). 미룬다는 말(잠깐·나중·임시·TODO…)이 든 면제는 번호가 없으면 인정하지 않는다. */
-  const waived = (n: ts.Node) => {
-    const m = /\/\/\s*failure-ok:\s*(\S.*)$/.exec(lines[lineOf(n)] ?? '')
-    if (!m) return false
-    const numbers = [...m[1].matchAll(/#(\d+)/g)].map((r) => Number(r[1]))
-    if (numbers.length === 0) return !DEFERRAL_WORDS.test(m[1]) // 영구 면제(이유만)는 통과, 미룬다는 말이 든 면제는 번호가 있어야 한다
+  /** 면제 이유 하나의 판정. 번호가 없으면 영구 면제(이유만)라 통과하되 미룬다는 말이 들면 안 된다. 번호가 있으면 모두 DEFERRED_WAIVERS 에 있어야 한다. */
+  const reasonOk = (reason: string) => {
+    const numbers = [...reason.matchAll(/#(\d+)/g)].map((r) => Number(r[1]))
+    if (numbers.length === 0) return !DEFERRAL_WORDS.test(reason)
     return numbers.every((r) => DEFERRED_WAIVERS.has(r))
+  }
+  const waived = (n: ts.Node) => {
+    const m = /(?:\/\/|\/\*)\s*failure-ok:\s*(\S.*?)(?:\*\/)?\s*$/.exec(lines[lineOf(n)] ?? '')
+    return m ? reasonOk(m[1]) : false
+  }
+  /** 빈 catch 블록 안 주석(`/* 이유 */`·`// 이유`)도 같은 판정을 받는다 — 주석이 있어도 미룬다는 말이 번호 없이 들면 면제가 아니다. */
+  const emptyCatchWaived = (block: ts.Block) => {
+    const text = block.getText().replace(/^\{|\}$/g, '')
+    const comments = [...text.matchAll(/\/\*([\s\S]*?)\*\/|\/\/(.*)$/gm)].map((c) => (c[1] ?? c[2] ?? '').replace(/^\s*failure-ok:\s*/, '').trim())
+    return comments.length > 0 && comments.every((c) => c !== '' && reasonOk(c))
   }
   const callsApi = (n: ts.Node): boolean => {
     let hit = false
@@ -194,7 +203,7 @@ export function unhandledInSource(fileName: string, code: string): string[] {
     if (ts.isAwaitExpression(node) && callsApi(node.expression) && !guardedAwait(node)) report(node, 'try·헬퍼 없는 await')
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'settle' && discarded(node)) report(node, '버린 settle 결과')
     if (ts.isCallExpression(node) && chainMethod(node) === 'catch' && node.arguments.length === 1 && swallows(node.arguments[0])) report((node.expression as ts.PropertyAccessExpression).name, '실패를 삼키는 빈 .catch')
-    if (ts.isCatchClause(node) && node.block.statements.length === 0 && !/\/[/*]/.test(node.block.getText())) report(node, '실패를 삼키는 빈 catch')
+    if (ts.isCatchClause(node) && node.block.statements.length === 0 && !emptyCatchWaived(node.block)) report(node, '실패를 삼키는 빈 catch')
     ts.forEachChild(node, visit)
   }
   visit(file)
@@ -275,6 +284,35 @@ describe('API 실패 처리(소스)', () => {
       'c.tsx:10 try·헬퍼 없는 await',
       'c.tsx:12 try·헬퍼 없는 await',
       'c.tsx:13 .then 에 .catch 없음',
+    ])
+  })
+
+  it('면제의 빈틈: 보류·hold·다음에·FIXME·XXX, 블록 주석 면제, 빈 catch 안의 미루는 주석을 번호 없이는 인정하지 않는다 (#526)', () => {
+    const code = [
+      "import { listA } from '../api'",
+      'const a = async () => { await backend.loadFlow(id) } // failure-ok: 보류',
+      'const b = async () => { await backend.loadFlow(id) } // failure-ok: hold',
+      'const c = async () => { await backend.loadFlow(id) } // failure-ok: 다음에 본다',
+      'const d = async () => { await backend.loadFlow(id) } // failure-ok: FIXME',
+      'const e = async () => { await backend.loadFlow(id) } // failure-ok: XXX',
+      'const f = async () => { await backend.loadFlow(id) } /* failure-ok: 나중에 */',
+      'const g = async () => { await backend.loadFlow(id) } /* failure-ok: 부르는 쪽이 받는다 */',
+      'const h = async () => { try { await x() } catch { /* 나중에 */ } }',
+      'const i = async () => { try { await x() } catch { /* 표시만 빠진다 */ } }',
+      'const j = async () => { try { await x() } catch { /* failure-ok: 다음에 #999 */ } }',
+      'const k = async () => { try { await x() } catch { // 보류\n } }',
+      'const l = async () => { await backend.loadFlow(id) } // failure-ok: threshold 는 다른 낱말이다',
+    ].join('\n')
+    expect(unhandledInSource('d.tsx', code)).toEqual([
+      'd.tsx:2 try·헬퍼 없는 await',
+      'd.tsx:3 try·헬퍼 없는 await',
+      'd.tsx:4 try·헬퍼 없는 await',
+      'd.tsx:5 try·헬퍼 없는 await',
+      'd.tsx:6 try·헬퍼 없는 await',
+      'd.tsx:7 try·헬퍼 없는 await',
+      'd.tsx:9 실패를 삼키는 빈 catch',
+      'd.tsx:11 실패를 삼키는 빈 catch',
+      'd.tsx:12 실패를 삼키는 빈 catch',
     ])
   })
 

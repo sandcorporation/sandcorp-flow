@@ -6,7 +6,7 @@ ADR: `docs/adr/0012-per-tenant-llm-embedding-providers.md`
 
 ## Problem Statement
 
-현재 모든 LLM 호출은 플랫폼 단일 키로 과금되고 Tenant는 모델 문자열만 고른다. 임베딩은 플랫폼 로컬 ollama bge-m3(GPU)로 처리된다. 그러나 프로덕션 타깃 Oracle A1(Ampere ARM)에는 **GPU가 없어** 로컬 임베딩이 불가능하고, LLM·임베딩 비용을 플랫폼이 떠안기도 부담스럽다. Tenant가 자기 비용을 부담하며 자기 provider를 쓰게 해야 한다.
+현재 모든 LLM 호출은 플랫폼 단일 키로 과금되고 Tenant는 모델 문자열만 고른다. 임베딩은 플랫폼 로컬 ollama bge-m3(GPU)로 처리된다. 그러나 프로덕션 타깃 운영 서버(A1)(Ampere ARM)에는 **GPU가 없어** 로컬 임베딩이 불가능하고, LLM·임베딩 비용을 플랫폼이 떠안기도 부담스럽다. Tenant가 자기 비용을 부담하며 자기 provider를 쓰게 해야 한다.
 
 ## Solution
 
@@ -74,4 +74,4 @@ per-Tenant **LLM Provider**(챗+추출)와 **Embedding Provider**를 독립 설�
 - 트리거 분리가 핵심: 비용 절감용 흔한 LLM provider 교체는 재구축 0, 임베딩 모델 변경만 재임베딩.
 - 벡터 공간 호환은 차원이 아니라 모델 정체성으로 판단한다(같은 1024라도 다른 모델이면 재임베딩).
 - A1 레이트리밋이 Tenant 키를 공개 URL 남용으로부터 보호하는 역할을 겸한다.
-- 프로덕션 무 GPU(Oracle A1) 제약이 임베딩의 Tenant-사이드 이동을 강제한다.
+- 프로덕션 무 GPU(운영 서버(A1)) 제약이 임베딩의 Tenant-사이드 이동을 강제한다.

@@ -67,7 +67,7 @@ Accepted (2026-10-28, 우산 #238 T1 #239)
 
 **문제**: 위 「운영 영향 범위」의 마지막 항목. taskiq 워커에는 요청 경계가 없어 프로세스의 모든 턴이 asgiref thread-sensitive 스레드 하나를 나눠 쓴다. kb 노드는 그 스레드에서 임베딩 HTTP를 기다렸으므로, 다른 대화의 DB 단계와 다른 kb 턴의 임베딩이 그 뒤에 줄을 섰다.
 
-**측정**(`tests/test_turn_thread_share.py`, 한 이벤트 루프에서 문맥 없이 턴 여럿을 띄움 — 워커와 같은 조건. 느린 임베딩은 실제 HTTP 수신부 0.8초, Docker CPU, mac):
+**측정**(`tests/test_turn_thread_share.py`, 한 이벤트 루프에서 문맥 없이 턴 여럿을 띄움 — 워커와 같은 조건. 느린 임베딩은 실제 HTTP 수신부 0.8초, Docker CPU):
 
 | 동시 kb 턴 N | kb 없는 턴 혼자 | kb 없는 턴(고치기 전 → 후) | kb 턴 가장 늦은 끝(고치기 전 → 후) |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Provider를 못 읽거나 HTTP가 실패하면 전처럼 의미 보강만 빠지
 
 ## 덧붙임: http_tool 외부 요청과 비임베딩 DB 단계(#268, 2026-10)
 
-#262 「남은 것」의 두 가지를 쟀다. 조건은 #262와 같다: 한 이벤트 루프에서 문맥 없이 턴 여럿을 띄운다(워커와 같음). Docker CPU, mac.
+#262 「남은 것」의 두 가지를 쟀다. 조건은 #262와 같다: 한 이벤트 루프에서 문맥 없이 턴 여럿을 띄운다(워커와 같음). Docker CPU.
 
 **1. http_tool — 고칠 것 없음, 시험으로 고정.** 외부 요청은 처음부터 `apps/flows/http_tool.py` `_send`의 `asyncio.to_thread`(기본 실행기 풀)로 나간다. thread-sensitive 스레드에서 도는 것은 허용 목록·준비·가림(DB)뿐이다. `tests/test_turn_thread_share.py::test_plain_turn_does_not_wait_for_concurrent_http_tool_calls`가 느린 외부 API(실제 HTTPS 수신부 `/slow`, 1.5초)를 부르는 http 턴 N개 동안 kb 없는 턴의 대기를 잰다.
 

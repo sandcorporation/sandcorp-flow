@@ -67,6 +67,10 @@ if want lint; then
   bash scripts/ci/test-check-waiver-issues.sh
   bash scripts/ci/check-waiver-issues.sh  # 미뤄 둔 면제가 기대는 이슈가 닫혔으면 실패(#515) — Actions 에서는 WAIVER_ISSUES=require
   bash scripts/ci/test-actions-only-pipeline.sh
+  bash scripts/ci/test-check-public-names.sh
+  bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
+  bash scripts/ci/test-check-playwright-version.sh
+  bash scripts/ci/check-playwright-version.sh  # e2e 이미지의 Playwright 판 = lock 판 — 어긋나면 브라우저 층이 쌓여 이미지 받기가 느려진다(#521)
   lap ①
 fi
 
@@ -93,7 +97,8 @@ fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
+  # 한 job 안에서 pytest-xdist 일꾼으로 나눠 돈다(#521) — job 을 쪼개지 않는다. 일꾼 수 = 실행기 코어 수(PYTEST_XDIST_AUTO_NUM_WORKERS 로 덮음, Redis 논리 DB 16개라 15 이하).
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e PYTEST_XDIST_AUTO_NUM_WORKERS test python -m pytest -p no:cacheprovider tests/ -q -n auto --tb=short --durations=15 --durations-min=0.3
   lap ②
 fi
 

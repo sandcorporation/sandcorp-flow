@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 위젯 주소의 동적 frame-ancestors(#248, ADR-0034) — nginx auth_request 시험.
-# 실제 nginx:1.27-alpine 에 운영 conf(nginx.oracle.conf)를 그대로 올리고, 같은 네트워크에 별칭 `api` 로 가짜 정책 서버를 띄운다.
+# 실제 nginx:1.27-alpine 에 운영 conf(nginx.prod.conf)를 그대로 올리고, 같은 네트워크에 별칭 `api` 로 가짜 정책 서버를 띄운다.
 # 가짜는 X-Original-URI 에 따라 204+값 / 500 / 403 / 늦음(3초)으로 답한다. 실패는 모두 "*"(fail-open)여야 하고 /chatbot/ 은 200 이어야 한다.
 # 같은 가짜로 두 우회 차단(#383)과 api 로 넘기는 Host 의 포트 보존(#388)도 운영·dev conf 에서 본다.
 # 끝에 dev conf(nginx.conf)도 nginx -t 로 문법을 본다.
@@ -86,7 +86,7 @@ start_nginx() {
   docker rm -f nginx-embed-test >/dev/null 2>&1
   docker run -d --name nginx-embed-test --network "$NET" -p "127.0.0.1:$PORT:80" \
     -e NGINX_ENVSUBST_FILTER='^(METRICS_|TRY_EMBED_)' -e TRY_EMBED_ORIGINS= -e METRICS_SNIPPET_URL= -e METRICS_SITE_KEY=flow \
-    -v "$PWD/backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro" \
+    -v "$PWD/backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" \
     -v "$PWD/backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro" \
     -v "$FIX/widget:/app/widget:ro" -v "$FIX/admin:/app/admin:ro" "$IMG" >/dev/null
   for _ in $(seq 1 40); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/terms" && return 0; sleep 0.25; done
@@ -159,7 +159,7 @@ check_hosts() { # $1=conf 이름 $2=포트
   got=$(curl -sI -H "Host: $HOSTHDR" "http://127.0.0.1:$2/chatbot/host/" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-security-policy"{print $2}')
   [ "$got" = "frame-ancestors $HOSTHDR" ] && echo "ok   $1 정책 하위 요청 Host 유지" || { echo "FAIL $1 정책 Host: '$got'"; FAILS=$((FAILS+1)); }
 }
-check_hosts nginx.oracle.conf "$PORT"
+check_hosts nginx.prod.conf "$PORT"
 docker run -d --name nginx-embed-dev-test --network "$NET" -p "127.0.0.1:$DEV_PORT:80" \
   -v "$PWD/backend/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$FIX/widget:/app/widget:ro" -v "$FIX/admin:/app/admin:ro" "$IMG" >/dev/null
 for _ in $(seq 1 40); do curl -sf -o /dev/null "http://127.0.0.1:$DEV_PORT/embed/" && break; sleep 0.25; done
@@ -179,6 +179,6 @@ start_api
 out=$(docker run --rm --network "$NET" -v "$PWD/backend/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" "$IMG" nginx -t 2>&1)
 grep -q 'test is successful' <<<"$out" && echo "ok   nginx.conf 문법" || { echo "FAIL nginx.conf: $out"; FAILS=$((FAILS+1)); }
 out=$(docker exec nginx-embed-test nginx -t 2>&1)
-grep -q 'test is successful' <<<"$out" && echo "ok   nginx.oracle.conf 문법" || { echo "FAIL nginx.oracle.conf: $out"; FAILS=$((FAILS+1)); }
+grep -q 'test is successful' <<<"$out" && echo "ok   nginx.prod.conf 문법" || { echo "FAIL nginx.prod.conf: $out"; FAILS=$((FAILS+1)); }
 
 [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS 건 실패"; exit 1; }

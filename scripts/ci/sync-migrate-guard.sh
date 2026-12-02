@@ -73,9 +73,12 @@ if [ "${1:-}" = "--rescrub" ]; then
     commit="$(sed -n 's/^# 사본(.*): 원본 커밋 \([0-9a-f]\{7,40\}\)\..*$/\1/p' "$here/$f" | head -n 1)"
     [ -n "$commit" ] || { echo "$f: 머리말에서 원본 커밋을 못 읽는다" >&2; exit 2; }
     first="$(head -n 1 "$here/$f")"
-    mode="$(stat -f %Lp "$here/$f" 2>/dev/null || stat -c %a "$here/$f")"
+    # 모드는 GNU(`stat -c %a`)를 먼저, 안 되면 BSD(`stat -f %Lp`). 순서가 거꾸로면 GNU 에서 `-f` 가 파일시스템 정보를 찍고 실패해 값이 섞인다(#523).
+    mode="$(stat -c %a "$here/$f" 2>/dev/null || true)"
+    case "$mode" in ''|*[!0-7]*) mode="$(stat -f %Lp "$here/$f" 2>/dev/null || true)" ;; esac
+    case "$mode" in ''|*[!0-7]*) mode="" ;; esac
     tail -n +2 "$here/$f" | write_copy "$f" "$first" "$commit"
-    chmod "$mode" "$here/$f"
+    [ -z "$mode" ] || chmod "$mode" "$here/$f"
   done
   check; exit $?
 fi

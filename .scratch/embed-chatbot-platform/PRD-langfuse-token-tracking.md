@@ -40,7 +40,7 @@ LLM 관찰 플랫폼 **Langfuse를 A1에 셀프호스트**해 모든 LLM 호출�
 - **사용량 기록 deep module** `record_usage(tenant_id, call_type, model, input_tokens, output_tokens)`: `TokenUsage` 롤업에 **원자적 upsert 증분**(GraphStore의 ON CONFLICT 패턴).
 - **스키마 — `TokenUsage`(Django 모델 + 마이그레이션)**: 키 `(tenant_id, call_type, model, date)`, 필드 `input_tokens·output_tokens·total_tokens·request_count`. 일 버킷이라 월/주/일 SUM 가능. 비용은 토큰만 저장하고 UI/Langfuse에서 환산(후속).
 - **본문 캡처 + 킬스위치**: Langfuse에 프롬프트/응답 본문 캡처(오퍼레이터 디버깅). env `LANGFUSE_CAPTURE_CONTENT`(기본 on)로 끌 수 있음. **우리 DB 롤업엔 본문 0**(토큰만) → 테넌트 대면 화면에 본문 노출 불가.
-- **Langfuse 배포 — A1 셀프호스트 v3, 전용 데이터스토어**: docker-compose.prod.oracle.yml에 langfuse-web·langfuse-worker + **전용** postgres·redis·clickhouse·minio(운영 pg/redis와 분리). 공식 멀티아치(arm64) 이미지라 빌드 불필요. 메모리 limit. Langfuse UI는 NPM 별도 호스트(예: langfuse.도메인)로 오퍼레이터에게만 노출.
+- **Langfuse 배포 — A1 셀프호스트 v3, 전용 데이터스토어**: docker-compose.prod.yml에 langfuse-web·langfuse-worker + **전용** postgres·redis·clickhouse·minio(운영 pg/redis와 분리). 공식 멀티아치(arm64) 이미지라 빌드 불필요. 메모리 limit. Langfuse UI는 NPM 별도 호스트(예: langfuse.도메인)로 오퍼레이터에게만 노출.
 - **API(ninja → orval 재생성)**: `GET /api/tenant/usage`(테넌트 인증, 자기 것), `GET /api/operator/usage`(오퍼레이터 인증, 전체 테넌트 group by). 기간·call_type 파라미터로 집계 반환.
 - **인앱 UI(admin)**: 테넌트 `/tenant/usage` 탭(자기 사용량 — 기간 선택·call_type 분해·추이), 오퍼레이터 사용량 개요(테넌트별 비교·플랫폼 추이). **recharts** 차트.
 

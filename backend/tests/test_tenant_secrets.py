@@ -18,9 +18,9 @@ from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, mem
 
 SECRETS = "/api/tenant/secrets/"
 DOMAINS = "/api/tenant/allowed-domains/"
-VALUE = "zq" + pysecrets.token_hex(14)
-"""무작위 값 — 가림 목록은 프로세스 단위라 고정 문자열(`sk-live…`)을 쓰면 다른 시험의 로그·응답까지 가린다."""
-ROTATED = "zr" + pysecrets.token_hex(10)
+VALUE = "zq" + "0f3a9c1b7e5d2a4c8b6e1d3f5a7c"  # 고정값 — 일꾼마다 수집 결과(parametrize id)가 같아야 xdist 가 선다(#521)
+"""다른 시험에 나오지 않는 고유 값 — 가림 목록은 프로세스 단위라 흔한 문자열(`sk-live…`)을 쓰면 다른 시험의 로그·응답까지 가린다. 매번 새로 뽑지 않는 것은 parametrize id 에 들어가 일꾼마다 수집 결과가 같아야 해서다(xdist)."""
+ROTATED = "zr" + "4b8e2d6a1c9f3e7a5b0d"
 
 
 def _hdr(token: str) -> dict[str, str]:

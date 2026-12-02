@@ -2,6 +2,7 @@
 # check-waiver-issues.sh 시험(#515) — 닫힌 이슈 번호가 든 면제는 실패하고, 열린 번호·번호 없음은 통과한다. 네트워크 없이 가짜 gh 로 돈다.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+unset WAIVER_ISSUES  # Actions 의 lint 잡은 WAIVER_ISSUES=require 를 준다 — 시험이 기대하는 「로컬」 동작이 흔들리지 않게(#521)
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/flow-waiver-issues.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 FAILS=0
@@ -31,6 +32,10 @@ mk closed 'load().catch(() => {}) // failure-ok: 잠깐 둔다 (#200)' ''
 expect '주석의 닫힌 이슈 번호는 실패' 1 run closed
 mk closed-list 'load()' '100, 200'
 expect 'DEFERRED_WAIVERS 의 닫힌 이슈 번호는 실패' 1 run closed-list
+mk block-closed 'load().catch(() => {}) /* failure-ok: 잠깐 둔다 (#200) */' ''
+expect '블록 주석 면제의 닫힌 이슈 번호는 실패' 1 run block-closed
+mk block-open 'load().catch(() => {}) /* failure-ok: 잠깐 둔다 (#100) */' '100'
+expect '블록 주석 면제의 열린 이슈 번호는 통과' 0 run block-open
 mk unknown 'load().catch(() => {}) // failure-ok: 잠깐 둔다 (#999)' ''
 expect '상태를 못 읽는 번호는 실패' 1 run unknown
 expect 'gh 가 없고 require 면 실패' 1 env WAIVER_ISSUES=require ROOT="$tmp/open" GH="$tmp/nogh" bash scripts/ci/check-waiver-issues.sh
