@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import Privacy from './Privacy'
+import Terms from './Terms'
 
 describe('Privacy (처리방침) — 보호책임자 전화 (#326)', () => {
   afterEach(() => { window.__FLOW_RUNTIME__ = undefined })
@@ -64,6 +65,23 @@ describe('Privacy (처리방침) — 서비스 오류 기록 (#312)', () => {
     expect(text).toContain('IPv6는 /64 이후')
     expect(text).not.toContain('회원 식별 번호')
     expect(screen.getByText(/개정 이력: 2026\. 11\. 7\. — 오류 기록에 가린 접속 IP 추가/)).toBeInTheDocument()
+  })
+})
+
+describe('Privacy·Terms — 틀린 말·개발 낱말 (#550)', () => {
+  it('비밀번호를 저장한다고 하지 않고, 지식그래프·Provider 낱말이 없다', () => {
+    const { container } = render(<Privacy />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('비밀번호는 저장하지 않습니다')
+    expect(text).not.toMatch(/암호화 저장|지식그래프|Provider|임베딩/)
+    expect(text).toContain('올린 문서로 답하기·검색')
+    expect(text).toContain('AI 모델·문서 색인 공급자')
+  })
+
+  it('이용약관에 지식그래프가 없다', () => {
+    const { container } = render(<Terms />)
+    expect(container.textContent).not.toContain('지식그래프')
+    expect(container.textContent).toContain('올린 문서로 답하기')
   })
 })
 
