@@ -2,6 +2,7 @@
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
 const { watchConsoleErrors } = require('./settle')
+const { expectDocumentReady } = require('./documents')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -224,5 +225,31 @@ test.describe('붙이기 코드와 설치 도움(#637)', () => {
     test('터치: 390 에서도 코드가 잘리지 않고 설치 도움이 열린다', async ({ page, context }) => {
       await guide(page, context, (target) => target.tap())
     })
+  })
+})
+
+test.describe('문서 상태와 전체 요약 상태(#640)', () => {
+  test.use(PHONE)
+
+  test('올린 문서는 「검색 가능」, 전체 요약은 따로 「갱신 필요」로 읽히고 키보드로 갱신한다', async ({ page }) => {
+    const { tenant, api } = await prepare('Loop11 Summary')
+    const res = await api.post('/api/tenant/documents/', {
+      multipart: { file: { name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('The library opens at nine.') } },
+    })
+    await expectDocumentReady(api, tenant.token, (await res.json()).id)
+    await openMemberSession(page, ADMIN_URL, tenant.token)
+
+    await expect(page.getByRole('row', { name: /hours\.txt/ }).getByText('검색 가능', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('graph-freshness')).toMatchAriaSnapshot(`
+      - text: 전체 요약 갱신 필요
+      - button "요약 갱신이란?"
+      - button "요약 갱신"
+    `)
+    const rebuild = page.getByRole('button', { name: '요약 갱신', exact: true })
+    await rebuild.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: '전체 요약' })).toBeAttached()
+    await expect(rebuild).toHaveCount(0)
+    await api.dispose()
   })
 })

@@ -103,8 +103,8 @@ describe('버튼 동작 실패 — 문구', () => {
     serve(docServer('POST'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('rebuild-graph'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('다시 정리하지 못했습니다')
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
+    expect(await screen.findByRole('alert')).toHaveTextContent('전체 요약을 갱신하지 못했습니다')
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('갱신 필요')
   })
 
   it('기억 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
