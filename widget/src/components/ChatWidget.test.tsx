@@ -542,3 +542,56 @@ describe('ChatWidget — 전송 단추 초점·연결 중·끝난 대화(#508)',
     await waitFor(() => expect(sent).toEqual(['새 질문']))
   })
 })
+
+describe('ChatWidget — 말한 사람 낭독·상담원 합류(#509)', () => {
+  it('log 안 각 말풍선에 화자가 시각 숨김 글로 붙는다(나·AI·상담원·안내)', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => {
+      es.emit('connected', {
+        session_id: 's1',
+        history: [
+          { role: 'user', content: '영업시간이 어떻게 돼요?' },
+          { role: 'assistant', content: '안녕하세요! 9시부터 6시입니다.' },
+          { role: 'human_agent', content: '상담원입니다' },
+          { role: 'system', content: '잠시만 기다려 주세요' },
+        ],
+      })
+    })
+    const log = screen.getByRole('log')
+    const bubble = (role: string) => log.querySelector<HTMLElement>(`[data-role="${role}"]`)!
+    expect(bubble('user')).toHaveTextContent(/^나:\s*영업시간이 어떻게 돼요\?/)
+    expect(bubble('assistant')).toHaveTextContent(/^AI:\s*안녕하세요!/)
+    expect(bubble('human_agent')).toHaveTextContent(/^상담원:\s*상담원입니다/)
+    expect(bubble('system')).toHaveTextContent(/^안내:\s*잠시만/)
+  })
+
+  it('흘러오는 답에도 「AI:」 라벨이 붙는다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('token', { content: '흐르는 답' }) })
+    expect(screen.getByText(/흐르는 답/).closest('div')).toHaveTextContent(/AI:/)
+  })
+
+  it('hitl_joined 가 오면 첫 답장 전에도 머리말이 「상담원 상담 중」이고 「상담원이 들어왔어요」 안내가 붙는다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
+
+    act(() => { es.emit('hitl_joined', {}) })
+
+    expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
+    expect(screen.getByRole('log')).toHaveTextContent('상담원이 들어왔어요')
+  })
+
+  it('hitl_joined 가 겹쳐 와도, 그 뒤 첫 답장이 와도 안내는 한 번만이다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_joined', {}) })
+    act(() => { es.emit('hitl_joined', {}) })
+    act(() => { es.emit('hitl_message', { content: '안녕하세요' }) })
+    expect(screen.getAllByText(/상담원이 들어왔어요/)).toHaveLength(1)
+  })
+})

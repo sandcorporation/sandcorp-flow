@@ -18,6 +18,11 @@ export const NOT_READY_NOTICE = '아직 준비 중입니다. 조금 뒤에 다�
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
 const ENDED_NOTICE = '대화를 마쳤습니다.'
+const JOINED_NOTICE = '상담원이 들어왔어요'
+// 말한 사람은 화면에서는 좌우·색으로 가르지만 낭독으로는 모른다 — 말풍선마다 시각 숨김 라벨을 붙인다(#509).
+const SPEAKER: Record<string, string> = { user: '나', assistant: 'AI', human_agent: '상담원', system: '안내' }
+const srOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
+const Speaker = ({ role }: { role: string }) => <span style={srOnly}>{SPEAKER[role] ?? role}: </span>
 const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
 // 처음부터 못 붙은 연결은 주소 설정 탓일 수 있다 — 신원 확인을 켠 조직의 챗봇 주소에는 hash 가 있어야 한다(서버는 401).
 const NEVER_CONNECTED_NO_HASH_NOTICE = '연결하지 못했습니다. 이 챗봇 주소에 hash 가 있어야 하는지 확인해 주세요(신원 확인을 쓰는 조직은 주소 끝에 ?hash=값 이 필요합니다).'
@@ -53,6 +58,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [isHitl, setIsHitl] = useState(false)
   // 상담원이 실제로 말을 건 뒤부터는 「연결 중」이 아니라 「상담 중」이다.
   const [agentJoined, setAgentJoined] = useState(false)
+  const joinedRef = useRef(false)
   const [closedNotice, setClosedNotice] = useState(CLOSED_NOTICE)
   const [inputFocused, setInputFocused] = useState(false)
   const connectedOnce = useRef(false)
@@ -84,7 +90,9 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
         setMessages(data.history)
         if (data.is_hitl) {
           setIsHitl(true)
-          setAgentJoined(data.history.some((m: { role: string }) => m.role === 'human_agent'))
+          const joined = data.history.some((m: { role: string }) => m.role === 'human_agent')
+          joinedRef.current = joined
+          setAgentJoined(joined)
         }
       } else if (data.welcome_message) {
         setMessages(msgs => [...msgs, { role: 'assistant', content: data.welcome_message }])
@@ -117,6 +125,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     es.addEventListener('hitl_start', () => {
       setIsHitl(true)
+      joinedRef.current = false
       setAgentJoined(false)
       setTypingActor(null)
       setStreamingText('')
@@ -127,10 +136,20 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       }])
     })
 
+    // 상담원이 수락(또는 넘겨받음)하면 첫 답장 전에도 「상담원 상담 중」으로 바뀌고 안내 줄이 붙는다(#509, #490).
+    es.addEventListener('hitl_joined', () => {
+      setIsHitl(true)
+      setAgentJoined(true)
+      if (joinedRef.current) return
+      joinedRef.current = true
+      setMessages(msgs => [...msgs, { role: 'system', content: JOINED_NOTICE }])
+    })
+
     es.addEventListener('hitl_message', (e) => {
       const data = JSON.parse(e.data)
       setTypingActor(null)
       clearTimeout(typingTimerRef.current)
+      joinedRef.current = true
       setAgentJoined(true)
       setMessages(msgs => [...msgs, {
         role: 'human_agent',
@@ -140,6 +159,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     })
 
     es.addEventListener('hitl_end', () => {
+      joinedRef.current = false
       setIsHitl(false)
       setAgentJoined(false)
       setMessages(msgs => [...msgs, {
@@ -150,6 +170,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     // 사람이 대화를 마쳤다(#471): 마침 말을 남기고 입력을 막는다. 서버 세션도 끝나 새로고침하면 새 대화다.
     es.addEventListener('hitl_closed', () => {
+      joinedRef.current = false
       setIsHitl(false)
       setAgentJoined(false)
       setTypingActor(null)
@@ -202,7 +223,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     setStreamingText('')
     setErrorNotice('')
     setSessionId(null)
-    if (fresh) { setMessages([]); setIsHitl(false); setAgentJoined(false); setInput('') }
+    if (fresh) { setMessages([]); setIsHitl(false); joinedRef.current = false; setAgentJoined(false); setInput('') }
     setStatus('connecting')
     setConnectEpoch(n => n + 1)
   }, [])
@@ -281,6 +302,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
               <div style={styles.agentName}>{msg.agentName}</div>
             )}
             <div data-role={msg.role} style={styles.bubble(msg.role)}>
+              <Speaker role={msg.role} />
               {msg.role === 'assistant' ? <Markdown>{msg.content}</Markdown> : msg.content}
             </div>
           </div>
@@ -288,6 +310,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
         {streamingText && (
           <div style={styles.message('assistant')}>
             <div style={styles.bubble('assistant')}>
+              <Speaker role="assistant" />
               <Markdown>{streamingText}</Markdown>
               <span style={styles.cursor}>▌</span>
             </div>
@@ -401,6 +424,7 @@ const styles = {
     paddingLeft: 4,
   } as CSSProperties,
   bubble: (role: string): CSSProperties => ({
+    position: 'relative',
     maxWidth: role === 'system' ? '90%' : '75%',
     padding: role === 'system' ? '6px 12px' : '10px 14px',
     borderRadius: role === 'user' ? '18px 18px 4px 18px'
