@@ -254,11 +254,16 @@ export type appsMemoryApiTakeoverSessionResponse409 = {
   data: DetailOut
   status: 409
 }
+
+export type appsMemoryApiTakeoverSessionResponse410 = {
+  data: DetailOut
+  status: 410
+}
     
 export type appsMemoryApiTakeoverSessionResponseSuccess = (appsMemoryApiTakeoverSessionResponse200) & {
   headers: Headers;
 };
-export type appsMemoryApiTakeoverSessionResponseError = (appsMemoryApiTakeoverSessionResponse404 | appsMemoryApiTakeoverSessionResponse409) & {
+export type appsMemoryApiTakeoverSessionResponseError = (appsMemoryApiTakeoverSessionResponse404 | appsMemoryApiTakeoverSessionResponse409 | appsMemoryApiTakeoverSessionResponse410) & {
   headers: Headers;
 };
 

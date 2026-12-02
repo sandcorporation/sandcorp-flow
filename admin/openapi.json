@@ -733,6 +733,17 @@
             "title": "Claimed By Me",
             "type": "boolean"
           },
+          "claimed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By Name"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -777,6 +788,11 @@
           },
           "trigger_type": {
             "title": "Trigger Type",
+            "type": "string"
+          },
+          "visitor_id": {
+            "default": "",
+            "title": "Visitor Id",
             "type": "string"
           }
         },
@@ -4931,6 +4947,74 @@
         ]
       }
     },
+    "/api/tenant/escalations/{escalation_id}/close": {
+      "post": {
+        "description": "사람이 대화를 마친다(#471). 맡은 사람 또는 Admin, 대기 카드는 Admin 만 수락 없이 — 세션이 끝나고 방문자는 AI 로 돌아가지 않는다.",
+        "operationId": "apps_escalation_api_close_escalation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "escalation_id",
+            "required": true,
+            "schema": {
+              "title": "Escalation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "MemberAuth": []
+          }
+        ],
+        "summary": "Close Escalation",
+        "tags": [
+          "escalations"
+        ]
+      }
+    },
     "/api/tenant/escalations/{escalation_id}/message": {
       "post": {
         "description": "맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).",
@@ -6866,6 +6950,16 @@
               }
             },
             "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Gone"
           }
         },
         "security": [

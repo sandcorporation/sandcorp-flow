@@ -68,4 +68,15 @@ describe('DashboardLayout — 셸 + 중첩 라우트', () => {
     await userEvent.click(screen.getByRole('button', { name: '조직 바꾸기' }))
     expect(onSwitch).toHaveBeenCalled()
   })
+
+  it('메뉴 항목에 badge 가 있으면 수와 낭독 이름 「대기 N건」을 보이고, 0 이면 없다 (#467)', () => {
+    const withBadge: NavItem[] = [{ to: '/tenant/hitl', label: '상담', badge: 3 }, { to: '/tenant/config', label: '설정', badge: 0 }]
+    render(
+      <MemoryRouter initialEntries={['/tenant/config']}>
+        <Routes><Route path="/tenant" element={<DashboardLayout brand="Tenant" navItems={withBadge} onLogout={() => {}} onLogoutAll={() => {}} />}><Route path="config" element={<div />} /></Route></Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: '상담 대기 3건' })).toHaveTextContent('3')
+    expect(screen.getByRole('link', { name: '설정' })).toBeInTheDocument()
+  })
 })

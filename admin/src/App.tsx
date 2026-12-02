@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -31,6 +31,7 @@ import JoinedNotice from './components/JoinedNotice'
 import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
 import SessionEndedNotice from './components/SessionEndedNotice'
+import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
@@ -66,6 +67,12 @@ export default function App() {
   const [myRole, setMyRole] = useState<string | null>(null)
   const [tenantId, setTenantId] = useState<string | null>(null)
   const endAgentSessionRef = useRef<() => void>(() => {})
+  // 메뉴 「HITL 상담」 옆 대기 수 — 어느 화면에 있어도 갱신된다(#467).
+  const pendingCount = usePendingEscalationCount(agentAuthed)
+  const tenantNavWithBadge = useMemo(
+    () => tenantNav.map(item => (item.to === '/tenant/hitl' ? { ...item, badge: pendingCount } : item)),
+    [pendingCount],
+  )
 
   useEffect(() => {
     // 새로고침으로 sessionStorage access가 사라져도 refresh 쿠키로 무중단 복구.
@@ -183,7 +190,7 @@ export default function App() {
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
       : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
