@@ -38,7 +38,7 @@ export default function FlowEditorPage() {
   const [versions, setVersions] = useState<VersionOut[]>([])
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null)
   const [pendingRequest, setPendingRequest] = useState<DeployRequestOut | null>(null)
-  const [requiresApproval, setRequiresApproval] = useState(false)
+  const [requiresApproval, setRequiresApproval] = useState<boolean | null>(null) // null = 아직·못 읽음 — 「배포」/「배포 요청」을 단정하지 않는다(#473)
   const [me, setMe] = useState<Me>(null)
   const [name, setName] = useState('')
   const [flowInfo, setFlowInfo] = useState<FlowOut | null>(null) // 임베드 칸(키·켬·기본 흐름)
@@ -92,7 +92,7 @@ export default function FlowEditorPage() {
   }
 
   const loadAccount = useCallback(() => {
-    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => {}) // failure-ok: 편집은 그대로 되고 배포 권한·승인 여부는 서버가 판정한다
+    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => setRequiresApproval(null)) // 편집은 그대로 되고 배포 권한·승인 여부는 서버가 판정한다 — 표시만 단정하지 않는다
   }, [backend])
   useEffect(loadAccount, [loadAccount])
 
@@ -156,7 +156,7 @@ export default function FlowEditorPage() {
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
       requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
-      onChanged={() => { reloadMeta().catch(() => {}); loadAccount() }} // failure-ok: 결정은 끝났고 버전 목록 다시 읽기만 빠진다
+      onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
   ) : (
     <p className="text-xs text-muted-foreground">{backend.versionsNote}</p>

@@ -105,6 +105,17 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(screen.queryByLabelText('조직 이름')).toBeNull()
   })
 
+  it('체험 세션 조회가 실패하면(네트워크·5xx) 「옮길 체험이 없어요」가 아니라 오류 + 다시 시도', async () => {
+    vi.mocked(api.trySessionTemplate).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
+    renderClaim()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('불러오지 못했습니다')
+    expect(screen.queryByText(/옮길 체험이 없어요/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByLabelText('조직 이름')).toBeInTheDocument()
+  })
+
   it('옮기기가 거절되면 서버 문구를 보인다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [{ tenant_id: 't1', tenant_name: '내 가게', role: 'admin' }] })
     vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })

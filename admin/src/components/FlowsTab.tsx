@@ -14,6 +14,8 @@ import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { useLoad } from '../lib/useLoad'
+import LoadError from './LoadError'
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -21,28 +23,26 @@ const fmt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { dateStyle: 
 export default function FlowsTab() {
   const canEdit = useIsAdmin()
   const navigate = useNavigate()
-  const [flows, setFlows] = useState<FlowOut[] | null>(null)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [embedId, setEmbedId] = useState<string | null>(null) // 임베드 패널이 펼쳐진 행
 
-  const [requests, setRequests] = useState<DeployRequestOut[]>([])
   const [me, setMe] = useState<Me>(null)
 
+  const flowList = useLoad<FlowOut[]>(async () => (await appsFlowsApiFlowsList()).data as unknown as FlowOut[], [], '흐름 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const flows = flowList.data
+  const setFlows = flowList.setData
   // 배포 요청 목록은 flow.approve(Admin)만 — Member 는 부르지 않는다(403, #371). 승인 대기 여부는 흐름 행 배지로 본다.
-  const loadRequests = () => {
-    if (!canEdit) { setRequests([]); return }
-    appsFlowsApiDeployRequestsList({ status: 'pending' }).then((r) => setRequests(r.data as unknown as DeployRequestOut[])).catch(() => setError('배포 요청 목록을 불러오지 못했습니다.'))
-  }
-  const loadFlows = () => {
-    appsFlowsApiFlowsList().then((r) => setFlows(r.data as unknown as FlowOut[])).catch(() => setError('흐름 목록을 불러오지 못했습니다.'))
-  }
-  const loadAll = () => { loadFlows(); loadRequests() }
-  useEffect(() => { loadRequests() }, [canEdit]) // 역할은 늦게 알려진다(처음엔 null)
+  // 역할은 늦게 알려진다(처음엔 null) — 알려지면 deps 가 바뀌어 다시 받는다.
+  const requestList = useLoad<DeployRequestOut[]>(
+    async () => (canEdit ? ((await appsFlowsApiDeployRequestsList({ status: 'pending' })).data as unknown as DeployRequestOut[]) : []),
+    [canEdit], '배포 요청 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const requests = requestList.data ?? []
+  // 승인·거절 뒤: 둘 다 다시 받는다. 실패는 카드가 「처리는 됐지만 목록을 불러오지 못했어요 + 다시 시도」로 알린다(#473).
+  const loadAll = async () => (await Promise.all([flowList.refetch(), requestList.refetch()])).every(Boolean)
   useEffect(() => {
-    loadFlows()
     appsTenantsApiMemberMe().then((r) => setMe({ user_id: r.data.user_id })).catch(() => {}) // failure-ok: 본인 요청 표시만 빠진다 — 승인 권한은 서버가 판정한다
   }, [])
 
@@ -98,6 +98,8 @@ export default function FlowsTab() {
         </Card>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {requestList.error && <LoadError message={requestList.error} onRetry={requestList.reload} />}
+      {flowList.error && <LoadError message={flowList.error} onRetry={flowList.reload} />}
       {requests.length > 0 && (
         <section aria-label="배포 요청" className="space-y-2">
           <h2 className="hmi-label">배포 요청 · 승인 대기 {requests.length}건</h2>

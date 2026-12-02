@@ -10,7 +10,9 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { useIsAdmin } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
+import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
+import LoadError from './LoadError'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
 
@@ -31,8 +33,6 @@ function memberLabel(m: MemberOut): string {
 export default function AgentsTab() {
   const isAdmin = useIsAdmin()
   const { isRowBusy, runRow } = useRowBusy()
-  const [members, setMembers] = useState<MemberOut[]>([])
-  const [invites, setInvites] = useState<Invite[]>([])
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
@@ -42,15 +42,28 @@ export default function AgentsTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadMembers = async () => setMembers(await listMembers()) // failure-ok: 부르는 쪽이 .catch·try 로 받는다
-  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) } // failure-ok: 부르는 쪽이 .catch·try 로 받는다
+  // 목록 조회와 동작(만들기·바꾸기·내보내기)은 결과를 나눈다 — 동작은 됐는데 목록만 못 받은 것을 「못 했습니다」로 알리지 않는다(#473).
+  const memberList = useLoad<MemberOut[]>(listMembers, [], '팀원 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
+  const inviteList = useLoad<Invite[]>(async () => (isAdmin ? ((await listInvites()) as Invite[]) : []), [isAdmin], '초대 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const members = memberList.data ?? []
+  const invites = inviteList.data ?? []
+  // 동작은 됐고 목록 재조회만 실패했을 때 목록 오류 앞에 붙는 말.
+  const [doneNote, setDoneNote] = useState({ members: '', invites: '' })
 
   useEffect(() => {
-    loadMembers().catch(() => setError('팀원 목록을 불러오지 못했습니다.'))
     memberMe().then((me) => setMyId(me.id)).catch(() => {}) // failure-ok: 「(나)」 표시만 빠진다 — 목록·권한은 서버가 정한다
   }, [])
-  // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
-  useEffect(() => { loadInvites().catch(() => setError('초대 목록을 불러오지 못했습니다.')) }, [isAdmin])
+
+  /** 동작 성공 뒤 목록을 다시 받는다. 실패하면 「…는 됐지만 목록을 못 불러왔어요」로 알린다. */
+  const refreshAfter = async (which: 'members' | 'invites', done: string) => {
+    const ok = await (which === 'members' ? memberList.refetch() : inviteList.refetch())
+    setDoneNote((n) => ({ ...n, [which]: ok ? '' : done }))
+  }
+  const listError = (which: 'members' | 'invites', own: string) => {
+    const done = doneNote[which]
+    return done && own ? `${done} 목록은 새로 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.` : own
+  }
 
   const handleInvite = async (e: FormEvent) => {
     e.preventDefault()
@@ -61,11 +74,13 @@ export default function AgentsTab() {
     try {
       const data = await createInvite(newRole)
       setCreated({ id: data.id, url: data.url, role: data.role, expires_at: data.expires_at, created_at: data.created_at })
-      await loadInvites()
     } catch {
       setError('초대 링크를 만들지 못했습니다.')
+      setLoading(false)
+      return
     }
     setLoading(false)
+    await refreshAfter('invites', '초대 링크는 만들었습니다.')
   }
 
   const handleCopy = async () => {
@@ -84,20 +99,22 @@ export default function AgentsTab() {
     try {
       await revokeInvite(id)
       if (created?.id === id) setCreated(null)
-      await loadInvites()
     } catch {
       setError('초대 링크를 취소하지 못했습니다.')
+      return
     }
+    await refreshAfter('invites', '초대 링크는 취소했습니다.')
   }
 
   const handleRole = async (m: MemberOut, role: 'admin' | 'member') => {
     setError('')
     try {
       await changeMemberRole(m.id, role)
-      await loadMembers()
     } catch (e) {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 팀원으로 바꿀 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '역할을 바꾸지 못했습니다.')
+      return
     }
+    await refreshAfter('members', '역할은 바꿨습니다.')
   }
 
   const handleRemove = async (m: MemberOut) => {
@@ -105,10 +122,11 @@ export default function AgentsTab() {
     setError('')
     try {
       await deactivateMember(m.id)
-      await loadMembers()
     } catch (e) {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '내보내지 못했습니다.')
+      return
     }
+    await refreshAfter('members', '내보냈습니다.')
   }
 
   return (
@@ -145,7 +163,8 @@ export default function AgentsTab() {
 
           <div className="space-y-1">
             <h3 className="text-xs font-semibold text-muted-foreground">대기 중인 초대</h3>
-            {invites.length === 0 ? (
+            {inviteList.error && <LoadError message={listError('invites', inviteList.error)} onRetry={inviteList.reload} />}
+            {inviteList.data === undefined ? null : invites.length === 0 ? (
               <p className="text-xs text-muted-foreground">대기 중인 초대가 없습니다.</p>
             ) : (
               <ul className="divide-y divide-border rounded-md border border-border text-sm">
@@ -167,6 +186,7 @@ export default function AgentsTab() {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">팀원 목록</h2>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {memberList.error && <LoadError message={listError('members', memberList.error)} onRetry={memberList.reload} />}
         {!isAdmin && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
         <Table>
           <TableHeader>

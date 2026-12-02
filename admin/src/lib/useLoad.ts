@@ -8,8 +8,13 @@ export type LoadState<T> = {
   error: string
   /** 아직 값이 없고 받는 중이다. */
   loading: boolean
-  /** 값은 두고 다시 받는다(「다시 시도」·주기 재조회). */
+  /**
+   * 다시 받는다(「다시 시도」·주기 재조회·동작 뒤 재조회). 받는 동안 값도 오류도 그대로 둔다 — 주기 재조회가
+   * 오류 영역을 지웠다 다시 붙이지 않는다(낭독기가 매번 다시 읽는다, #473). 성공이면 true.
+   */
   reload: () => Promise<void>
+  /** reload 와 같되 성공했는지 돌려준다 — 동작 뒤 재조회가 실패했는지 화면이 알아야 할 때(#473). */
+  refetch: () => Promise<boolean>
   setData: Dispatch<SetStateAction<T | undefined>>
 }
 
@@ -28,15 +33,17 @@ export function useLoad<T>(load: () => Promise<T>, deps: DependencyList, fallbac
   const fallbackRef = useRef(fallback)
   fallbackRef.current = fallback
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (): Promise<boolean> => {
     const mine = ++seq.current
     setPending(true)
-    if (!hasData.current) setError('') // 값이 없으면 「다시 시도」 동안 「불러오는 중」을 보인다. 값이 있으면 오류는 다음 성공까지 둔다.
     const r = await settle(() => loadRef.current())
-    if (mine !== seq.current) return
+    if (mine !== seq.current) return false
     setPending(false)
     if (r.ok) { hasData.current = true; setData(r.value); setError('') } else setError(failureMessage(r.error, fallbackRef.current))
+    return r.ok
   }, [])
+
+  const reload = useCallback(async () => { await run() }, [run])
 
   useEffect(() => {
     hasData.current = false
@@ -47,5 +54,5 @@ export function useLoad<T>(load: () => Promise<T>, deps: DependencyList, fallbac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
-  return { data, error, loading: pending && data === undefined && !error, reload: run, setData }
+  return { data, error, loading: pending && data === undefined && !error, reload, refetch: run, setData }
 }

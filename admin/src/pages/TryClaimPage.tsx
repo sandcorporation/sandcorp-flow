@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ClaimError, claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
+import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
 import { tenantMark } from '@/lib/tenantMark'
@@ -12,6 +13,7 @@ type Loaded =
   | { state: 'loading' }
   | { state: 'login' } // 표(member_ticket)가 없다 — 로그인 전이거나 10분이 지났다
   | { state: 'no_session' } // 옮길 체험이 없다(만료·이미 옮김)
+  | { state: 'failed'; message: string } // 체험 세션을 확인하지 못했다(네트워크·서버) — 「없음」이 아니다
   | { state: 'ready'; who: string; admins: Tenant[] }
 
 /** /try/claim — 「이 흐름으로 가입」(#42) 로그인에서 돌아온 곳. 새 테넌트를 만들거나(기존 온보딩 그대로) Admin인
@@ -25,15 +27,17 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
   const [busy, setBusy] = useState(false)
   const [orphan, setOrphan] = useState('') // 새 테넌트는 만들었는데 옮기기가 거절됐다
 
-  useEffect(() => {
-    Promise.all([memberTenants().catch(() => null), trySessionTemplate()]).then(([me, template]) => { // failure-ok: memberTenants 는 catch, trySessionTemplate 는 던지지 않는다
-      if (!me) return setLoaded({ state: 'login' })
-      if (!template) return setLoaded({ state: 'no_session' })
-      const admins = me.tenants.filter((t) => t.role === 'admin')
-      setPicked(admins[0]?.tenant_id ?? '')
-      setLoaded({ state: 'ready', who: me.name || me.email || '', admins })
-    })
-  }, [])
+  const load = async () => {
+    setLoaded({ state: 'loading' })
+    const [me, session] = await Promise.all([memberTenants().catch(() => null), settle(trySessionTemplate)]) // failure-ok: 로그인 전이면 memberTenants 가 거절된다 — 로그인 안내로 간다
+    if (!me) return setLoaded({ state: 'login' })
+    if (!session.ok) return setLoaded({ state: 'failed', message: failureMessage(session.error, LOAD_FAILED) })
+    if (!session.value) return setLoaded({ state: 'no_session' })
+    const admins = me.tenants.filter((t) => t.role === 'admin')
+    setPicked(admins[0]?.tenant_id ?? '')
+    setLoaded({ state: 'ready', who: me.name || me.email || '', admins })
+  }
+  useEffect(() => { void load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const moveNow = async (who: string) => {
     const claimed = await claimTryFlow() // failure-ok: 부르는 쪽(afterCreate·addToExisting)이 try 로 받는다
@@ -62,6 +66,14 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
         <div className="space-y-3 text-sm leading-relaxed">
           <p className="text-muted-foreground">sandcorp 계정으로 로그인하면 체험한 흐름을 내 테넌트로 옮겨요.</p>
           <Button asChild className="w-full"><a href={claimLoginUrl()}>sandcorp 계정으로 로그인</a></Button>
+        </div>
+      )
+    }
+    if (loaded.state === 'failed') {
+      return (
+        <div className="space-y-3 text-sm leading-relaxed">
+          <p role="alert" className="text-destructive">{loaded.message}</p>
+          <Button className="w-full" variant="outline" onClick={() => void load()}>다시 시도</Button>
         </div>
       )
     }

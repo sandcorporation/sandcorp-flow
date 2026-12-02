@@ -190,4 +190,56 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     await userEvent.click(button)
     expect(button).toBeDisabled()
   })
+
+  it('역할은 바뀌었는데 목록 재조회만 실패하면 「바꾸지 못했습니다」가 아니라 목록 오류 + 다시 시도', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.changeMemberRole).mockResolvedValue({} as any)
+    render(<AgentsTab />)
+    const row = (await screen.findByText('bob@example.com')).closest('tr')!
+    vi.mocked(api.listMembers).mockRejectedValueOnce(new HttpError(500, '/x'))
+    await userEvent.click(within(row).getByRole('button', { name: '관리자로' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('역할은 바꿨습니다')
+    expect(alert).toHaveTextContent('목록은 새로 불러오지 못했습니다')
+    expect(screen.queryByText('역할을 바꾸지 못했습니다.')).toBeNull()
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    await flushAsync()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('내보내기는 됐는데 목록 재조회만 실패하면 「내보내지 못했습니다」를 보이지 않는다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.deactivateMember).mockResolvedValue(undefined as any)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<AgentsTab />)
+    const row = (await screen.findByText('bob@example.com')).closest('tr')!
+    vi.mocked(api.listMembers).mockRejectedValueOnce(new Error('Failed to fetch'))
+    await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    expect(await screen.findByText(/내보냈습니다\. 목록은 새로 불러오지 못했습니다/)).toBeInTheDocument()
+    expect(screen.queryByText('내보내지 못했습니다.')).toBeNull()
+  })
+
+  it('초대는 만들어졌는데 목록 재조회만 실패하면 새 링크 카드는 두고 「만들지 못했습니다」는 없다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.createInvite).mockResolvedValue({ id: 'i1', url: 'https://x.test/join/abc', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '' } as any)
+    render(<AgentsTab />)
+    await screen.findByText('김관리')
+    vi.mocked(api.listInvites).mockRejectedValueOnce(new HttpError(500, '/x'))
+    await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
+    expect(await screen.findByLabelText('초대 링크')).toHaveValue('https://x.test/join/abc')
+    expect(await screen.findByText(/초대 링크는 만들었습니다\. 목록은 새로 불러오지 못했습니다/)).toBeInTheDocument()
+    expect(screen.queryByText('초대 링크를 만들지 못했습니다.')).toBeNull()
+  })
+
+  it('팀원 목록 조회가 실패하면 「다시 시도」를 달고, 누르면 목록이 나온다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.listMembers).mockRejectedValueOnce(new HttpError(500, '/x'))
+    render(<AgentsTab />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('팀원 목록을 불러오지 못했습니다')
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText('김관리')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

@@ -139,9 +139,10 @@ export function memberLoginUrl(): string {
 export function claimLoginUrl(): string {
   return `${memberLoginUrl()}?then=try_claim`
 }
-/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김) null. */
+/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김 — 서버가 200 null) null. 조회 자체가 실패하면 던진다 —
+ *  실패를 「없음」으로 알리지 않는다(#473). */
 export async function trySessionTemplate(): Promise<string | null> {
-  try { return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null } catch { return null }
+  return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null
 }
 export class ClaimError extends Error {
   constructor(message: string, public code?: string) {

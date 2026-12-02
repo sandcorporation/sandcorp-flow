@@ -7,6 +7,7 @@ import { deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
 import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
+import LoadError from './LoadError'
 
 /** 왼쪽 아래 「버전 이력」: 저장(note) · 보기 · 배포(또는 배포 요청) · 되돌리기 · 이 흐름의 승인 대기 요청. */
 export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged }: {
@@ -14,19 +15,25 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   versions: VersionOut[]
   deployedVersion: number | null
   pending: DeployRequestOut | null
-  requiresApproval: boolean
+  requiresApproval: boolean | null // null = 못 읽음
   canDeploy: boolean // flow.deploy·flow.approve 는 같은 Admin 판정
   me: Me
   testedTurns: number
   viewing: number | null
   onView: (n: number) => void
-  onChanged: () => void
+  /** 동작 뒤 목록을 다시 받는다. 실패하면 거절(reject) 해 패널이 알린다(#473). */
+  onChanged: () => void | Promise<unknown>
 }) {
   const [note, setNote] = useState('')
   const [confirming, setConfirming] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
+  const [refreshFailed, setRefreshFailed] = useState(false) // 동작은 됐는데 버전 목록 재조회만 실패했다
+  const refresh = async () => {
+    setRefreshFailed(false)
+    try { await onChanged() } catch { setRefreshFailed(true) }
+  }
 
   // 대기 요청이 있다가 사라지면(거절·승인·취소) 「배포를 요청했습니다」 안내는 더는 사실이 아니다(#103).
   const hadPending = useRef(false)
@@ -42,13 +49,13 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     try {
       const msg = await job()
       if (msg) setInfo(msg)
-      onChanged()
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(body?.detail ?? fail)
-    } finally {
       setBusy(false)
+      return
     }
+    try { await refresh() } finally { setBusy(false) }
   }
 
   const saveVersion = () => run(async () => {
@@ -89,13 +96,15 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
         </form>
       )}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {refreshFailed && <LoadError message="처리는 됐지만 버전 목록을 불러오지 못했어요." onRetry={refresh} />}
+      {canDeploy && requiresApproval === null && <p className="text-xs text-muted-foreground">승인이 필요한지 확인하지 못했어요. 누르면 서버가 배포인지 요청인지 정합니다.</p>}
       {info && <p role="status" className="text-xs text-muted-foreground">{info}</p>}
       {pending && <DeployRequestCard request={pending} canApprove={canDeploy} me={me} onDecided={onChanged} />}
       {confirming !== null && (
         <div role="group" aria-label="배포 확인" className="space-y-1.5 border border-alarm bg-raised p-2 text-sm">
-          <p>시험 대화 없이 v{confirming}을(를) {requiresApproval ? '요청' : '배포'}합니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
+          <p>시험 대화 없이 v{confirming}을(를) {requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '요청' : '배포'}합니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
           <div className="flex flex-wrap gap-1.5">
-            <Button type="button" size="sm" disabled={busy} onClick={() => deploy(confirming)}>{requiresApproval ? '그래도 배포 요청' : '그래도 배포'}</Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => deploy(confirming)}>{requiresApproval === null ? '그래도 배포 또는 요청' : requiresApproval ? '그래도 배포 요청' : '그래도 배포'}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(null)}>취소</Button>
           </div>
         </div>
