@@ -38,6 +38,8 @@ import {
   appsTenantsSecretsApiPutSecret,
   appsTenantsSecretsApiDeleteSecret,
 } from './generated/endpoints/tenant-secrets/tenant-secrets'
+import { appsMcpApiAuditEventsList } from './generated/endpoints/audit/audit'
+import type { AuditPageOut } from './generated/model'
 import {
   appsTenantsSecretsApiListDomains,
   appsTenantsSecretsApiAddDomain,
@@ -503,6 +505,11 @@ function secretsError(e: unknown, fallback: string): Error {
     if (typeof detail === 'string' && detail) return new Error(detail)
   }
   return new Error(fallback)
+}
+
+/** 연결 기록(MCP 쓰기 감사 로그) 한 쪽 — 관리자만(AUDIT_READ). 다음 쪽은 앞 응답의 next_cursor 로 받는다(#552). */
+export async function listAuditEvents(cursor?: string | null): Promise<AuditPageOut> {
+  return (await appsMcpApiAuditEventsList({ limit: 50, ...(cursor ? { cursor } : {}) })).data
 }
 
 export interface SecretItem { name: string; created_at: string; updated_at: string }

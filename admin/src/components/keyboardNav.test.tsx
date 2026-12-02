@@ -62,10 +62,21 @@ describe('설정 화면 탭(#476)', () => {
     expect(screen.getByRole('tab', { name: 'AI 모델' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('AI 모델')
     await user.keyboard('{End}')
-    expect(screen.getByRole('tab', { name: '요금' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: '연결 기록' })).toHaveFocus()
     await user.keyboard('{Home}')
     expect(screen.getByRole('tab', { name: '일반' })).toHaveFocus()
     await user.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: '연결 기록' })).toHaveFocus()
+  })
+
+  it('팀원에게는 「연결 기록」 탭이 없고 끝 탭은 「요금」이다(#552)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+    renderConfig()
+    const user = userEvent.setup()
+    const first = (await screen.findAllByRole('tab'))[0]
+    expect(screen.queryByRole('tab', { name: '연결 기록' })).toBeNull()
+    first.focus()
+    await user.keyboard('{End}')
     expect(screen.getByRole('tab', { name: '요금' })).toHaveFocus()
   })
 

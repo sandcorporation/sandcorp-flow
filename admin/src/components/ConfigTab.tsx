@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import PricingSection from './PricingSection'
 import SecretsSection from './SecretsSection'
+import AuditSection from './AuditSection'
 import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
@@ -48,15 +49,19 @@ const SECTIONS: { id: string; label: string; tip?: string }[] = [
   { id: 'security', label: '공개 주소·보안' },
   { id: 'secrets', label: '비밀·허용 도메인' },
   { id: 'billing', label: '요금' },
+  { id: 'audit', label: '연결 기록' }, // 관리자만 보인다(감사 로그 읽기는 Admin 권한, #552)
 ]
 
-const SECTION_IDS = SECTIONS.map(s => s.id)
+const ADMIN_ONLY_SECTIONS = ['audit']
 
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
 
 export default function ConfigTab() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const isAdmin = useIsAdmin()  // Slug 변경·키 재발급은 Admin 전용(ADR-0025)
+  const sections = SECTIONS.filter(s => isAdmin || !ADMIN_ONLY_SECTIONS.includes(s.id))
+  const SECTION_IDS = sections.map(s => s.id)
   const section = searchParams.get('section') || 'general'
   const setSection = (id: string) => setSearchParams({ section: id }, { replace: true })
   const tabCurrent = SECTION_IDS.includes(section) ? section : SECTION_IDS[0] // 모르는 값이어도 tab stop 하나는 남긴다
@@ -65,7 +70,6 @@ export default function ConfigTab() {
     model_id: '', system_prompt: '', agent_display_name: '상담원',
     webhook_url: '', webhook_type: '', welcome_message: '',
   } as unknown as TenantConfigOut)
-  const isAdmin = useIsAdmin()  // Slug 변경·키 재발급은 Admin 전용(ADR-0025)
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -214,7 +218,7 @@ export default function ConfigTab() {
   return (
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
-        {SECTIONS.map(s => (
+        {sections.map(s => (
           <button key={s.id} type="button" title={s.tip} {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
             onKeyDown={e => tabsKeyDown(e, SECTION_IDS, tabCurrent, setSection, 'config')}
             className={cn('shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors',
@@ -574,6 +578,7 @@ export default function ConfigTab() {
       {/* ── 공개 주소·보안 ─────────────────────────────────── */}
       {section === 'secrets' && <SecretsSection isAdmin={isAdmin} />}
       {section === 'billing' && <PricingSection />}
+      {section === 'audit' && isAdmin && <AuditSection />}
 
       {/* ── 배포 절차(ADR-0027) ───────────────────────────── */}
       {section === 'deploy' && (
