@@ -158,7 +158,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     })
     failing.add('/graph/search')
     at('/tenant/graph', '/tenant/graph', <KnowledgeGraphTab />)
-    await userEvent.type(screen.getByRole('textbox', { name: '엔티티 검색' }), '환불')
+    await userEvent.type(screen.getByRole('textbox', { name: '낱말 검색' }), '환불')
     await userEvent.click(screen.getByRole('button', { name: '검색' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('검색하지 못했습니다')
     expect(screen.getByRole('button', { name: '검색' })).toBeEnabled()

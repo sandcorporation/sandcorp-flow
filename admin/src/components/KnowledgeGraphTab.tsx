@@ -77,15 +77,15 @@ export default function KnowledgeGraphTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Input aria-label="엔티티 검색" data-testid="kg-search" className="flex-1" placeholder="엔티티를 검색하세요 (이름·설명)"
+        <Input aria-label="낱말 검색" data-testid="kg-search" className="flex-1" placeholder="낱말을 검색하세요 (이름·설명)"
           value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && runSearch(e.currentTarget.value)} />
         <Button onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>
       </div>
 
       {error && <LoadError message={error} onRetry={() => retry.current()} />}
-      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">엔티티를 검색하면 지식그래프가 여기에 표시됩니다.</div>}
-      {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 엔티티가 없습니다.</div>}
+      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식그래프가 여기에 표시됩니다.</div>}
+      {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 낱말이 없습니다.</div>}
 
       {searched && nodes.length > 0 && (
         <div className="flex gap-4">
@@ -95,7 +95,7 @@ export default function KnowledgeGraphTab() {
           </Card>
 
           <div className="w-80 space-y-3">
-            <div className="text-xs text-muted-foreground">엔티티 {nodes.length}개 · 관계 {edges.length}개</div>
+            <div className="text-xs text-muted-foreground">낱말 {nodes.length}개 · 관계 {edges.length}개</div>
             <div className="max-h-44 overflow-y-auto">
               {nodes.map(n => (
                 <button key={n.name} data-testid="kg-node" onClick={() => expandNode(n.name)}

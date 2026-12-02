@@ -97,14 +97,14 @@ describe('문서 업로드 키보드 진입(#396)', () => {
     stubServer()
     render(<DocumentsTab />)
     await userEvent.upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
-    expect(screen.getByRole('textbox', { name: /제품명 표시/ })).toHaveValue('a.txt')
+    expect(screen.getByRole('textbox', { name: /문서 이름/ })).toHaveValue('a.txt')
   })
 
   it('레이블 수정 칸에 이름이 있다', async () => {
     stubServer({ docs: [doc('d1', 'ready')] })
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
-    expect(screen.getByRole('textbox', { name: '제품명 표시 수정' })).toHaveValue('d1.txt')
+    expect(screen.getByRole('textbox', { name: '문서 이름 수정' })).toHaveValue('d1.txt')
   })
 })
 
@@ -123,7 +123,8 @@ describe('문서 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', ()
     stubPendingWrites()
     render(<DocumentsTab />)
     const row = await rowOf('a.txt')
-    await userEvent.click(within(row).getByRole('button', { name: '삭제' }))
+    await userEvent.click(within(row).getByRole('button', { name: 'a.txt 삭제' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '삭제' }))
     within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
     within(await rowOf('b.txt')).getAllByRole('button').forEach((b) => expect(b).toBeEnabled())
   })
@@ -197,16 +198,20 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     expect(screen.getByRole('button', { name: '나눈 조각 닫기' })).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/레이블|청크|재구축/)
     expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
-    expect(screen.getByTestId('edit-label')).toHaveTextContent('제품명 표시 수정')
+    expect(screen.getByTestId('edit-label')).toHaveTextContent('이름 수정')
+    expect(container.textContent).not.toMatch(/제품명 표시|엔티티/)
   })
 
-  it('업로드 레이블 칸 이름은 「제품명 표시」이고 괄호 설명은 툴팁이다', async () => {
+  it('업로드 칸 이름은 「문서 이름」이고 설명은 ⓘ 단추의 툴팁이다(포커스 되는 단추, 설명으로 읽힘)', async () => {
     liveServer({ docs: [], freshness: 'fresh' })
     render(<DocumentsTab />)
     await userEvent.setup({ applyAccept: false, advanceTimers: vi.advanceTimersByTime }).upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
-    const label = await screen.findByText('제품명 표시')
-    expect(label).toHaveAttribute('title', expect.stringContaining('검색이 정확해집니다'))
-    expect(screen.queryByText(/검색이 정확해집니다/)).toBeNull()
+    await screen.findByText('문서 이름')
+    const tip = screen.getByRole('button', { name: '문서 이름 설명' })
+    expect(tip).toHaveAccessibleDescription(/검색이 정확해집니다/)
+    act(() => tip.focus())
+    expect(tip).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toHaveAttribute('data-open')
   })
 
   it('「다시 정리」 단추는 정리가 필요할 때만 있다 — 최신·정리 중에는 Tab 에 걸리지 않는다', async () => {
@@ -243,5 +248,35 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     const before = status.textContent
     await poll() // 같은 상태로 다시 받음 — 같은 문장이라 다시 읽히지 않는다
     expect(status.textContent).toBe(before)
+  })
+
+  it('문서가 없던 조직의 첫 업로드: 문서·그래프 상태가 같은 갱신에 바뀌어도 「사용 가능」이 읽힌다(#543)', async () => {
+    const state = { docs: [] as ReturnType<typeof doc>[], freshness: 'fresh' }
+    liveServer(state)
+    render(<DocumentsTab />)
+    await screen.findByText('문서가 없습니다')
+    const status = screen.getByRole('status')
+    state.docs = [doc('d1', 'processing')]
+    await poll()
+    expect(status).toHaveTextContent('d1.txt 처리 중')
+    state.docs = [doc('d1', 'ready')]
+    state.freshness = 'stale'
+    await poll()
+    expect(status).toHaveTextContent('d1.txt 사용 가능')
+    expect(status).toHaveTextContent('지식그래프 정리 필요')
+  })
+
+  it('제목(h1)은 「문서」이고, 삭제는 문서 이름이 든 화면 안 확인을 거친다 — 취소하면 삭제 단추로 초점이 돌아온다', async () => {
+    const state = { docs: [doc('d1', 'ready')], freshness: 'fresh' }
+    liveServer(state)
+    render(<DocumentsTab />)
+    expect(await screen.findByRole('heading', { level: 1, name: '문서' })).toBeInTheDocument()
+    const del = await screen.findByRole('button', { name: 'd1.txt 삭제' })
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(del)
+    const dialog = await screen.findByRole('alertdialog', { name: 'd1.txt 삭제' })
+    expect(dialog).toHaveTextContent('「d1.txt」 문서를 삭제할까요?')
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(del).toHaveFocus()
   })
 })

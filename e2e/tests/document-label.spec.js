@@ -49,7 +49,7 @@ test.describe('Document Label', () => {
       buffer: Buffer.from('The unit offers ten assignable footswitches.'),
     })
 
-    const labelInput = page.getByRole('textbox', { name: /제품명 표시/ })
+    const labelInput = page.getByRole('textbox', { name: /문서 이름/ })
     await expect(labelInput).toBeVisible({ timeout: 5000 })
     await expect(labelInput).toHaveValue('ZX900PRO-manual.txt')
   })

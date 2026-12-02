@@ -84,17 +84,18 @@ describe('버튼 동작 실패 — 문구', () => {
   it('문서 삭제가 실패하면 문구를 보이고 목록은 그대로다', async () => {
     serve(docServer('DELETE'))
     render(<DocumentsTab />)
-    await userEvent.click(await screen.findByRole('button', { name: '삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: '안내.txt 삭제' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '삭제' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('문서를 삭제하지 못했습니다')
     expect(screen.getByText('안내.txt')).toBeInTheDocument()
   })
 
-  it('제품명 표시 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
+  it('문서 이름 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
     serve(docServer('PATCH'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
     await userEvent.click(screen.getByTestId('save-label'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('제품명 표시를 저장하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('문서 이름을 저장하지 못했습니다')
     expect(screen.getByTestId('edit-label-input')).toBeInTheDocument()
   })
 

@@ -13,6 +13,8 @@ import { useLoad } from '../lib/useLoad'
 import LoadError from './LoadError'
 import { useRowBusy } from '../lib/useRowBusy'
 import { focusSettled } from '../lib/focus'
+import InfoTip from './InfoTip'
+import { useConfirm } from './ConfirmDialog'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
@@ -26,6 +28,8 @@ type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
 
 export default function DocumentsTab() {
   const { isRowBusy, runRow } = useRowBusy()
+  const { confirm, dialog } = useConfirm()
+  const headRef = useRef<HTMLHeadingElement>(null)
   // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
   const docList = useLoad<DocumentOut[]>(listDocuments, [])
   const docs = docList.data ?? []
@@ -47,21 +51,23 @@ export default function DocumentsTab() {
   const [announce, setAnnounce] = useState('')
   const seenStatus = useRef<Map<string, string> | null>(null)
   const seenGraph = useRef<string | null>(null)
+  // 문서 상태와 지식그래프 상태가 같은 갱신에 함께 바뀌면(문서가 없던 조직의 첫 업로드) 한 문장으로 잇는다 —
+  // 따로 알리면 뒤 문구가 같은 알림 칸을 덮어 「사용 가능」이 읽히지 않는다(#543).
   useEffect(() => {
+    const parts: string[] = []
     const list = docList.data
-    if (!list) return
-    const prev = seenStatus.current
-    seenStatus.current = new Map(list.map(d => [d.id, d.status]))
-    if (!prev) return // 처음 불러온 목록은 알리지 않는다
-    const changed = list.filter(d => prev.get(d.id) !== d.status).map(d => `${d.name} ${STATUS_LABEL[d.status] || d.status}`)
-    if (changed.length) setAnnounce(changed.join(', '))
-  }, [docList.data])
-  useEffect(() => {
-    if (!graphFreshness) return
-    const prev = seenGraph.current
-    seenGraph.current = graphFreshness
-    if (prev !== null && prev !== graphFreshness) setAnnounce(`지식그래프 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
-  }, [graphFreshness])
+    if (list) {
+      const prev = seenStatus.current
+      seenStatus.current = new Map(list.map(d => [d.id, d.status]))
+      if (prev) parts.push(...list.filter(d => prev.get(d.id) !== d.status).map(d => `${d.name} ${STATUS_LABEL[d.status] || d.status}`)) // 처음 불러온 목록은 알리지 않는다
+    }
+    if (graphFreshness) {
+      const prev = seenGraph.current
+      seenGraph.current = graphFreshness
+      if (prev !== null && prev !== graphFreshness) parts.push(`지식그래프 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
+    }
+    if (parts.length) setAnnounce(parts.join(', '))
+  }, [docList.data, graphFreshness])
 
   // 동작 뒤 초점(#475): 파일을 고르면 레이블 칸으로, 업로드가 실패하면 그 문구로, 끝나거나 취소하면 「문서 업로드」 단추로.
   // 업로드 중에는 확인 단추가 비활성이 되고 끝나면 카드가 사라져 초점이 body 로 빠진다.
@@ -132,7 +138,7 @@ export default function DocumentsTab() {
     const name = editLabel.trim()
     if (!name) return
     // 실패하면 편집칸을 열어 둔 채 문구를 보인다(#413).
-    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '제품명 표시를 저장하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '문서 이름을 저장하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setEditingId(null)
     setEditLabel('')
@@ -140,11 +146,15 @@ export default function DocumentsTab() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('삭제하시겠습니까?')) return
     const r = await runAction(() => deleteDocument(id), setActionError, { fallback: '문서를 삭제하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setExpandedChunks(prev => { const n = { ...prev }; delete n[id]; return n })
     await load()
+    focusSettled(headRef.current, rootRef.current) // 누른 「삭제」가 사라졌다 — 초점이 body 로 빠지지 않게 제목으로
+  }
+  // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542, #543).
+  const askDelete = async (d: DocumentOut, opener: HTMLElement) => {
+    if (await confirm(opener, { title: `${d.name} 삭제`, message: `「${d.name}」 문서를 삭제할까요? 지운 문서는 더 이상 답에 쓰이지 않고 되돌릴 수 없습니다.`, confirmLabel: '삭제' })) void runRow(d.id, () => handleDelete(d.id))
   }
 
   const toggleChunks = async (docId: string) => {
@@ -163,6 +173,7 @@ export default function DocumentsTab() {
 
   return (
     <div ref={rootRef} className="space-y-4">
+      <h1 ref={headRef} tabIndex={-1} className="text-lg font-semibold outline-none">문서</h1>
       <div className="flex flex-wrap items-center gap-3">
         <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
           onChange={handleFileSelect} id="file-upload" hidden />
@@ -174,7 +185,10 @@ export default function DocumentsTab() {
             <span className="text-xs text-muted-foreground">지식그래프</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
             {graphFreshness === 'stale' && (
-              <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph}>다시 정리</Button>
+              <>
+                <InfoTip label="정리 필요란?">새 문서의 내용은 바로 검색에 쓰입니다. 「다시 정리」를 누르면 문서 전체를 아우르는 요약이 새로 만들어지고, AI 사용량이 듭니다.</InfoTip>
+                <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph}>다시 정리</Button>
+              </>
             )}
           </span>
         )}
@@ -185,7 +199,10 @@ export default function DocumentsTab() {
       {pendingFile && (
         <Card className="border-primary/30" data-testid="upload-modal">
           <CardContent className="space-y-2 pt-5">
-            <Label htmlFor="upload-label" title="제품명·모델명으로 지정하면 검색이 정확해집니다">제품명 표시</Label>
+            <div className="flex items-center gap-1">
+              <Label htmlFor="upload-label">문서 이름</Label>
+              <InfoTip label="문서 이름 설명">제품명·모델명으로 지정하면 검색이 정확해집니다.</InfoTip>
+            </div>
             <div className="flex items-center gap-2">
               <Input ref={labelRef} id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
                 onChange={e => setUploadLabel(e.target.value)}
@@ -221,7 +238,7 @@ export default function DocumentsTab() {
                   <TableCell>
                     {editingId === d.id ? (
                       <span className="flex items-center gap-2">
-                        <Input aria-label="제품명 표시 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
+                        <Input aria-label="문서 이름 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
                           onKeyDown={e => e.key === 'Enter' && runRow(d.id, () => saveEdit(d.id))} autoFocus />
                         <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => saveEdit(d.id))}>저장</Button>
@@ -230,8 +247,8 @@ export default function DocumentsTab() {
                     ) : (
                       <span className="flex items-center gap-2">
                         {d.name}
-                        <button data-testid="edit-label" title="제품명 표시 수정" disabled={isRowBusy(d.id)}
-                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 제품명 표시 수정</button>
+                        <button data-testid="edit-label" aria-label={`${d.name} 이름 수정`} disabled={isRowBusy(d.id)}
+                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 이름 수정</button>
                       </span>
                     )}
                   </TableCell>
@@ -243,7 +260,7 @@ export default function DocumentsTab() {
                     <Button size="sm" variant="secondary" className="mr-2" disabled={isRowBusy(d.id)} onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
                       {chunkState !== undefined ? '나눈 조각 닫기' : '나눈 조각 보기'}
                     </Button>
-                    <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => handleDelete(d.id))}>삭제</Button>
+                    <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} aria-label={`${d.name} 삭제`} onClick={(e) => void askDelete(d, e.currentTarget)}>삭제</Button>
                   </TableCell>
                 </TableRow>
                 {chunkState !== undefined && (
@@ -274,6 +291,7 @@ export default function DocumentsTab() {
           )}
         </TableBody>
       </Table>
+      {dialog}
     </div>
   )
 }
