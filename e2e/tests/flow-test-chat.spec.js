@@ -133,7 +133,6 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
             document.querySelectorAll('aside, section, ul, ol, li, button').forEach((el) => { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.closest('aside')) bad.push(el.tagName + ':' + (el.getAttribute('aria-label') || el.textContent.slice(0, 20))) })
             return bad
           })
-          console.log('[overflow-768]', JSON.stringify(over))
           expect(over).toEqual([])
         }
       }

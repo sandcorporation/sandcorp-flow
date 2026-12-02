@@ -11,8 +11,9 @@
  *    `.catch` 는 그 줄의 면제 주석, 빈 `catch {}` 는 블록 안 주석.
  * 6. 화면 소스에 더해 lib/·hooks/ 도 본다(#479). API 를 부르는 lib 함수·객체 메서드(`backend.loadFlow(id)`)를 거친 호출도 API 호출로 센다.
  * 7. 결과를 버리고 부르는 API 호출(`loadX()`·`void loadX()`)과 API 함수를 처리기에 그대로 넘기는 꼴(`onClick={rebuildGraph}`)을 막는다 — 실패가 어디서도 안 잡힌다.
- * 예외는 같은 줄 주석 `// failure-ok: 이유` 로만 둔다. 이슈 번호(`#123`)가 든 면제는 미뤄 둔 것이라 `DEFERRED_WAIVERS` 에 그 번호가
- * 적혀 있어야 한다 — 이슈가 닫히면 거기서 지우고 면제를 고친다(`#409(hold)` 같은 면제가 조용히 남지 않게).
+ * 예외는 같은 줄 주석 `// failure-ok: 이유` 로만 둔다. 면제는 둘로 나뉜다(#515): 영구 면제(이유만 — 「표시만 빠진다」·「부르는 쪽이 받는다」)와
+ * 미뤄 둔 면제(`#123` 필수 — 그 번호가 `DEFERRED_WAIVERS` 에 있어야 하고, PR 검사 `scripts/ci/check-waiver-issues.sh` 가 열린 이슈인지 본다).
+ * 미룬다는 말(잠깐·나중·임시·TODO)이 든 면제는 번호가 없으면 실패한다 — 이슈가 닫히면 거기서 지우고 면제를 고친다(`#409(hold)` 꼴이 남지 않게).
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -23,6 +24,8 @@ import { describe, it, expect } from 'vitest'
 const SRC = fileURLToPath(new URL('.', import.meta.url))
 const HELPERS = new Set(['settle', 'runAction', 'useLoad'])
 /** 미뤄 둔 면제가 기대는 열린 이슈 번호. 시험은 네트워크를 못 쓰므로 사람이 이 목록을 이슈 상태와 맞춘다. 지금은 없다. */
+/** 미루는 뜻의 말 — 이런 면제는 영구 면제가 아니라 미뤄 둔 면제라 이슈 번호가 있어야 한다. */
+const DEFERRAL_WORDS = /잠깐|잠시|나중|임시|미뤄|미룸|미룬|TODO|추후|이후에/
 export const DEFERRED_WAIVERS: ReadonlySet<number> = new Set<number>()
 const isApiModule = (spec: string) => /(^|\/)api$/.test(spec) || /(^|\/)generated\//.test(spec)
 /** api.ts 에서 실패를 값({status, ok})으로 정규화해 돌려주는 함수 — 던지지 않으니 받는 쪽 갈래가 필요 없다. */
@@ -106,11 +109,14 @@ export function unhandledInSource(fileName: string, code: string): string[] {
     ts.isCallExpression(x) && ((ts.isIdentifier(x.expression) && apiNames.has(x.expression.text))
       || (ts.isPropertyAccessExpression(x.expression) && WRAPPERS.methods.has(x.expression.name.text)))
   const lineOf = (n: ts.Node) => file.getLineAndCharacterOfPosition(n.getStart()).line
-  /** 같은 줄 `// failure-ok: 이유`. `#번호` 가 든 면제는 미뤄 둔 것이라 DEFERRED_WAIVERS 에 있어야 인정한다(#479). */
+  /** 같은 줄 `// failure-ok: 이유`. 면제는 둘로 나뉜다(#479·#515): 영구 면제(이유만 — 왜 괜찮은지)와 미뤄 둔 면제(`#번호` 필수,
+   *  DEFERRED_WAIVERS 에 있어야 인정). 미룬다는 말(잠깐·나중·임시·TODO…)이 든 면제는 번호가 없으면 인정하지 않는다. */
   const waived = (n: ts.Node) => {
     const m = /\/\/\s*failure-ok:\s*(\S.*)$/.exec(lines[lineOf(n)] ?? '')
     if (!m) return false
-    return [...m[1].matchAll(/#(\d+)/g)].every((r) => DEFERRED_WAIVERS.has(Number(r[1])))
+    const numbers = [...m[1].matchAll(/#(\d+)/g)].map((r) => Number(r[1]))
+    if (numbers.length === 0) return !DEFERRAL_WORDS.test(m[1]) // 영구 면제(이유만)는 통과, 미룬다는 말이 든 면제는 번호가 있어야 한다
+    return numbers.every((r) => DEFERRED_WAIVERS.has(r))
   }
   const callsApi = (n: ts.Node): boolean => {
     let hit = false
@@ -256,6 +262,7 @@ describe('API 실패 처리(소스)', () => {
       'const h = () => <B onClick={() => void listA()} />',
       'const i = async () => { await backend.loadFlow(id) } // failure-ok: 잠깐 둔다 (#409)',
       'const j = async () => { await backend.loadFlow(id) } // failure-ok: 부르는 쪽이 받는다',
+      'const l = async () => { await backend.loadFlow(id) } // failure-ok: 나중에 고친다',
       'const k = () => backend.loadAccount?.().then(setA)',
     ].join('\n')
     expect(unhandledInSource('c.tsx', code)).toEqual([
@@ -266,7 +273,8 @@ describe('API 실패 처리(소스)', () => {
       'c.tsx:7 결과를 버린 API 호출(실패가 안 잡힘)',
       'c.tsx:9 결과를 버린 API 호출(실패가 안 잡힘)',
       'c.tsx:10 try·헬퍼 없는 await',
-      'c.tsx:12 .then 에 .catch 없음',
+      'c.tsx:12 try·헬퍼 없는 await',
+      'c.tsx:13 .then 에 .catch 없음',
     ])
   })
 

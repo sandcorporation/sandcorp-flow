@@ -18,17 +18,19 @@ function setPath(pathname: string) {
 }
 
 describe('App — 무효 slug 진입 가드', () => {
-  it('존재하지 않는 slug면 not-found를 띄우고 챗 위젯을 렌더하지 않는다', async () => {
+  it('존재하지 않는(또는 정지된) slug면 「지금은 상담을 받을 수 없습니다」를 위젯 틀 안 status 로 띄우고 챗 위젯을 렌더하지 않는다 (#511)', async () => {
     setPath('/chatbot/ghost-shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'notfound'} />)
-    expect(await screen.findByText(/존재하지 않는 챗봇/)).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(await screen.findByRole('status')).toHaveTextContent('지금은 상담을 받을 수 없습니다.')
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+    expect(screen.queryByText(/존재하지 않는 챗봇|주소를 확인/)).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
   })
 
   it('유효한 slug면 챗 위젯을 렌더한다', async () => {
     setPath('/chatbot/real-shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'valid'} />)
-    expect(await screen.findByPlaceholderText('메시지를 입력하세요...')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '메시지' })).toBeInTheDocument()
   })
 })
 
@@ -77,8 +79,8 @@ describe('흐름 키 주소 /chatbot/<slug>/<key>/ (#246)', () => {
     setPath('/chatbot/shop/ab12cd34/')
     const calls: [string, string][] = []
     render(<App transport={mockTransport} resolveTenant={async (slug, key) => { calls.push([slug, key]); return 'notfound' }} />)
-    expect(await screen.findByText('지금 열려 있지 않은 상담입니다.')).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(await screen.findByRole('status')).toHaveTextContent('지금 열려 있지 않은 상담입니다.')
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
     expect(calls).toEqual([['shop', 'ab12cd34']])
   })
 
@@ -86,7 +88,7 @@ describe('흐름 키 주소 /chatbot/<slug>/<key>/ (#246)', () => {
     setPath('/chatbot/shop/')
     const calls: [string, string][] = []
     render(<App transport={mockTransport} resolveTenant={async (slug, key) => { calls.push([slug, key]); return 'valid' }} />)
-    expect(await screen.findByPlaceholderText('메시지를 입력하세요...')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '메시지' })).toBeInTheDocument()
     expect(calls).toEqual([['shop', '']])
   })
 })
@@ -95,7 +97,17 @@ describe('배포 전 흐름(#463)', () => {
   it('아직 배포 버전이 없는 기본 흐름 주소는 「아직 준비 중」을 보이고 입력이 없다', async () => {
     setPath('/chatbot/shop/')
     render(<App transport={mockTransport} resolveTenant={async () => 'notready'} />)
-    expect(await screen.findByText(/아직 준비 중입니다/)).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+    expect(await screen.findByRole('status')).toHaveTextContent('아직 준비 중입니다')
+    expect(screen.getByText('AI 상담')).toBeInTheDocument() // 맨 글이 아니라 위젯 머리말 틀 안(#509)
+    expect(screen.queryByRole('textbox', { name: '메시지' })).toBeNull()
+  })
+})
+
+describe('연결 실패·잘못된 주소 안내(#509)', () => {
+  it('연결 실패는 위젯 머리말 틀 안에서 alert 로 읽힌다', async () => {
+    setPath('/chatbot/shop/')
+    render(<App transport={mockTransport} resolveTenant={async () => 'error'} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('일시적으로 연결할 수 없습니다')
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
   })
 })

@@ -163,8 +163,8 @@ test.describe('HITL 전체 플로우', () => {
 
     await openMemberSession(page, ADMIN_URL, ctx.tenant.token, 'tenant/hitl')
 
-    // "다른 세션" 목록에서 해당 방문자 행의 "상담 시작"으로 takeover
-    const row = page.locator('li', { hasText: visitor.visitorId })
+    // "다른 대화" 목록에서 해당 방문자 행의 "상담 시작"으로 takeover — 행은 「손님 · 시각」으로 보이므로 방문자 id 속성으로 찾는다(#505)
+    const row = page.locator(`li[data-visitor-id="${visitor.visitorId}"]`)
     await expect(row).toBeVisible()
     const taken = page.waitForResponse((r) => r.url().includes('/takeover') && r.request().method() === 'POST')
     await row.getByRole('button', { name: '상담 시작' }).click()
@@ -205,9 +205,10 @@ test.describe('HITL 대화 끝내기(#471)', () => {
     await page.getByRole('button', { name: '수락하기' }).click()
     expect((await claimed).ok()).toBeTruthy()
 
-    page.once('dialog', (d) => d.accept()) // 끝내기 확인
-    const closed = page.waitForResponse((r) => r.url().includes('/close') && r.request().method() === 'POST')
     await page.getByRole('button', { name: '대화 끝내기' }).click()
+    // 끝내기 확인은 브라우저 창이 아니라 화면 안 대화상자다(#506)
+    const closed = page.waitForResponse((r) => r.url().includes('/close') && r.request().method() === 'POST')
+    await page.getByRole('alertdialog').getByRole('button', { name: '대화 끝내기' }).click()
     expect((await closed).ok()).toBeTruthy()
 
     await visitor.waitEvent('hitl_closed')

@@ -18,7 +18,7 @@ const shot = async (target, name) => {
 test.describe('흐름 편집기 증거 사진', () => {
   test.skip(!SHOTS, 'SHOTS_DIR 이 있을 때만')
 
-  test('맞춤 보기·높이, 종류별 폼', async ({ page }) => {
+  test('맞춤 보기·높이, 종류별 폼', async ({ page }, testInfo) => {
     const net = trackRequests(page)
     const tenant = await provisionTenant(`Flow Shots ${Date.now()}`)
     const graph = JSON.parse(fs.readFileSync(path.join(__dirname, 'flow-showcase.json'), 'utf8'))
@@ -37,7 +37,7 @@ test.describe('흐름 편집기 증거 사진', () => {
       const fs = parseFloat(getComputedStyle(title).fontSize)
       return { canvasTop: Math.round(box.top), canvasBottom: Math.round(box.bottom), innerHeight, zoom: +vp.a.toFixed(2), nodeFontPx: fs, renderedFontPx: +(fs * vp.a).toFixed(1) }
     })
-    console.log('[metrics]', TAG, JSON.stringify(metrics))
+    await testInfo.attach(`metrics-${TAG}`, { body: JSON.stringify(metrics), contentType: 'application/json' })
     await page.locator('[data-node-id="guard"]').click()
     await settled(page)
     await shot(page, 'fit-1600x900')

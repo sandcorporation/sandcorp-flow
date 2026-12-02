@@ -12,7 +12,7 @@ const SHOTS = process.env.SHOTS_DIR
 const TAG = process.env.SHOT_TAG || 'after'
 
 for (const [w, h] of [[1600, 900], [1280, 720]]) {
-  test(`배너 있는 ${w}x${h}: 캔버스 컨트롤이 뷰포트 안`, async ({ page }) => {
+  test(`배너 있는 ${w}x${h}: 캔버스 컨트롤이 뷰포트 안`, async ({ page }, testInfo) => {
     const tenant = await provisionTenant(`Editor Height ${Date.now()}`)
     const graph = JSON.parse(fs.readFileSync(path.join(__dirname, 'flow-showcase.json'), 'utf8'))
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
@@ -29,7 +29,7 @@ for (const [w, h] of [[1600, 900], [1280, 720]]) {
       const canvas = document.querySelector('[data-testid=flow-canvas]').getBoundingClientRect()
       return { controlsBottom: Math.round(c.bottom), canvasBottom: Math.round(canvas.bottom), innerHeight, scrollY, docOverflow: document.documentElement.scrollHeight - innerHeight }
     })
-    console.log('[metrics]', TAG, w, h, JSON.stringify(m))
+    await testInfo.attach(`metrics-${TAG}-${w}x${h}`, { body: JSON.stringify(m), contentType: 'application/json' })
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${TAG}-editor-banner-${w}x${h}.png`) }) }
     expect(m.controlsBottom).toBeLessThanOrEqual(m.innerHeight)
     expect(m.canvasBottom).toBeLessThanOrEqual(m.innerHeight)

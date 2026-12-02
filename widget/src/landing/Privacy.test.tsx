@@ -66,3 +66,12 @@ describe('Privacy (처리방침) — 서비스 오류 기록 (#312)', () => {
     expect(screen.getByText(/개정 이력: 2026\. 11\. 7\. — 오류 기록에 가린 접속 IP 추가/)).toBeInTheDocument()
   })
 })
+
+describe('Privacy (처리방침) — 낱말(#510)', () => {
+  it('「상담원 연결(HITL)」·영어 괄호 낱말이 없다', () => {
+    render(<Privacy />)
+    const main = screen.getByRole('main')
+    expect(main).toHaveTextContent('사람 상담 연결')
+    expect(main).not.toHaveTextContent(/HITL|\(Visitor\)|\(Tenant\)/)
+  })
+})

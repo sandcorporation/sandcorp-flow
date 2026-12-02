@@ -5,6 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CHECKS=(
   "PRICING_NOTICE admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+  "TRY_TURNS admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+  "TRIAL_TURNS admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+)
+# 화면 상수 = 서버 설정 기본값(#510): 「상수이름 서버설정이름」. 서버가 `NAME = int(os.environ.get("NAME", "숫자"))` 꼴이다.
+BACKEND=(
+  "TRY_TURNS TRY_SESSION_TURNS"
+  "TRIAL_TURNS TRIAL_TURNS"
 )
 rc=0
 for c in "${CHECKS[@]}"; do
@@ -18,5 +25,14 @@ for c in "${CHECKS[@]}"; do
     rc=1
   fi
 done
-[ "$rc" = 0 ] && echo "✓ 공유 상수 일치(${#CHECKS[@]}건)"
+for c in "${BACKEND[@]}"; do
+  read -r name setting <<<"$c"
+  front="$(grep -E "^export const $name = " widget/src/landing/pricing.ts | sed -E 's/.*= *([0-9]+).*/\1/' || true)"
+  back="$(grep -E "^$setting = int\(os\.environ\.get\(\"$setting\", \"[0-9]+\"\)\)" backend/config/settings/base.py | sed -E 's/.*, *"([0-9]+)".*/\1/' || true)"
+  if [ -z "$front" ] || [ "$front" != "$back" ]; then
+    echo "✗ $name($front) 이 서버 설정 $setting 기본값($back)과 다르거나 없다" >&2
+    rc=1
+  fi
+done
+[ "$rc" = 0 ] && echo "✓ 공유 상수 일치(${#CHECKS[@]}건·서버 설정 ${#BACKEND[@]}건)"
 exit "$rc"
