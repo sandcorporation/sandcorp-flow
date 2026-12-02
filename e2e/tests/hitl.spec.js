@@ -215,3 +215,74 @@ test.describe('HITL 대화 끝내기(#471)', () => {
     visitor.close()
   })
 })
+
+test.describe('긴 상담의 최근 질문과 답변칸(#642)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const SHOTS = process.env.SHOTS_DIR
+  const FIRST = '상담원 연결해 주세요'
+  const LATEST = '환불은 언제 되나요'
+
+  /** 상담으로 넘어간 손님을 API 로 만든다. 넘어간 뒤의 말은 AI 를 거치지 않는다. */
+  async function escalated() {
+    const t = await setupHitlTest() // 시험마다 새 조직 — 다른 시험의 대기 상담과 섞이지 않는다
+    const visitor = await openVisitor(t.slug)
+    await visitor.say(FIRST)
+    await visitor.waitEvent('hitl_start')
+    await expect.poll(() => pendingEscalations(t.tenant.token)).toBeGreaterThan(0)
+    return { t, visitor }
+  }
+
+  const open = async (page, t) => {
+    await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/hitl')
+    return { card: page.getByRole('article'), recent: page.getByRole('group', { name: '최근 대화' }), input: page.getByRole('textbox', { name: /손님에게 보낼 답/ }) }
+  }
+
+  test('키보드로 수락하면 담당·최근 질문·답변칸이 한 화면에 있고 그대로 답한다', async ({ page }) => {
+    const { t, visitor } = await escalated()
+    await visitor.say(LATEST)
+    const { card, recent, input } = await open(page, t)
+    await page.getByRole('button', { name: /수락하기/ }).press('Enter')
+    await expect(input).toBeFocused()
+    await expect(card.getByTestId('claimed-by')).toBeInViewport()
+    await expect(recent.getByText(LATEST)).toBeInViewport()
+    await expect(input).toBeInViewport()
+    expect(await recent.ariaSnapshot()).toContain(LATEST)
+    await page.keyboard.type('바로 도와드릴게요')
+    await page.keyboard.press('Enter')
+    await expect(recent.getByText('바로 도와드릴게요')).toBeVisible()
+    await expect(input).toBeFocused()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/642-390.png`, fullPage: true })
+    visitor.close()
+  })
+
+  test('이전 대화를 펼쳐 읽어도 초점이 남고, 끝내면 손님에게 신호가 간다', async ({ page }) => {
+    const { t, visitor } = await escalated()
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${t.tenant.token}` }
+    const [esc] = await (await fetch(`${API_URL}/api/tenant/escalations/`, { headers })).json()
+    const post = async (path, body) => {
+      const r = await fetch(`${API_URL}/api/tenant/escalations/${esc.id}/${path}`, { method: 'POST', headers, body })
+      expect(r.ok).toBeTruthy()
+    }
+    await post('claim')
+    await post('message', JSON.stringify({ content: '무엇을 도와드릴까요' }))
+    await visitor.say(LATEST)
+
+    const { card, recent } = await open(page, t)
+    await expect(recent.getByText(LATEST)).toBeVisible()
+    await expect(recent.getByText(FIRST)).toHaveCount(0)
+    const toggle = card.getByRole('button', { name: /이전 대화 \d+개/ })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(toggle).toBeFocused()
+    const earlier = card.getByRole('group', { name: '이전 대화' })
+    await expect(earlier.getByText(FIRST)).toBeVisible()
+    await expect(earlier.getByText('무엇을 도와드릴까요')).toBeVisible()
+    await card.getByRole('button', { name: /대화 끝내기/ }).press('Enter')
+    await page.getByRole('alertdialog').getByRole('button', { name: '대화 끝내기' }).press('Enter')
+    await visitor.waitEvent('hitl_closed')
+    await expect(card).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBeTruthy()
+    visitor.close()
+  })
+})

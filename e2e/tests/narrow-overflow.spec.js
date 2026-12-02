@@ -176,7 +176,7 @@ test('사람 상담 진입: window.scrollY == 0', async ({ page }) => {
   await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
   await mockApi(page)
   await page.goto(`${ADMIN_URL}/admin-ui/tenant/hitl`)
-  await expect(page.getByText('긴 대화 0').first()).toBeVisible()
+  await expect(page.getByText('긴 대화 10').first()).toBeVisible() // 마지막 손님 말부터 펴 둔다(#642)
   await settled(page) // smooth 스크롤이 끝날 때까지(스크롤 위치가 프레임마다 같아질 때)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   expect(await page.evaluate(() => document.querySelector('main').scrollTop)).toBe(0)
