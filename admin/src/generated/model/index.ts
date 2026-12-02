@@ -34,6 +34,7 @@ export * from './appsTenantsApiChangeMemberRole409';
 export * from './appsTenantsApiCreateTenant409';
 export * from './appsTenantsApiCreateTenantInvite400';
 export * from './appsTenantsApiDeactivateMember409';
+export * from './appsTenantsApiDeleteTenant409';
 export * from './appsTenantsApiMemberCreateTenant400';
 export * from './appsTenantsApiMemberCreateTenant401';
 export * from './appsTenantsApiMemberCreateTenant409';

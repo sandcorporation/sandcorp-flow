@@ -33,6 +33,13 @@ class PublicDetailOut(Schema):
     detail: str
 
 
+def _retry_after(ip: str) -> int:
+    from apps.chat.sse import get_redis_client
+    from apps.core.retry import key_ttl
+
+    return key_ttl(get_redis_client(), f"ratelimit:public_flow:{ip}", WINDOW_SECONDS)
+
+
 def _allow(ip: str) -> bool:
     from apps.chat.sse import get_redis_client
 
@@ -48,10 +55,14 @@ def _allow(ip: str) -> bool:
 def get_public_flow(request: HttpRequest, slug: str, response: HttpResponse):
     from apps.tenants.onboarding import client_ip
 
-    if not _allow(client_ip(request)):
+    ip = client_ip(request)
+    if not _allow(ip):
+        from apps.core.retry import retry_message
+
+        wait = _retry_after(ip)
         response["Cache-Control"] = "no-store"
-        response["Retry-After"] = str(WINDOW_SECONDS)
-        return 429, {"detail": "요청이 너무 많습니다. 잠시 뒤 다시 열어 주세요."}
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "요청이 너무 많습니다.")}
     found = public_flow(slug)
     if found is None:
         response["Cache-Control"] = "no-store"

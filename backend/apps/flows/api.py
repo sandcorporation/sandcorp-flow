@@ -29,6 +29,7 @@ from apps.flows.models import DeployRequest, Flow, FlowVersion
 from apps.flows.schema import JSON, NODE_CONFIG_MODELS
 from apps.flows.services import PatchOp
 from apps.tenants.auth import active_membership_for_token, member_or_tenant_key_auth
+from apps.tenants.members import member_label
 from apps.tenants.models import Membership, Tenant
 from apps.tenants.permissions import FLOW_APPROVE, FLOW_DEPLOY, FLOW_EDIT, has_permission, require_permission
 
@@ -233,7 +234,7 @@ def _version_out(version: FlowVersion, deployed_id: uuid.UUID | None) -> dict[st
         "note": version.note,
         "hash": version.hash,
         "created_at": version.created_at,
-        "created_by_name": (creator.name or creator.email) if creator else (SEED_CREATOR if version.number == 1 else None),
+        "created_by_name": member_label(creator) if creator else (SEED_CREATOR if version.number == 1 else None),
         "deployed": version.pk == deployed_id,
     }
 
@@ -246,8 +247,8 @@ def _request_out(req: DeployRequest) -> dict[str, object]:
         "version": req.version.number,
         "status": req.status,
         "requested_by_id": str(req.requested_by_id) if req.requested_by_id else None,
-        "requested_by_name": (req.requested_by.name or req.requested_by.email) if req.requested_by else None,
-        "decided_by_name": (req.decided_by.name or req.decided_by.email) if req.decided_by else None,
+        "requested_by_name": member_label(req.requested_by) if req.requested_by else None,
+        "decided_by_name": member_label(req.decided_by) if req.decided_by else None,
         "decided_at": req.decided_at,
         "decision_note": req.decision_note,
         "created_at": req.created_at,

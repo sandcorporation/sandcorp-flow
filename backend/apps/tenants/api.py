@@ -554,8 +554,13 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     user = read_member_ticket(request.COOKIES.get(MEMBER_TICKET_COOKIE))
     if user is None:
         return 401, {"detail": "로그인이 필요합니다."}
-    if not onboarding.allow_attempt(onboarding.client_ip(request)):
-        return 429, {"detail": "잠시 후 다시 시도해 주세요."}
+    ip = onboarding.client_ip(request)
+    if not onboarding.allow_attempt(ip):
+        from apps.core.retry import retry_message
+
+        wait = onboarding.attempt_retry_after(ip)
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
     try:
         membership = onboarding.create_tenant_for(user, body.name, body.slug)
     except onboarding.OnboardingRejected as exc:

@@ -91,7 +91,7 @@ def takeover_session(request, session_id: str):
     with transaction.atomic():
         # 잠금 순서(#382): 세션 먼저 — 수락·AI 넘김·끝내기와 직렬화된다.
         session = lock_session(session_id, tenant_id=tenant.id)
-        if session is None:
+        if session is None or session.is_test:  # 시험 한 턴 세션은 사람이 넘겨받을 상담이 아니다(#460)
             return 404, {"detail": "Not found"}
 
         active = active_escalation(session)

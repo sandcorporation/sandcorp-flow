@@ -36,7 +36,11 @@ api = NinjaAPI(title="Sandcorp Flow API", version="1.0.0", **docs_routes(setting
 def _flow_service_error(request: HttpRequest, exc: FlowServiceError) -> HttpResponse:
     """흐름 서비스 오류 → ``{detail, code, ...}`` + 상태 코드(``apps.flows.api.error_body``)."""
     status, body = error_body(exc)
-    return api.create_response(request, body, status=status)
+    response = api.create_response(request, body, status=status)
+    retry_after = getattr(exc, "retry_after", None)
+    if retry_after:
+        response["Retry-After"] = str(retry_after)
+    return response
 
 
 @api.exception_handler(DjangoValidationError)

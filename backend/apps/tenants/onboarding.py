@@ -84,6 +84,14 @@ def client_ip(request: HttpRequest) -> str:
     return request.META.get("REMOTE_ADDR", "") or "unknown"
 
 
+def attempt_retry_after(ip: str) -> int:
+    """온보딩 시도 한도가 풀리기까지 남은 초(#460)."""
+    from apps.chat.sse import get_redis_client
+    from apps.core.retry import key_ttl
+
+    return key_ttl(get_redis_client(), f"ratelimit:onboarding:{ip}", RATE_WINDOW_SECONDS)
+
+
 def allow_attempt(ip: str) -> bool:
     from apps.chat.sse import get_redis_client
 

@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING, Any
 from django.core.exceptions import ValidationError as DjangoValidationError
 from ninja import Router, Schema
-from django.http import StreamingHttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from apps.chat.models import ChatSession, ChatMessage
 from apps.tenants.auth import tenant_key_auth
 
@@ -132,13 +132,15 @@ def _flow_closed(session: ChatSession) -> bool:
 
 
 @chat_router.post("/message", response={202: dict, 403: dict, 404: dict, 429: dict})
-async def send_message(request, body: MessageIn):
+async def send_message(request, body: MessageIn, response: HttpResponse):
     from django.conf import settings
     from asgiref.sync import sync_to_async
-    from apps.chat.rate_limit import allow_message
+    from apps.chat.rate_limit import allow_message, retry_after
+    from apps.core.retry import retry_message
 
     try:
-        session = await ChatSession.objects.aget(id=body.session_id, ended_at=None)
+        # 시험 한 턴(is_test)은 이 공개 경로로 받지 않는다 — 체험 하루 비용 누적을 비켜 가지 못하게. 세션 없음과 같은 응답(#460).
+        session = await ChatSession.objects.aget(id=body.session_id, ended_at=None, is_test=False)
     except (ChatSession.DoesNotExist, DjangoValidationError, ValueError):  # 비었거나 UUID 모양이 아닌 id 도 「세션 없음」(#459)
         return 404, {"detail": "Session not found"}
     if await sync_to_async(_flow_closed)(session):
@@ -150,7 +152,12 @@ async def send_message(request, body: MessageIn):
         per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR,
         per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
     ):
-        return 429, {"detail": "Rate limit exceeded"}
+        wait = await sync_to_async(retry_after)(
+            str(session.tenant_id), session.visitor_id,
+            per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR, per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
+        )
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "메시지를 너무 빨리 보내고 있어요.")}
 
     await ChatMessage.objects.acreate(
         session=session,

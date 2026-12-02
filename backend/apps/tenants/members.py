@@ -200,6 +200,11 @@ def forget_user(iss: str, sub: str) -> bool:
     return deleted > 0
 
 
+def member_label(user: User) -> str:
+    """사람에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460)."""
+    return user.name or user.email or f"계정 …{user.sub[-6:]}"
+
+
 class MemberRuleError(Exception):
     """멤버 관리 규칙 위반. `status`는 HTTP 핸들러가 그대로 쓰는 코드(400 잘못된 값·409 충돌)."""
 
