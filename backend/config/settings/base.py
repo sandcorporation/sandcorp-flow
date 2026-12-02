@@ -1,7 +1,6 @@
 import os
 from decimal import Decimal
 from pathlib import Path
-from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -215,23 +214,8 @@ def env_list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-def env_choice(name: str, allowed: tuple[str, ...], default: str) -> str:
-    """허용 값만 받는 환경변수. 없으면 `default`, 있는데 허용 값이 아니면(빈 문자열·오타 포함) 시작 때 설정 오류 —
-    조용히 다른 경로로 내려가지 않는다."""
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    if raw not in allowed:
-        raise ImproperlyConfigured(f"{name}={raw!r} — 허용 값은 {' | '.join(allowed)} (환경변수를 아예 빼면 기본 {default})")
-    return raw
-
-
-# MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 롤백 스위치와 무관하게 늘 켜 있다.
+# MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 늘 켜 있다.
 FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude.ai"])
-# MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
-FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
-# MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
-FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "kit")
 
 # 테넌트 비밀(공급자 API 키·TenantSecret) 암호화 키(#439) — Fernet 키를 쉼표로, 첫 키가 쓰기 키. 비면 SECRET_KEY 파생 키로 쓴다(옛 암호문은 늘 풀린다).
 TENANT_SECRET_KEYS = env_list("TENANT_SECRET_KEYS", [])
@@ -263,9 +247,9 @@ SANDCORP_KIT = {
         "SERVER_NAME": _MCP_SERVER_INFO["name"],
         "SERVER_VERSION": _MCP_SERVER_INFO["version"],
         "INSTRUCTIONS": _MCP_INSTRUCTIONS,
-        # 엔진 스위치 FLOW_MCP_ENGINE=kit 일 때만 쓰인다. 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
+        # 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
         "PRINCIPAL_RESOLVER": "apps.mcp.kit_bridge.resolve_principal",
-        "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다) — legacy 와 같다
+        "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다)
         # `AUDIT_ARGS`(도구별 호출 감사 인자 제한)는 쓰지 않는다 — 키트 호출 감사 행이 없고, flow 는 `McpAuditEvent.arguments`를 4000자로 자른다.
         "CALL_AUDIT": "apps.mcp.kit_bridge.FlowCallAudit",  # 키트 호출 감사 행(mcp.tool.called) 대신 flow 의 McpAuditEvent 자리
     },

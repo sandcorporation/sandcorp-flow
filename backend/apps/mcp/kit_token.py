@@ -1,9 +1,9 @@
-"""MCP Bearer 검증을 키트 `validate_access_token`으로 하는 경로(`FLOW_MCP_TOKEN=kit`, #428 F03).
+"""MCP Bearer 검증을 키트 `validate_access_token`으로 하는 경로(#428 F03, F10에서 유일한 경로).
 
-authkit 경로(`sandcorp_authkit.django.authenticate`)와 **같은 규칙·같은 응답**이 목표다. 키트가 모르는 flow 쪽 규칙(`scope` 클레임이 문자열,
+응답은 authkit 검증기를 쓰던 때와 같은 모양이다(`deny()`). 키트가 모르는 flow 쪽 규칙(`scope` 클레임이 문자열,
 `amr` 모양, 대표·멤버 계정 규칙)은 키트 확장 검사(`register_check`)로 더하고, 결과는 authkit `AccessToken`으로 바꿔 뷰에 돌려준다 —
 뒤 단계(엔진·도구)는 키트 `AccessToken`을 보지 않는다. 거부는 모두 authkit 예외로 바꿔 던져 뷰가 기존 `deny()`로 응답한다.
-키트의 `reject()`·보안 기록은 부르지 않는다. 의도된 차이는 키트가 `nbf`와 신뢰 발급자의 `typ` 헤더를 본다는 것 둘이다.
+키트의 `reject()`·보안 기록은 부르지 않는다. authkit 검증기와 달리 키트는 `nbf`와 신뢰 발급자의 `typ` 헤더도 본다.
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@
 (커넥터의 첫 요청이 늘 토큰 없이 온다).
 
 사유는 키트 검증기의 짧은 이름(`expired`·`signature`·`audience`·`issuer`·`untrusted_issuer`·`unknown_kid`·`alg`·`typ`·`claims`·`malformed`·
-`not_yet_valid`·`account`)에 맞춘다. authkit 검증기의 문구는 같은 이름으로 옮기고, 기본 스코프 부족은 `scope`다.
+`not_yet_valid`·`account`)이고, 기본 스코프 부족은 `scope`다.
 """
 
 from __future__ import annotations
@@ -23,26 +23,6 @@ logger = logging.getLogger(__name__)
 
 _MAX = 100
 _UNSAFE = re.compile(r"[^\x21-\x3c\x3e-\x7e]")  # 공백·`=`·제어 문자·비ASCII는 `?`로 — 값 하나가 줄이나 칸을 못 깨게
-
-# authkit `TokenRejected` 문구(고정 문장) → 사유 이름. 모르는 문구는 `rejected`(문구를 그대로 싣지 않는다).
-_AUTHKIT_REASONS = {
-    "malformed token": "malformed",
-    "alg must be EdDSA and kid must be present": "alg",
-    "unknown kid": "unknown_kid",
-    "bad signature or missing claim": "signature",
-    "claim has the wrong type": "claims",
-    "wrong issuer": "issuer",
-    "wrong audience": "audience",
-    "expired": "expired",
-}
-
-
-def authkit_reason(message: str) -> str:
-    if message in _AUTHKIT_REASONS:
-        return _AUTHKIT_REASONS[message]
-    # 계정 규칙(대표·멤버 sub, 소셜 로그인 토큰 등)은 키트의 `account`와 같은 이름으로
-    return "account" if message.startswith(("not ", "owner token", "unknown account")) else "rejected"
-
 
 def _clean(value: object) -> str:
     if not isinstance(value, str) or not value:

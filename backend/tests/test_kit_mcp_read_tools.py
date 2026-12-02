@@ -1,6 +1,5 @@
-"""F06(#434) — 읽기 도구 실행 동등성. 읽기 도구 19개가 두 엔진(`FLOW_MCP_ENGINE` legacy|kit)에서 같은 응답을 낸다.
+"""F06(#434) — 읽기 도구 실행. 읽기 도구 전부가 키트 엔진에서 성공·거절·테넌트 판정·비밀 가림·감사 없음 규칙대로 돈다.
 
-같은 DB·같은 토큰으로 엔진만 바꿔 두 번 부르고 `content`·`structuredContent`를 견준다.
 외부 경계는 JWKS·시계만 대역이다. DB·그래프 저장소는 실제 객체다.
 """
 
@@ -26,7 +25,6 @@ from apps.tenants.members import create_invite
 from apps.tenants.models import Membership, Tenant
 from apps.usage.models import TokenUsage
 from authkit_fakes import Signer
-from kit_fakes import ENGINES
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
@@ -156,26 +154,13 @@ def read_tool_names() -> list[str]:
     return sorted(t.name for t in registry.all_tools() if not t.writes and not t.name.startswith("test_"))
 
 
-def both(settings, token: str, tool: str, arguments: dict[str, object] | None = None) -> dict[str, dict]:
-    """같은 호출을 엔진마다 한 번씩 — 엔진 이름 → 응답 본문."""
-    out: dict[str, dict] = {}
-    for name in ENGINES:
-        settings.FLOW_MCP_ENGINE = name
-        out[name] = call(token, tool, arguments)
-    return out
-
-
-def assert_same_result(by_engine: dict[str, dict], what: str) -> None:
-    """성공은 `content`·`structuredContent`가 같다. 도구 오류는 `content`·`isError`가 같고, 키트만 구조화 오류(`structuredContent`)를 더 싣는다(D4 계열 — 키트 `tool_result`)."""
-    legacy, kit = by_engine["legacy"]["result"], by_engine["kit"]["result"]
-    assert kit["content"] == legacy["content"], what
-    assert bool(kit.get("isError")) == bool(legacy.get("isError")), what
-    if legacy.get("isError"):
-        code, _, _ = legacy["content"][0]["text"].partition(":")
-        assert legacy.get("structuredContent") is None, what
-        assert kit["structuredContent"] == {"error": code, "message": legacy["content"][0]["text"], "fields": {}}, what
-    else:
-        assert kit.get("structuredContent") == legacy.get("structuredContent"), what
+def assert_tool_error(body: dict, what: str) -> str:
+    """도구 오류 — `content`의 `코드: 문구`와 `structuredContent`(키트 `tool_result`)가 같은 코드를 말한다. 코드를 돌려준다."""
+    result = body["result"]
+    assert result["isError"] is True, what
+    code, _, _ = result["content"][0]["text"].partition(":")
+    assert result["structuredContent"] == {"error": code, "message": result["content"][0]["text"], "fields": {}}, what
+    return code
 
 
 # ── 읽기 도구 전부 ────────────────────────────────────────────────────────────
@@ -186,19 +171,13 @@ def test_every_read_tool_is_covered(world: World) -> None:
 
 
 @pytest.mark.parametrize("tool", read_tool_names())
-def test_read_tool_output_equal(tool: str, world: World, settings) -> None:
-    by_engine = both(settings, world.token, tool, world.args()[tool])
+def test_read_tool_succeeds_with_data(tool: str, world: World) -> None:
+    """성공 응답이고 `content`는 `structuredContent`의 JSON 이다. 목록 도구는 심은 행이 하나 이상 있다(빈 응답끼리 통과하지 않게)."""
+    body = call(world.token, tool, world.args()[tool])
 
-    assert not by_engine["legacy"]["result"].get("isError"), tool_text(by_engine["legacy"])
-    assert_same_result(by_engine, tool)
-
-
-@pytest.mark.parametrize("tool", read_tool_names())
-def test_read_tool_output_has_data_to_compare(tool: str, world: World, settings) -> None:
-    """비교가 빈 응답끼리가 아니게 — 목록 도구는 심은 행이 하나 이상 있다."""
-    settings.FLOW_MCP_ENGINE = "kit"
-    structured = world.ok(call(world.token, tool, world.args()[tool]))
-
+    assert not body["result"].get("isError"), tool_text(body)
+    structured = world.ok(body)
+    assert json.loads(body["result"]["content"][0]["text"]) == structured, tool
     assert structured, tool
     empty_ok = {"get_flow_schema"}  # 스키마 도구는 목록이 아니다
     if tool not in empty_ok and tool != "get_flow":
@@ -208,54 +187,40 @@ def test_read_tool_output_has_data_to_compare(tool: str, world: World, settings)
 # ── 테넌트 인자·멤버십(S11·S12) ────────────────────────────────────────────────
 
 
-def test_tenant_arg_resolution_same(world: World, settings) -> None:
+def test_tenant_arg_resolution(world: World) -> None:
     """S12 — 멤버십이 둘이면 `tenant`가 필요하고, 남의 테넌트는 거절, 고르면 그 테넌트의 데이터가 나온다."""
     member_of(make_tenant("beta"), Membership.ROLE_MEMBER)
     make_tenant("stranger")  # 멤버십 없음
     token = world.read_token
 
-    for tool, arguments in [
-        ("list_flows", {}),
-        ("list_flows", {"tenant": "stranger"}),
-        ("list_flows", {"tenant": "nope"}),
-        ("list_flows", {"tenant": "beta"}),
-        ("list_flows", {"tenant": "acme"}),
-        ("list_documents", {"tenant": "acme"}),
-        ("list_sessions", {"tenant": "beta"}),
-    ]:
-        assert_same_result(both(settings, token, tool, arguments), f"{tool} {arguments}")
-
-    settings.FLOW_MCP_ENGINE = "kit"
     assert tool_text(call(token, "list_flows")).startswith("tenant_required")
     assert tool_text(call(token, "list_flows", {"tenant": "stranger"})).startswith("tenant_not_found")
+    assert tool_text(call(token, "list_flows", {"tenant": "nope"})).startswith("tenant_not_found")
     assert world.ok(call(token, "list_flows", {"tenant": "beta"}))["flows"] == []
     assert [f["name"] for f in world.ok(call(token, "list_flows", {"tenant": "acme"}))["flows"]] == ["상담"]
+    assert world.ok(call(token, "list_documents", {"tenant": "acme"}))
+    assert world.ok(call(token, "list_sessions", {"tenant": "beta"})) is not None
 
 
-def test_no_membership_same(world: World, settings, signer: Signer) -> None:  # noqa: F811
+def test_no_membership(world: World, signer: Signer) -> None:  # noqa: F811
     """S11 — 멤버십이 없거나 꺼진 호출자는 모든 테넌트 도구에서 `no_membership`. 토큰은 그대로 유효하다."""
     stranger = mcp_token(signer, sub=new_sub(), scope="flow.read")
     tenant_tools = {t.name for t in registry.all_tools() if "tenant" in t.args_model.model_fields}
     for tool, arguments in world.args().items():
         if tool not in tenant_tools:
             continue
-        by_engine = both(settings, stranger, tool, arguments)
-        assert_same_result(by_engine, tool)
-        assert tool_text(by_engine["kit"]).startswith("no_membership"), tool
+        body = call(stranger, tool, arguments)
+        assert assert_tool_error(body, tool) == "no_membership", tool
 
     Membership.objects.filter(tenant=world.tenant).update(is_active=False)
     for tool in ("list_flows", "get_settings", "list_members"):
-        by_engine = both(settings, world.read_token, tool, world.args()[tool])
-        assert_same_result(by_engine, tool)
-        assert tool_text(by_engine["kit"]).startswith("no_membership"), tool
+        assert assert_tool_error(call(world.read_token, tool, world.args()[tool]), tool) == "no_membership", tool
 
-    for name in ENGINES:
-        settings.FLOW_MCP_ENGINE = name
-        assert world.ok(call(stranger, "list_tenants")) == {"tenants": []}
+    assert world.ok(call(stranger, "list_tenants")) == {"tenants": []}
 
 
-def test_permission_refusals_same(world: World, settings, signer: Signer) -> None:  # noqa: F811
-    """일반 멤버가 관리자 읽기 도구(`list_invites`·`list_deploy_requests`·`list_audit_events`)를 부르면 두 엔진 모두 `admin_required`."""
+def test_permission_refusals(world: World, signer: Signer) -> None:  # noqa: F811
+    """일반 멤버가 관리자 읽기 도구(`list_invites`·`list_deploy_requests`·`list_audit_events`)를 부르면 `admin_required`."""
     plain_sub = new_sub()
     member_token = mcp_token(signer, sub=plain_sub, scope="flow.read")
     member_of(world.tenant, Membership.ROLE_MEMBER, sub=plain_sub)
@@ -264,13 +229,11 @@ def test_permission_refusals_same(world: World, settings, signer: Signer) -> Non
 
     for tool in refused:
         arguments = {**world.args()[tool], "tenant": "acme"}
-        by_engine = both(settings, member_token, tool, arguments)
-        assert_same_result(by_engine, tool)
-        assert tool_text(by_engine["kit"]).startswith("admin_required"), tool
+        assert assert_tool_error(call(member_token, tool, arguments), tool) == "admin_required", tool
 
 
-def test_tool_error_same(world: World, settings) -> None:
-    """도구 오류(없는 흐름·세션·잘못된 커서)도 문구·구조가 같다."""
+def test_tool_error_shape(world: World) -> None:
+    """도구 오류(없는 흐름·세션·잘못된 커서)는 `isError` 결과이고 구조가 같다."""
     for tool, arguments in [
         ("get_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"}),
         ("get_session", {"session_id": "nope"}),
@@ -278,29 +241,23 @@ def test_tool_error_same(world: World, settings) -> None:
         ("list_members", {"cursor": "garbage"}),
         ("list_audit_events", {"cursor": "garbage"}),
     ]:
-        by_engine = both(settings, world.token, tool, arguments)
-        assert by_engine["legacy"]["result"]["isError"] is True, tool
-        assert_same_result(by_engine, tool)
+        assert_tool_error(call(world.token, tool, arguments), tool)
 
 
 # ── 비밀·감사 ──────────────────────────────────────────────────────────────────
 
 
-def test_secret_values_never_in_output(world: World, settings) -> None:
-    """심어 둔 키·주소·비밀 값·초대 토큰이 어느 엔진의 어느 읽기 도구 응답에도 없다(성공·오류 모두)."""
-    for name in ENGINES:
-        settings.FLOW_MCP_ENGINE = name
-        for tool, arguments in world.args().items():
-            body = call(world.token, tool, arguments)
-            text = json.dumps(body, ensure_ascii=False)
-            for value in world.planted():
-                assert value not in text, (name, tool, value)
+def test_secret_values_never_in_output(world: World) -> None:
+    """심어 둔 키·주소·비밀 값·초대 토큰이 어느 읽기 도구 응답에도 없다(성공·오류 모두)."""
+    for tool, arguments in world.args().items():
+        body = call(world.token, tool, arguments)
+        text = json.dumps(body, ensure_ascii=False)
+        for value in world.planted():
+            assert value not in text, (tool, value)
 
 
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_read_tools_write_no_audit_rows(engine_name: str, world: World, settings) -> None:
+def test_read_tools_write_no_audit_rows(world: World) -> None:
     """읽기 도구는 성공이든 도구 오류든 flow `McpAuditEvent`도 키트 `kit_audit` 행(CHANGE `mcp.tool.called`)도 남기지 않는다."""
-    settings.FLOW_MCP_ENGINE = engine_name
     flow_before = McpAuditEvent.objects.count()
     kit_before = AuditEvent.objects.count()
 
@@ -315,15 +272,12 @@ def test_read_tools_write_no_audit_rows(engine_name: str, world: World, settings
     assert not AuditEvent.objects.filter(kind=AuditEvent.Kind.CHANGE).exists()
 
 
-def test_member_user_row_untouched_by_read(world: World, settings) -> None:
+def test_member_user_row_untouched_by_read(world: World) -> None:
     """읽기 호출이 flow `User`·`Membership`을 만들거나 바꾸지 않는다(멤버십은 호출마다 읽기만 한다)."""
     from apps.tenants.models import User
 
     before = (User.objects.count(), Membership.objects.count(), list(Membership.objects.values_list("id", "role", "is_active")))
-    for name in ENGINES:
-        settings.FLOW_MCP_ENGINE = name
-        for tool, arguments in world.args().items():
-            call(world.token, tool, arguments)
+    for tool, arguments in world.args().items():
+        call(world.token, tool, arguments)
 
     assert (User.objects.count(), Membership.objects.count(), list(Membership.objects.values_list("id", "role", "is_active"))) == before
-    assert timezone.now()  # 시계는 안 건드린다

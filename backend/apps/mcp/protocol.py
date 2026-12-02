@@ -1,190 +1,20 @@
-"""MCP JSON-RPC 처리(#75) — `initialize`·`ping`·`tools/list`·`tools/call`.
+"""MCP 2단계 도구(#209)의 한 걸음 — 미리보기·토큰 발급 또는 검사·소비·실행.
 
-전송(HTTP 상태·인증·크기·배치)은 `views.py`가, 메시지 하나의 뜻은 여기가 맡는다. JSON-RPC 오류는 HTTP 200에
-`error`로 싣고, 도구가 못 한 일은 `result.isError`로 싣는다(MCP 규약).
+전송·프로토콜·인자·스코프는 키트 엔진(`sandcorp_kit.mcp`)이 맡고, flow 도구는 `kit_bridge`가 키트 등록부에 올린다. 키트 엔진 이전의 flow 자체
+엔진(`dispatch`·엔진 스위치)은 지웠다(#438).
 """
 
 from __future__ import annotations
 
-import json
-import logging
-from dataclasses import dataclass
+from pydantic import BaseModel
 
-from pydantic import BaseModel, ValidationError
-
-from apps.mcp import tools as _tools  # noqa: F401  도구 등록(import 부작용)
-from apps.mcp import audit, confirm
-from apps.mcp.access import TenantArgs, caller_memberships, membership_or_none, require_tool_permission, resolve_membership
-from apps.mcp.models import McpAuditEvent
-from apps.mcp.registry import (
-    JSONObject,
-    Tool,
-    ToolContext,
-    ToolError,
-    all_tools,
-    get_tool,
-)
-from apps.mcp.server_info import INSTRUCTIONS, SERVER_INFO
-from apps.flows.schema import JSON
-from apps.tenants.models import Membership
-from sandcorp_authkit.tokens import AccessToken, InsufficientScope
-
-logger = logging.getLogger(__name__)
-
-SUPPORTED_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
-LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
-PARSE_ERROR = -32700
-INVALID_REQUEST = -32600
-METHOD_NOT_FOUND = -32601
-INVALID_PARAMS = -32602
-INTERNAL_ERROR = -32603
-
-type RequestId = str | int | None
-
-
-def error_response(request_id: RequestId, code: int, message: str) -> JSONObject:
-    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
-
-
-def _result(request_id: RequestId, result: JSONObject) -> JSONObject:
-    return {"jsonrpc": "2.0", "id": request_id, "result": result}
-
-
-def is_notification(message: dict[str, JSON]) -> bool:
-    return "id" not in message and isinstance(message.get("method"), str)
-
-
-async def dispatch(message: dict[str, JSON], *, token: AccessToken, issuer: str) -> JSONObject:
-    """요청 메시지 하나 → 응답 하나. 도구 스코프가 모자라면 `InsufficientScope`(뷰가 403으로)."""
-    raw_id = message.get("id")
-    request_id: RequestId = raw_id if isinstance(raw_id, (str, int)) and not isinstance(raw_id, bool) else None
-    method = message.get("method")
-    if message.get("jsonrpc") != "2.0" or not isinstance(method, str) or request_id is None:
-        return error_response(request_id, INVALID_REQUEST, "invalid JSON-RPC 2.0 request")
-    params = message.get("params", {})
-    if not isinstance(params, dict):
-        return error_response(request_id, INVALID_PARAMS, "params must be an object")
-
-    if method == "initialize":
-        asked = params.get("protocolVersion")
-        version = asked if isinstance(asked, str) and asked in SUPPORTED_PROTOCOL_VERSIONS else LATEST_PROTOCOL_VERSION
-        return _result(
-            request_id,
-            {
-                "protocolVersion": version,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": dict(SERVER_INFO),
-                "instructions": INSTRUCTIONS,
-            },
-        )
-    if method == "ping":
-        return _result(request_id, {})
-    if method == "tools/list":
-        return _result(request_id, {"tools": [_describe(t) for t in all_tools()]})
-    if method == "tools/call":
-        return await _call(request_id, params, token=token, issuer=issuer)
-    return error_response(request_id, METHOD_NOT_FOUND, f"method not found: {method}")
-
-
-def _describe(tool: Tool) -> JSONObject:
-    schema: JSONObject = tool.args_model.model_json_schema()
-    schema.pop("title", None)
-    return {
-        "name": tool.name,
-        "description": tool.description,
-        "inputSchema": schema,
-        "annotations": tool.annotations(),
-    }
-
-
-@dataclass
-class _Outcome:
-    """감사 로그에 남길 결과. 기본은 internal — 예상 못 한 길로 빠져도 「성공」으로 남지 않게."""
-
-    code: str = McpAuditEvent.INTERNAL
-    membership: Membership | None = None
-    stage: str | None = None  # 2단계 도구의 단계(preview/confirm, #209)
-
-
-async def _call(request_id: RequestId, params: dict[str, JSON], *, token: AccessToken, issuer: str) -> JSONObject:
-    name = params.get("name")
-    arguments = params.get("arguments", {})
-    tool = get_tool(name) if isinstance(name, str) else None
-    if tool is None:
-        return error_response(request_id, INVALID_PARAMS, f"unknown tool: {name}")
-    if not tool.writes:
-        return await _run(request_id, tool, arguments, token=token, issuer=issuer, outcome=_Outcome())
-
-    outcome = _Outcome()
-    recorded = arguments
-    if tool.confirm:  # 단계는 토큰을 실었는지로 정한다(검사에서 막혀도). 토큰 값은 기록하지 않는다.
-        given = isinstance(arguments, dict) and arguments.get(confirm.CONFIRM_FIELD) is not None
-        outcome.stage = McpAuditEvent.CONFIRM if given else McpAuditEvent.PREVIEW
-        if given and isinstance(arguments, dict):
-            recorded = {**arguments, confirm.CONFIRM_FIELD: "[redacted]"}
-
-    # 쓰기 도구: 부르기 전에 기록한다. 기록이 안 되면 실행하지 않는다(#208 — 기록 없는 쓰기를 만들지 않는다).
-    try:
-        event_id = await audit.begin(tool.name, token, issuer, recorded)
-    except Exception:
-        logger.exception("MCP audit write failed; %s was not run", tool.name)
-        return error_response(request_id, INTERNAL_ERROR, "internal error")
-    try:
-        return await _run(request_id, tool, arguments, token=token, issuer=issuer, outcome=outcome)
-    finally:
-        try:
-            await audit.finish(event_id, outcome.code, outcome.membership, outcome.stage)
-        except Exception:  # 결과는 이미 정해졌다 — 행은 started로 남는다
-            logger.exception("MCP audit result write failed for %s (event %s)", tool.name, event_id)
-
-
-async def _run(
-    request_id: RequestId, tool: Tool, arguments: JSON, *, token: AccessToken, issuer: str, outcome: _Outcome
-) -> JSONObject:
-    if not isinstance(arguments, dict):
-        outcome.code = "invalid_arguments"
-        return error_response(request_id, INVALID_PARAMS, "arguments must be an object")
-    if tool.scope not in token.scopes:  # 스코프는 상한(#74 결정 4) — 403으로 올려 클라이언트가 더 받게
-        outcome.code = "insufficient_scope"
-        if tool.writes:
-            outcome.membership = await membership_or_none(token, issuer, arguments.get("tenant"))
-        raise InsufficientScope(tool.scope)
-
-    try:
-        args = tool.args_model.model_validate(arguments)
-    except ValidationError as exc:
-        outcome.code = "invalid_arguments"
-        return _result(request_id, _tool_error(ToolError("invalid_arguments", _brief(exc))))
-
-    try:
-        ctx = ToolContext(token=token, issuer=issuer)
-        if isinstance(args, TenantArgs):
-            memberships = await caller_memberships(token, issuer)
-            membership = resolve_membership(memberships, args.tenant)
-            outcome.membership = membership
-            require_tool_permission(membership, tool.permission)  # 판정은 has_permission 한 곳(#208)
-            ctx = ToolContext(token=token, issuer=issuer, memberships=memberships, membership=membership)
-        elif tool.writes or tool.permission is not None:  # 쓰기·권한 도구는 언제나 테넌트 도구다(등록 실수)
-            raise RuntimeError(f"tool {tool.name} must take TenantArgs")
-        output = await (_two_step(tool, ctx, args) if tool.confirm else tool.handler(ctx, args))
-    except ToolError as exc:
-        outcome.code = exc.code
-        return _result(request_id, _tool_error(exc))
-    except Exception:
-        logger.exception("MCP tool %s failed", tool.name)
-        return error_response(request_id, INTERNAL_ERROR, "internal error")
-    outcome.code = McpAuditEvent.OK
-    text = json.dumps(output, ensure_ascii=False)
-    return _result(request_id, {"content": [{"type": "text", "text": text}], "structuredContent": output, "isError": False})
-
-
-async def _two_step(tool: Tool, ctx: ToolContext, args: BaseModel) -> JSONObject:
-    return await run_two_step(tool, ctx, args, getattr(args, confirm.CONFIRM_FIELD, None))
+from apps.mcp import confirm
+from apps.mcp.registry import JSONObject, Tool, ToolContext
 
 
 async def run_two_step(tool: Tool, ctx: ToolContext, args: BaseModel, given: object) -> JSONObject:
     """2단계 도구(#209): 토큰이 없으면 미리보기 + 토큰, 있으면 검사 → 소비 → 실행. 권한·스코프 검사는 이미 지났다.
-    두 엔진이 같이 쓴다 — `given`은 legacy는 입력의 `confirm_token`, 키트 엔진은 `ToolContext.confirm_token`."""
+    `given`은 키트 엔진이 건네는 `ToolContext.confirm_token`."""
     assert tool.preview is not None
     membership = ctx.require_membership()
     binding = confirm.binding_for(tool.name, str(membership.tenant_id), ctx.token.sub, args)
@@ -194,11 +24,3 @@ async def run_two_step(tool: Tool, ctx: ToolContext, args: BaseModel, given: obj
         return {"confirm_required": True, "preview": preview, "confirm_token": issued.token, "expires_in": issued.expires_in}
     await confirm.spend(confirm.verify(given, binding))
     return await tool.handler(ctx, args)
-
-
-def _tool_error(exc: ToolError) -> JSONObject:
-    return {"content": [{"type": "text", "text": f"{exc.code}: {exc.message}"}], "isError": True}
-
-
-def _brief(exc: ValidationError) -> str:
-    return "; ".join(f"{'.'.join(str(p) for p in e['loc']) or '(root)'}: {e['msg']}" for e in exc.errors())

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, post, rpc, signer, tool_text  # noqa: F401
+from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, post, rpc, signer, step_up_header, tool_text  # noqa: F401
 from authkit_fakes import Signer
 
 from apps.flows import services
@@ -19,9 +19,6 @@ from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership, TenantConfig
 from tests.test_flow_services import SIMPLE, make_flow
 from tests.utils import make_membership
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 SCOPES = "flow.read flow.write flow.deploy"
 TOOLS = ["approve_deploy_request", "reject_deploy_request"]
@@ -150,7 +147,7 @@ def test_flow_write_only_token_is_403_asking_for_flow_deploy(signer: Signer, too
     )
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.deploy"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.deploy")
     req.refresh_from_db()
     assert req.status == DeployRequest.PENDING
 

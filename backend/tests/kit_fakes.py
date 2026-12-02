@@ -52,23 +52,3 @@ def kit_jwks(jwks: FakeJwks, clock: FixedClock) -> Iterator[FakeNetwork]:
             yield net
     finally:
         clear_jwks_caches()
-
-
-TOKEN_MODES = ["authkit", "kit"]
-
-
-@pytest.fixture(params=TOKEN_MODES)
-def mode(request: pytest.FixtureRequest, settings) -> str:
-    """`FLOW_MCP_TOKEN` 값(authkit|kit). JWKS·시계 대역은 `mcp_helpers.flow_validator`(autouse)가 두 검증기 몫을 함께 끼운다."""
-    settings.FLOW_MCP_TOKEN = request.param
-    return request.param
-
-
-ENGINES = ["legacy", "kit"]
-
-
-@pytest.fixture(params=ENGINES)
-def engine(request: pytest.FixtureRequest, settings) -> str:
-    """`FLOW_MCP_ENGINE` 값(legacy|kit). 두 엔진이 같은 외부 경계(JWKS·시계) 위에서 도는 같은 뷰다."""
-    settings.FLOW_MCP_ENGINE = request.param
-    return request.param

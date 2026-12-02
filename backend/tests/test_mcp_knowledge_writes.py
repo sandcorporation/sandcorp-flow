@@ -26,12 +26,10 @@ from mcp_helpers import (  # noqa: F401 — 픽스처
     post,
     rpc,
     signer,
+    step_up_header,
     tool_text,
 )
 from authkit_fakes import Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 ADMIN_SCOPES = "flow.read flow.write flow.admin"
 ADMIN_TOOLS = ["delete_document", "rebuild_graph", "delete_visitor_memory"]
@@ -244,7 +242,7 @@ def test_flow_write_only_token_is_403_asking_for_flow_admin(signer: Signer, tool
     tenant_as(Membership.ROLE_MEMBER)
     response = post(rpc("tools/call", {"name": tool, "arguments": {}}), mcp_token(signer, scope="flow.read flow.write"))
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.admin"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.admin")
 
 
 @pytest.mark.django_db
@@ -253,7 +251,7 @@ def test_write_tools_need_flow_write(signer: Signer, tool: str) -> None:
     tenant_as(Membership.ROLE_MEMBER)
     response = post(rpc("tools/call", {"name": tool, "arguments": {}}), mcp_token(signer, scope="flow.read"))
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.write"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.write")
 
 
 @pytest.mark.django_db

@@ -28,13 +28,12 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write
     post,
     rpc,
     signer,
+    invalid_fields,
+    step_up_header,
     tool_text,
     write_tool,
 )
 from authkit_fakes import ISSUER, OWNER, Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 
 # ── 보호 리소스 메타데이터 ─────────────────────────────────────────────────────
@@ -105,7 +104,7 @@ def test_token_without_flow_read_is_403(signer: Signer) -> None:
     response = post(rpc("ping"), mcp_token(signer, scope="login"))
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.read"'
+    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.read"'  # 기본 스코프 부족은 뷰의 deny() — 리소스 메타데이터 주소가 안 붙는다
 
 
 @pytest.mark.django_db
@@ -130,7 +129,7 @@ def test_write_tool_without_flow_write_is_403_step_up(signer: Signer, write_tool
     response = post(rpc("tools/call", {"name": write_tool, "arguments": {}}), mcp_token(signer, scope="flow.read"))
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.write"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.write")
 
 
 # ── JSON-RPC 전송 규칙 ──────────────────────────────────────────────────────
@@ -150,22 +149,6 @@ def test_parse_error_is_400_32700(signer: Signer) -> None:
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == -32700
-
-
-@pytest.mark.django_db
-def test_batch_is_rejected(signer: Signer) -> None:
-    response = post([rpc("ping"), rpc("ping", id=2)], mcp_token(signer))
-
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == -32600
-
-
-@pytest.mark.django_db
-def test_body_over_limit_is_413(signer: Signer) -> None:
-    response = post(None, mcp_token(signer), raw=b'{"pad":"' + b"x" * (1024 * 1024) + b'"}')
-
-    assert response.status_code == 413
-    assert response.json()["error"]["code"] == -32600
 
 
 @pytest.mark.django_db
@@ -263,8 +246,7 @@ def test_bad_arguments_are_a_tool_error(signer: Signer, write_tool: str) -> None
 
     body = call(mcp_token(signer), write_tool, {"text": 3})
 
-    assert body["result"]["isError"] is True
-    assert "invalid_arguments" in tool_text(body)
+    assert invalid_fields(body) == {"text": ["invalid_args"]}
 
 
 # ── 테넌트 판정 ──────────────────────────────────────────────────────────────

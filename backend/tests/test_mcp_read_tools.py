@@ -17,7 +17,8 @@ from apps.escalation.models import Escalation
 from apps.rag.graph_store import GraphStore
 from apps.rag.models import Document
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
     flow_validator,
@@ -28,9 +29,6 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     tool_text,
 )
 from authkit_fakes import Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 READ_TOOLS = ["list_documents", "search_knowledge", "list_sessions", "get_session"]
 
@@ -182,8 +180,7 @@ def test_search_knowledge_caps_top_k_and_relations(signer: Signer) -> None:
 @pytest.mark.django_db
 def test_search_knowledge_rejects_oversized_top_k(signer: Signer) -> None:
     member()
-    body = call(readonly_token(signer), "search_knowledge", {"query": "x", "top_k": 99})
-    assert body["result"]["isError"] or "error" in body
+    assert invalid_fields(call(readonly_token(signer), "search_knowledge", {"query": "x", "top_k": 99})) == {"top_k": ["invalid_args"]}
 
 
 # ── list_sessions ─────────────────────────────────────────────────────────────
