@@ -62,6 +62,22 @@ class ChatSession(models.Model):
             elif not FlowVersion.objects.for_tenant(self.tenant_id).filter(pk=self.flow_version_id).exists():
                 raise ValueError("다른 테넌트의 Flow Version에 대화를 고정할 수 없습니다")
         super().save(*args, **kwargs)
+        if self.is_hitl or self.ended_at is not None:
+            self._cut_ai_stream()
+
+    def _cut_ai_stream(self) -> None:
+        """사람이 넘겨받았거나 끝난 상담(#568) — 이미 돌고 있는 AI 턴의 발행을 끊는다. ``save`` 에 두어 넘겨받기·AI 넘김·
+        끝내기 어느 길도 빠지지 않는다(이 칸들을 ``QuerySet.update`` 로 쓰지 않는다).
+
+        커밋 전에 한 번(커밋 직후의 발행을 막는다), 커밋 뒤에 한 번(커밋 전에 조회해 옛 상태를 본 턴을 끊는다).
+        """
+        from django.db import transaction
+
+        from apps.chat.sse import close_ai_stream
+
+        sid = str(self.id)
+        close_ai_stream(sid)
+        transaction.on_commit(lambda: close_ai_stream(sid))
 
     def pin_flow_version(self) -> None:
         """세션의 흐름(없으면 그때의 기본 흐름)이 지금 배포한 버전에 고정한다(저장은 부르는 쪽). 고를 흐름이 없으면 그대로."""

@@ -28,6 +28,8 @@ class User(models.Model):
     name = models.CharField(max_length=255, null=True, blank=True)
     email = models.CharField(max_length=320, null=True, blank=True)
     email_verified = models.BooleanField(null=True, blank=True)
+    trial_granted_at = models.DateTimeField(null=True, blank=True)
+    """무료 AI 대화(``TRIAL_TURNS``)를 받은 때(#570) — 계정마다 처음 만든 조직 한 번뿐. 비어 있으면 아직 받지 않았다."""
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

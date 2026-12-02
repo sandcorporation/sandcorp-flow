@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from asgiref.sync import sync_to_async
+from tests.utils import capture_ai_publishes
 
 adb = sync_to_async
 
@@ -315,17 +316,13 @@ def test_embedding_call_inside_a_node_is_reported_to_the_node_and_rollup_once(op
 
 async def _fallback_turn_counts(tenant, monkeypatch) -> tuple[int, int, int, list[str]]:
     """근거가 모자란 위젯 한 턴을 돌려 (Provider 챗 요청 수, ai_answer calls 수, chat 롤업 request_count, 흘린 토큰)을 센다."""
-    from apps.agent import nodes
     from apps.flows.chat_turn import run_chat_turn_async
     from apps.flows.models import DecisionTrace
     from apps.usage.models import TokenUsage
 
     tokens: list[str] = []
 
-    async def _atok(_sid: str, text: str) -> None:
-        tokens.append(text)
-
-    monkeypatch.setattr(nodes, "apublish_token", _atok)
+    capture_ai_publishes(monkeypatch, tokens)
     _OpenAIStub.context_sufficient = False
     session = await adb(_session)(tenant)
     await run_chat_turn_async(session, "배송은 얼마나 걸려요?")

@@ -158,11 +158,11 @@ def test_token_is_taken_as_sent_without_trimming(signer: Signer) -> None:  # noq
 
 
 def test_base_scope_missing_403(signer: Signer) -> None:  # noqa: F811
-    """S5b — `flow.read`가 없으면 아무 POST도 도구 단계 전에 403."""
+    """S5b — `flow.read`가 없으면 아무 POST도 도구 단계 전에 403. 본문은 필요한 스코프를 담은 JSON-RPC 오류다(#566)."""
     response = _list(mcp_token(signer, scope="flow.write"))
 
     assert response.status_code == 403
-    assert response.json() == {"error": "forbidden"}
+    assert response.json()["error"]["data"] == {"error": "insufficient_scope", "scope": "flow.read"}
     assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.read"'
 
 

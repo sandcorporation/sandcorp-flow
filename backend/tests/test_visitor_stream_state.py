@@ -75,6 +75,35 @@ async def test_reconnect_after_agent_takeover_says_the_agent_joined(client, tena
     assert (await _connected(tenant, "v-529-takeover"))["agent_joined"] is True
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_reconnect_to_a_session_taken_over_before_any_message_says_it_is_hitl(client, tenant_with_key):
+    """방문자가 아무 말도 하기 전에 상담원이 넘겨받은 세션 — 기록이 없어도 사람 상담 상태를 싣는다(#585)."""
+    from apps.chat.models import ChatSession
+    from apps.tenants.models import TenantConfig
+
+    tenant, _ = tenant_with_key
+    await sync_to_async(TenantConfig.objects.update_or_create)(
+        tenant_id=tenant.id, defaults={"welcome_message": "어서 오세요"})
+    first = await _connected(tenant, "v-585")
+    assert first["welcome_message"] == "어서 오세요" and "is_hitl" not in first
+
+    def _take_over():
+        member = make_membership(tenant, "member", name="상담원")
+        session = ChatSession.objects.get(tenant_id=tenant.id, visitor_id="v-585")
+        res = client.post(
+            f"/api/tenant/sessions/{session.id}/takeover", HTTP_AUTHORIZATION=f"Bearer {member_token(member)}"
+        )
+        assert res.status_code == 200, res.content
+
+    await sync_to_async(_take_over)()
+    again = await _connected(tenant, "v-585")
+
+    assert again["session_id"] == first["session_id"]
+    assert again["is_hitl"] is True and again["agent_joined"] is True
+    assert again["history"] == []  # 위젯은 history 가 있는 connected 에서 상담 상태를 읽는다
+    assert "welcome_message" not in again
+
+
 def _event(pubsub, kind: str) -> dict:
     from tests.utils import get_redis_message
 

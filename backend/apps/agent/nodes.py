@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from apps.agent import llm as llm_boundary
 from apps.agent.providers import get_chat_provider
-from apps.chat.sse import apublish_token, apublish_done
+from apps.chat.sse import aai_stream_epoch, apublish_if_current
 
 if TYPE_CHECKING:
     from apps.agent.providers import EmbeddingProvider
@@ -263,59 +263,48 @@ def _scope_gate(state: dict, in_scope: bool, model_response: str) -> tuple:
     )
 
 
-STREAM_RECHECK_SECONDS = 0.25  # 토큰을 내는 동안 상담 상태를 다시 보는 간격(토큰마다 DB 를 치지 않는다)
+async def _stream_epoch(state: dict, sid: str) -> str | None:
+    """이 호출이 발행에 쓸 스트림 세대 — 끝난 상담이거나 사람이 넘겨받았으면 None(#528, #568).
 
-
-async def _stream_open(state: dict, sid: str) -> bool:
-    """이 턴의 AI 토큰을 방문자 스트림에 내도 되는가 — 끝난 상담이거나 사람이 넘겨받았으면 아니다(#528).
-
-    턴이 시작된 뒤(느린 답을 기다리는 사이) 상담원이 넘겨받거나 끝낼 수 있어 첫 토큰 전에 한 번 더 본다.
-    이후에는 ``STREAM_RECHECK_SECONDS`` 마다 다시 본다. 한 번 닫히면 이 턴에서는 다시 열지 않는다.
+    첫 발행 앞에서 한 번만 정한다: 세대를 **먼저** 읽고 상담 상태를 조회한다. 그 뒤에 넘겨받거나 끝내면 세대가 올라가
+    ``apublish_if_current`` 가 막으므로 토큰마다 DB 를 치지 않는다. 한 번 닫히면 다시 열지 않는다.
     """
-    import time
-
     from django.db.models import Q
 
     from apps.chat.models import ChatSession
 
-    if state.get("_stream_closed"):
-        return False
-    now = time.monotonic()
-    checked_at = state.get("_stream_checked_at")
-    if checked_at is not None and now - checked_at < STREAM_RECHECK_SECONDS:
-        return True
-    state["_stream_checked_at"] = now
-    closed = await ChatSession.objects.filter(id=sid).filter(Q(ended_at__isnull=False) | Q(is_hitl=True)).aexists()
-    if closed:
-        state["_stream_closed"] = True
-    return not closed
+    if "_stream_epoch" not in state:
+        epoch = await aai_stream_epoch(sid)
+        closed = await ChatSession.objects.filter(id=sid).filter(Q(ended_at__isnull=False) | Q(is_hitl=True)).aexists()
+        state["_stream_epoch"] = None if closed else epoch
+    return state["_stream_epoch"]
+
+
+async def _publish_ai(state: dict, sid: str, payload: dict[str, str]) -> None:
+    """AI 의 발행(token·done)은 모두 여기를 지난다."""
+    epoch = await _stream_epoch(state, sid)
+    if epoch is not None and not await apublish_if_current(sid, epoch, payload):
+        state["_stream_epoch"] = None
 
 
 async def _emit(state: dict, sid: str, text: str) -> None:
     """방문자 스트림에 토큰을 낸다. 뒤에 출력 가드레일이 붙은 AI 답변(``hold_stream``)은 내지 않고 모아 둔다(#26).
     끝났거나 사람이 넘겨받은 상담에는 내지 않는다(#528)."""
-    if not state.get("hold_stream") and await _stream_open(state, sid):
-        await apublish_token(sid, text)
-
-
-async def session_ended(sid: str) -> bool:
-    """상담이 이미 끝났는가(``ended_at``, #488) — 끝난 세션에는 AI 답을 더 내지 않는다."""
-    from apps.chat.models import ChatSession
-
-    return await ChatSession.objects.filter(id=sid, ended_at__isnull=False).aexists()
+    if not state.get("hold_stream"):
+        await _publish_ai(state, sid, {"type": "token", "content": text})
 
 
 async def _emit_done(state: dict, sid: str) -> None:
-    if not state.get("hold_stream") and not state.get("_stream_closed") and not await session_ended(sid):
-        await apublish_done(sid)
+    if not state.get("hold_stream"):
+        await _publish_ai(state, sid, {"type": "done"})
 
 
 async def publish_answer(sid: str, text: str) -> None:
-    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다. 끝난 상담이면 내지 않는다(#488)."""
-    if await session_ended(sid):
-        return
-    await apublish_token(sid, text)
-    await apublish_done(sid)
+    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다. 흘리는 답과 같은 규약이다 —
+    끝났거나 사람이 넘겨받은 상담에는 내지 않는다(#488, #568)."""
+    turn: dict = {}
+    await _emit(turn, sid, text)
+    await _emit_done(turn, sid)
 
 
 async def _aoneshot_route(state: dict, schema) -> tuple:

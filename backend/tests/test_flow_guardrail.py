@@ -4,6 +4,7 @@ import uuid
 import pytest
 from asgiref.sync import sync_to_async
 
+from tests.utils import capture_ai_publishes
 from tests.test_llm_usage_wire import (  # noqa: F401 — 실제 LLM 경계 + OpenAI 호환 대역 픽스처와 상수를 재사용
     COMPLETION_TOKENS,
     GPT_4O_MINI_COST,
@@ -83,18 +84,10 @@ def _input_flow(guard_config):
 @pytest.fixture
 def visitor_wire(monkeypatch):
     """방문자 SSE에 나가는 토큰·done을 순서대로 기록한다(Redis 발행 경계)."""
-    from apps.agent import nodes
 
     wire = {"tokens": [], "done": 0}
 
-    async def _tok(sid, content):
-        wire["tokens"].append(content)
-
-    async def _done(sid):
-        wire["done"] += 1
-
-    monkeypatch.setattr(nodes, "apublish_token", _tok)
-    monkeypatch.setattr(nodes, "apublish_done", _done)
+    capture_ai_publishes(monkeypatch, wire["tokens"], lambda: wire.__setitem__("done", wire["done"] + 1))
     return wire
 
 

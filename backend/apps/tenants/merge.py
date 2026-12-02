@@ -144,5 +144,8 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
     if source_operator is not None:
         source_operator.user = target
         source_operator.save(update_fields=["user"])
+    if source.trial_granted_at is not None and target.trial_granted_at is None:  # 합쳐도 무료 대화를 새로 받지 않는다(#570)
+        target.trial_granted_at = source.trial_granted_at
+        target.save(update_fields=["trial_granted_at", "updated_at"])
     source.delete()
     return report

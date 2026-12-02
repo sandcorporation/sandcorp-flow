@@ -11,6 +11,7 @@ import secrets
 import uuid
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from apps.tenants.models import Membership, Operator, RefreshToken
@@ -66,14 +67,23 @@ def rotate(raw: str, *, check=None):
 
     거절이면 토큰을 `used` 로 만들지 않고 SubjectRefused(code) 를 던진다 — 정지 조직에서 새로고침을
     되풀이해도 「재사용(도난 정황)」으로 family 가 폐기되지 않고 같은 사유가 계속 나온다.
+
+    검사·소비·발급은 토큰 행을 잠근 한 트랜잭션이다(#569) — 같은 토큰의 겹친 요청은 앞 것이 끝난 뒤 「이미 씀」을 읽는다.
     """
-    row = RefreshToken.objects.select_related("operator", "membership__tenant").filter(token_hash=_hash(raw)).first()
-    if row is None or row.revoked:
-        raise RefreshRejected()
-    if row.used:
-        # 이미 회전된 토큰이 다시 왔다 = 도난 정황 → family 전체 폐기
-        revoke_family(row.family_id)
-        raise RefreshRejected()
+    with transaction.atomic():
+        row = (RefreshToken.objects.select_related("operator", "membership__tenant")
+               .select_for_update(of=("self",)).filter(token_hash=_hash(raw)).first())
+        if row is None or row.revoked:
+            raise RefreshRejected()
+        if not row.used:
+            return _consume_and_issue(row, check)
+    # 이미 회전된 토큰이 다시 왔다 = 도난 정황 → family 전체 폐기. 위 트랜잭션 밖에서 한다(폐기가 예외에 되돌려지지 않고,
+    # 이 행 잠금을 쥔 채 family 를 잠가 다른 재사용 요청과 맞물리지 않게).
+    revoke_family(row.family_id)
+    raise RefreshRejected()
+
+
+def _consume_and_issue(row: RefreshToken, check):
     if timezone.now() > row.family_expires_at:
         # 절대 14일 캡 경과 — 회전이 이 시계를 밀지 않으므로 탈취자도 여기서 멈춘다
         raise RefreshRejected()
@@ -87,12 +97,22 @@ def rotate(raw: str, *, check=None):
     return subject, new_raw
 
 
+def _revoke(**which) -> None:
+    """살아 있는 행을 먼저 잠근 뒤 **다시 읽어** 폐기한다 — 회전이 도는 중이면 끝나길 기다려 그 새 토큰까지 지운다(#569).
+    잠그는 순서는 pk 로 고정한다(폐기끼리 맞물리지 않게).
+    """
+    live = RefreshToken.objects.filter(revoked=False, **which)
+    with transaction.atomic():
+        list(live.select_for_update().order_by("pk").values_list("pk", flat=True))
+        live.update(revoked=True)
+
+
 def revoke_family(family_id) -> None:
-    RefreshToken.objects.filter(family_id=family_id, revoked=False).update(revoked=True)
+    _revoke(family_id=family_id)
 
 
 def revoke_all(subject) -> None:
-    RefreshToken.objects.filter(revoked=False, **_subject_kwargs(subject)).update(revoked=True)
+    _revoke(**_subject_kwargs(subject))
 
 
 def revoke_session(raw: str) -> None:

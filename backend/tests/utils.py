@@ -64,3 +64,17 @@ def member_token(membership):
     from apps.tenants.auth import create_member_access_token
 
     return create_member_access_token(membership)
+
+
+def capture_ai_publishes(monkeypatch, tokens: list | None = None, on_done=None) -> None:
+    """AI 의 발행(token·done)을 Redis 로 내지 않고 받아 적는다. 토큰은 ``tokens`` 에, done 은 ``on_done()`` 으로."""
+    from apps.agent import nodes
+
+    async def _publish(_sid, _epoch, payload) -> bool:
+        if payload["type"] == "token" and tokens is not None:
+            tokens.append(payload["content"])
+        elif payload["type"] == "done" and on_done is not None:
+            on_done()
+        return True
+
+    monkeypatch.setattr(nodes, "apublish_if_current", _publish)

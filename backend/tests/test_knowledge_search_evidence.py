@@ -65,6 +65,37 @@ async def test_knowledge_search_record_names_the_documents_it_found(tenant_with_
     assert output["entities"] == len(found) == 3 and output["relations"] == 1  # 엔티티와 관계를 나눠 센다
     assert output["chunks"] == output["entities"] + output["relations"]  # 상위 N건보다 많아 보이던 까닭
     assert search["record"]["reason"] == "찾은 지식 3건(이어진 관계 1건 포함)"
+    # 근거마다 순위·출처·점수(#567) — rank 는 모델에 건넨 순서, 의미 검색 순위·유사도는 검색이 낸 값
+    assert [f["rank"] for f in found] == [1, 2, 3]
+    assert all(f["sources"] == ["vector"] for f in found)  # 질문 문장 전체는 어느 이름·설명에도 들어 있지 않다
+    assert sorted(f["vector_rank"] for f in found) == [1, 2, 3]
+    by_vector_rank = sorted(found, key=lambda f: f["vector_rank"])
+    assert [f["similarity"] for f in by_vector_rank] == sorted((f["similarity"] for f in found), reverse=True)
+    assert all(-1 <= f["similarity"] <= 1 for f in found)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_hit_found_one_way_only_says_so_and_carries_no_made_up_score(tenant_with_key, fake_chat_llm):
+    from apps.rag import services
+    from apps.rag.graph_store import GraphStore
+
+    tenant, _ = tenant_with_key
+    _two_documents(tenant)
+    GraphStore(str(tenant.id)).upsert_mention("manual:영업 시간", "영업 시간", "policy", "평일 낮")  # 임베딩 없음
+
+    def found_for(query: str, top_k: int) -> dict:
+        hits = services.local_search(tenant.id, query, top_k=top_k)
+        return {f["text"].split(":")[0]: f for f in services.hits_as_evidence(hits)["found"]}
+
+    graph_only = found_for("영업 시간", 1)["영업 시간"]
+    assert graph_only["sources"] == ["graph"]
+    assert graph_only["vector_rank"] is None and graph_only["similarity"] is None
+
+    both = found_for("환불 기한", 3)["환불 기한"]
+    assert both["sources"] == ["graph", "vector"] and both["vector_rank"]
+
+    vector_only = found_for("zzz qqq", 3)
+    assert vector_only and all(f["sources"] == ["vector"] and f["vector_rank"] for f in vector_only.values())
 
 
 @pytest.mark.django_db(transaction=True)

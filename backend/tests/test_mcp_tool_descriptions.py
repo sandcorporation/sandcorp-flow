@@ -65,7 +65,7 @@ def test_tool_descriptions_use_the_words_the_screen_uses():
     """모델이 사용자에게 옮겨 말하는 글이라 화면에서 쓰는 낱말을 쓴다 — 테넌트·노드·턴·임베드·웹훅·Admin 은 쓰지 않는다(#531)."""
     import re
 
-    old = re.compile(r"(?<![가-힣])(테넌트|노드|턴|임베드|웹훅)|Admin")
+    old = re.compile(r"(?<![가-힣])(테넌트|노드|턴|임베드|웹훅)|Admin|Provider")
     for tool in registry.all_tools():
         found = old.search(tool.description)
         assert found is None, f"{tool.name}: {found.group(0)}"
@@ -92,5 +92,4 @@ def test_member_rejection_names_the_role_in_screen_words(tenant_with_key):
         require_tool_permission(member, FLOW_DEPLOY)
 
     assert caught.value.code == "admin_required"
-    assert "관리자만 쓸 수 있는 도구입니다" in caught.value.message and "내 역할: 팀원" in caught.value.message
-    assert "Admin" not in caught.value.message
+    assert caught.value.message == "관리자만 쓸 수 있는 도구입니다. 내 역할: 팀원"  # 내부 권한 이름(flow.*)은 로그에만(#566)

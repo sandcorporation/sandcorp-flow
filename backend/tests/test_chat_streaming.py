@@ -6,17 +6,13 @@ LLM은 결정적 Fake(conftest fake가 astream_structured로 제어필드 먼저
 import pytest
 from asgiref.sync import sync_to_async
 
+from tests.utils import capture_ai_publishes
+
 adb = sync_to_async
 
 
 def _capture_publish(monkeypatch, tokens, dones):
-    from apps.agent import nodes
-    async def _atok(sid, content):
-        tokens.append(content)
-    async def _adone(sid):
-        dones["n"] += 1
-    monkeypatch.setattr(nodes, "apublish_token", _atok)
-    monkeypatch.setattr(nodes, "apublish_done", _adone)
+    capture_ai_publishes(monkeypatch, tokens, lambda: dones.__setitem__("n", dones["n"] + 1))
 
 
 # ── 구조화 출력 스트리밍 회귀 가드 ──────────────────────────────────────────────

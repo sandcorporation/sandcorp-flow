@@ -85,7 +85,7 @@ test.describe('Widget 다시 연결·초점(#579)', () => {
       await expect(page.getByRole('heading', { level: 1 }).locator('..')).toContainText('AI 상담')
       await textbox.fill('안녕하세요')
       await textbox.press('Enter')
-      await expect(page.getByRole('log').locator('[data-role="assistant"]')).toContainText('무엇을 도와드릴까요')
+      await expect(page.getByRole('log').locator('[data-role="assistant"]')).toContainText('궁금한 점을 조금 더 알려 주세요')
       if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/579-reconnect-desktop.png` })
     } finally {
       proxy.close()

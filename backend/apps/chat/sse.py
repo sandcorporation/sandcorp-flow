@@ -1,9 +1,12 @@
 import asyncio
 import json
+import logging
 from typing import Any
 
 import redis
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 def get_redis_client() -> redis.Redis:
@@ -86,6 +89,51 @@ async def apublish_error(session_id: str, message: str) -> None:
     r = get_async_redis_client()
     try:
         await r.publish(f"session:{session_id}", json.dumps({"type": "error", "message": message}))
+    finally:
+        await r.aclose()
+
+
+# ── AI 스트림 세대(#568) ──
+# 상담원이 넘겨받거나 상담이 끝나면 세대를 올린다(``ChatSession.save``). 돌고 있는 AI 턴의 발행은 상태를 조회한 때의
+# 세대가 그대로일 때만 나간다 — 비교와 발행이 Redis 안에서 한 번에 일어나 그 사이에 끼어들 틈이 없다.
+_AI_EPOCH_TTL_SECONDS = 24 * 60 * 60  # 한 AI 턴보다 훨씬 길면 된다
+_PUBLISH_IF_CURRENT = (
+    "if (redis.call('get', KEYS[1]) or '0') ~= ARGV[1] then return 0 end "
+    "redis.call('publish', KEYS[2], ARGV[2]) return 1"
+)
+
+
+def _ai_epoch_key(session_id: str) -> str:
+    return f"session:{session_id}:ai-epoch"
+
+
+def close_ai_stream(session_id: str) -> None:
+    """이미 돌고 있는 AI 턴의 발행을 끊는다. Redis 가 안 닿으면 발행도 안 되므로 기록만 하고 넘긴다."""
+    try:
+        with get_redis_client().pipeline() as pipe:
+            pipe.incr(_ai_epoch_key(session_id))
+            pipe.expire(_ai_epoch_key(session_id), _AI_EPOCH_TTL_SECONDS)
+            pipe.execute()
+    except redis.RedisError:
+        logger.warning("AI 스트림 세대를 올리지 못했습니다(session=%s)", session_id, exc_info=True)
+
+
+async def aai_stream_epoch(session_id: str) -> str:
+    r = get_async_redis_client()
+    try:
+        value = await r.get(_ai_epoch_key(session_id))
+        return value.decode() if value else "0"
+    finally:
+        await r.aclose()
+
+
+async def apublish_if_current(session_id: str, epoch: str, payload: dict[str, str]) -> bool:
+    """세대가 ``epoch`` 그대로면 발행하고 True. 올라갔으면(넘겨받음·끝남) 아무것도 내지 않고 False."""
+    r = get_async_redis_client()
+    try:
+        sent = await r.eval(  # pyright: ignore[reportGeneralTypeIssues]
+            _PUBLISH_IF_CURRENT, 2, _ai_epoch_key(session_id), f"session:{session_id}", epoch, json.dumps(payload))
+        return bool(sent)
     finally:
         await r.aclose()
 

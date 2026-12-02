@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from asgiref.sync import sync_to_async
 from pydantic import BaseModel, Field
 
@@ -17,6 +19,9 @@ from apps.tenants.members import active_memberships
 from apps.tenants.permissions import FLOW_EDIT, has_permission
 from apps.tenants.models import Membership, User
 from sandcorp_authkit.tokens import AccessToken
+
+
+logger = logging.getLogger(__name__)
 
 
 class TenantArgs(BaseModel):
@@ -82,7 +87,9 @@ def require_tool_permission(membership: Membership, permission: str | None) -> N
     """비트가 없으면 거부. 지금 Member에게 없는 비트는 모두 Admin 전용(ADMIN_ONLY)이라 코드는 `admin_required`로 둔다
     (#74부터 클라이언트·시험이 읽는 코드). 멤버별 비트 세분화가 오면 이름을 다시 본다."""
     if permission is not None and not has_permission(membership, permission):
+        # 어느 권한 비트였는지는 로그에만 — 사람이 읽는 문구에는 역할만 낸다(#566)
+        logger.info("mcp tool denied: permission=%s role=%s tenant=%s", permission, membership.role, membership.tenant_id)
         raise ToolError(
             "admin_required",
-            f"관리자만 쓸 수 있는 도구입니다(권한 {permission}). 내 역할: {_ROLE_NAMES.get(membership.role, membership.role)}",
+            f"관리자만 쓸 수 있는 도구입니다. 내 역할: {_ROLE_NAMES.get(membership.role, membership.role)}",
         )
