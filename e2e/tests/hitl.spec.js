@@ -175,3 +175,19 @@ test.describe('HITL 전체 플로우', () => {
     visitor.close()
   })
 })
+
+test.describe('HITL 대기 배지(#467)', () => {
+  test('방문자가 사람을 찾으면 다른 화면에서도 메뉴 배지가 1이 된다', async ({ page }) => {
+    // 시험마다 새 조직 — 다른 시험의 대기 상담이 수를 바꾸지 않는다.
+    const t = await setupHitlTest()
+    await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/config')
+    await expect(page.getByRole('link', { name: '설정' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /대기 \d+건/ })).toHaveCount(0)
+
+    const visitor = await openVisitor(t.slug)
+    await visitor.say('상담원 연결해 주세요')
+
+    await expect(page.getByRole('link', { name: /대기 1건/ })).toBeVisible()
+    visitor.close()
+  })
+})
