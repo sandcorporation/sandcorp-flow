@@ -102,6 +102,17 @@ describe('Landing (흐름 챗봇 소개)', () => {
     expect(container.querySelector('main')!.textContent).not.toMatch(/\S+@\S+\.\S+/)
   })
 
+  it('템플릿 이름이 체험에서 열리는 흐름 이름과 같고 설명 문장이 없다 (#550)', () => {
+    const { container } = render(<Landing />)
+    const sec = screen.getByRole('region', { name: '템플릿으로 바로 체험' })
+    const titles = within(sec).getAllByRole('link').map(a => a.querySelector('.row-title')!.textContent)
+    expect(titles).toEqual(['Sandcorp 홈 상담 에이전트', '쇼핑몰 배송·반품 상담', '학원 수강 상담·레벨 테스트 예약'])
+    const main = container.querySelector('main')!.textContent ?? ''
+    expect(main).not.toContain('골라서 열면 그 흐름이')
+    expect(main).not.toContain('손님은 이런 챗봇과 대화합니다')
+    expect(main).not.toContain('쇼핑몰 고객 지원')
+  })
+
   it('옛 챗 데모·지식그래프 데모가 없다', () => {
     const { container } = render(<Landing />)
     expect(container.querySelector('[data-testid="hero-demo"]')).toBeNull()

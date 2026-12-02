@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { resolveTenant, realTransport } from './transport'
+import { resolveTenant, resolveWidget, realTransport } from './transport'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -17,6 +17,22 @@ describe('resolveTenant — 배포 전 흐름(#463)', () => {
   ])('%s', async (_, response, expected) => {
     vi.stubGlobal('fetch', vi.fn(async () => response))
     expect(await resolveTenant('shop', '')).toBe(expected)
+  })
+})
+
+describe('resolveWidget — 가게 이름·신원 확인 여부(#549)', () => {
+  it('brand_name·identity_required 를 그대로 싣고, 칸이 없으면 빈 이름·거짓이다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ brand_name: '봄 카페', ready: true, identity_required: true })))
+    expect(await resolveWidget('shop')).toEqual({ result: 'valid', brandName: '봄 카페', identityRequired: true })
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ready: true })))
+    expect(await resolveWidget('shop')).toEqual({ result: 'valid', brandName: '', identityRequired: false })
+  })
+
+  it('404·망 오류에는 값이 없다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({}, 404)))
+    expect(await resolveWidget('shop')).toEqual({ result: 'notfound', brandName: '', identityRequired: false })
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+    expect((await resolveWidget('shop')).result).toBe('error')
   })
 })
 
