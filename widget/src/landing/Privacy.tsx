@@ -10,7 +10,7 @@ const REVISIONS = [
   { date: '2026. 12. 3.', note: '계정 항목에서 비밀번호 저장 문구 삭제, 표현 정리' },
 ]
 
-// 개인정보처리방침 — 표준 템플릿(개인정보보호법 기준)에 플랫폼 특성을 반영. 시행 전 법률 검토 권장.
+// 개인정보처리방침 — 개인정보보호법 기준에 플랫폼 특성을 반영.
 export default function Privacy() {
   const tel = landingTel()
   return (
@@ -21,7 +21,6 @@ export default function Privacy() {
       <main className="container doc">
         <h1>개인정보처리방침</h1>
         <p className="doc-meta">시행일: 2026. 6. 24. (최근 개정: {REVISIONS[REVISIONS.length - 1].date})</p>
-        <p className="doc-note">본 방침은 표준 템플릿이며, 실제 시행 전 법률 전문가의 검토를 권장합니다.</p>
 
         <p>{BUSINESS.name}(이하 ‘회사’)은 「개인정보 보호법」 등 관련 법령을 준수하며, 정보주체의
         개인정보를 보호하기 위해 다음과 같은 처리방침을 둡니다.</p>

@@ -4,7 +4,7 @@ import ThemeToggle from './ThemeToggle'
 import { BUSINESS } from './business'
 import { PRICING_ROWS } from './pricing'
 
-// 이용약관 — 표준 템플릿. 시행 전 법률 검토 권장.
+// 이용약관.
 export default function Terms() {
   return (
     <div className="landing">
@@ -14,7 +14,6 @@ export default function Terms() {
       <main className="container doc">
         <h1>이용약관</h1>
         <p className="doc-meta">시행일: 2026. 6. 24.</p>
-        <p className="doc-note">본 약관은 표준 템플릿이며, 실제 시행 전 법률 전문가의 검토를 권장합니다.</p>
 
         <h2>제1조 (목적)</h2>
         <p>본 약관은 {BUSINESS.name}(이하 ‘회사’)가 제공하는 AI 챗봇 서비스(이하 ‘서비스’)의 이용 조건과 절차, 회사와 이용자의 권리·의무를 규정함을 목적으로 합니다.</p>
