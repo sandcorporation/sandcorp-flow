@@ -1,7 +1,7 @@
 const { test, expect, request } = require('@playwright/test')
 const fs = require('fs')
 const path = require('path')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -45,7 +45,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
     await expect(page.getByText(/공개 주소를 먼저 정하고 저장/)).toBeVisible()
     await expect(page.getByTestId('embed-code')).toHaveCount(0)
 
-    const slug = `embed-e2e-${Date.now()}`
+    const slug = uniqueSlug('embed-e2e')
     await page.getByLabel('조직 공개 주소').fill(slug)
     await page.getByRole('button', { name: '공개 주소 저장' }).click()
     await expect(page.getByTestId('embed-code')).toContainText(`/chatbot/${slug}/`)

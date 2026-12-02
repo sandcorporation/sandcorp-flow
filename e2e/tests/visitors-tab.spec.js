@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -12,7 +12,7 @@ async function setup() {
   const agentToken = tenant.token
 
   // 공개 슬러그 설정 — 방문자는 slug로 챗 스트림에 연결한다(ADR-0011, embed_token 폐지)
-  const slug = `vis-e2e-${Date.now()}`
+  const slug = uniqueSlug('vis-e2e')
   await api.patch('/api/tenant/slug/', {
     headers: { Authorization: `Bearer ${agentToken}` },
     data: { slug },

@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant } = require('./memberToken')
+const { provisionTenant, uniqueSlug } = require('./memberToken')
 
 // 한 테넌트의 두 흐름을 서로 다른 키 주소로 붙인다(#250, 우산 #245 E5 종합): 각자 다른 답을 하고, 대화(세션)는 따로이고,
 // 기존 주소(/chatbot/<slug>/)는 기본 흐름이 답한다. 준비(조직·흐름·배포·켬)는 화면이 아니라 API 로 한다 — 시험당 3초(#257).
@@ -32,7 +32,7 @@ async function deployedFlow(api, name, message) {
 async function prepare(name) {
   const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true })
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `ov-${Date.now()}`
+  const slug = uniqueSlug('ov')
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const spring = await deployedFlow(api, '봄 이벤트', SPRING)
   const refund = await deployedFlow(api, '환불 안내', REFUND)

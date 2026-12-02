@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 const { settled } = require('./settle')
 
 // 대화 목록·방문자 세션·사람 넘김의 흐름 칸과 필터(#249, 우산 #245 E4).
@@ -20,7 +20,7 @@ const graph = {
 async function prepare(name) {
   const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true })
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `sf-${Date.now()}`
+  const slug = uniqueSlug('sf')
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const flows = []
   for (const flowName of ['봄 이벤트', '환불 안내']) {

@@ -25,6 +25,7 @@ from django.conf import settings
 from django.db import models, transaction
 
 from apps.tenants.models import Membership, Operator, RefreshToken, User
+from apps.tenants.refresh_tokens import revoke_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -94,13 +95,12 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
         return MergeReport("refused_from_owner", dry_run=dry_run)
 
     source_memberships = Membership.objects.filter(user=source)
-    open_refresh = RefreshToken.objects.filter(membership__in=source_memberships, revoked=False)
-    refresh_count = open_refresh.count()
+    refresh_count = RefreshToken.objects.filter(membership__in=source_memberships, revoked=False).count()
 
     if target is None:
         report = MergeReport("renamed", moved={"users.sub": 1}, refresh_revoked=refresh_count, dry_run=dry_run)
         if not dry_run:
-            open_refresh.update(revoked=True)
+            revoke_memberships(source_memberships)
             source.sub = to_sub
             if to_sub == settings.AUTH_OWNER_SUB:
                 source.acct = User.Acct.OWNER
@@ -115,7 +115,7 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
     overlapping = {m.id: target_tenants[m.tenant_id] for m in source_memberships if m.tenant_id in target_tenants}
 
     if not dry_run:
-        open_refresh.update(revoked=True)  # 멤버십을 옮기기 전에 — 옮긴 뒤엔 이 질의가 from 멤버십을 못 찾는다
+        revoke_memberships(source_memberships)  # 멤버십을 옮기기 전에 — 옮긴 뒤엔 이 질의가 from 멤버십을 못 찾는다
     moved: dict[str, int] = {}
     for fk in _user_relations():
         # 기본 QuerySet으로 — FlowVersion은 `update()`를 막는다(내용 불변). 작성자 FK만 옮기는 것은 사용자를 지울 때

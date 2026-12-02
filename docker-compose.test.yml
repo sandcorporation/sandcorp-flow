@@ -289,6 +289,10 @@ services:
   e2e:
     build:
       context: ./e2e
+    # headless chromium 의 프로필·공유 메모리(--disable-dev-shm-usage)·Playwright 아티팩트가 /tmp 에 쌓인다. 디스크에 두면
+    # 한 판에 수백 MB 를 써서, IO 가 느리거나 묶인 머신에서는 브라우저가 쓰기에 막혀 3초 한도를 넘긴다 — 메모리에 둔다.
+    tmpfs:
+      - /tmp
     environment:
       ADMIN_URL: http://admin-e2e:5174
       WIDGET_URL: http://widget-e2e:5173

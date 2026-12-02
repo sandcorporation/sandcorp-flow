@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 const { settled } = require('./settle')
 
 // 흐름별 임베드 관리(#247, ADR-0034): admin 흐름 목록의 「임베드」 패널로 켜고, 코드를 복사하고, 기본 흐름을 바꾼다.
@@ -22,7 +22,7 @@ const graphSaying = (message) => ({
 async function prepare(name, { deploy = true } = {}) {
   const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true })
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `fe-${Date.now()}`
+  const slug = uniqueSlug('fe')
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const flow = await (await api.post('/api/tenant/flows/', { data: { name: '봄 이벤트' } })).json()
   expect((await api.put(`/api/tenant/flows/${flow.id}/draft/`, { data: { graph: graphSaying(SPRING) } })).ok()).toBeTruthy()

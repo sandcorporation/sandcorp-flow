@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -27,7 +27,7 @@ async function setupHitlTest() {
   })
 
   // 공개 슬러그 설정 — 방문자는 /chatbot/{slug}/로 위젯에 연결한다(ADR-0011, embed_token 폐지)
-  const slug = `hitl-e2e-${Date.now()}`
+  const slug = uniqueSlug('hitl-e2e')
   await api.patch('/api/tenant/slug/', {
     headers: { Authorization: `Bearer ${agentToken}` },
     data: { slug },
