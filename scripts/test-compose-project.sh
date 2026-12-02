@@ -51,6 +51,16 @@ given="$(COMPOSE_PROJECT_NAME=mine run_in a bash scripts/test.sh)"
 check 'COMPOSE_PROJECT_NAME 을 주면 그것' 'mine|mine-backend-e2e:local' "$given"
 check 'E2E_BACKEND_IMAGE 를 주면 그것' 'mine|keep:1' "$(COMPOSE_PROJECT_NAME=mine E2E_BACKEND_IMAGE=keep:1 run_in a bash scripts/dc.sh test build)"
 
+# dev 의 admin·widget 이 호스트 사용자로 돈다(#451) — dev 컨테이너를 띄우는 명령 앞에 node-init 이 한 번, 그 밖의 명령 앞에는 없다
+run_in a bash scripts/dc.sh dev run --rm --no-deps admin sh -c true >/dev/null
+check 'dc.sh dev run: 서비스보다 먼저 node-init' 'compose -f docker-compose.dev.yml run --rm --no-deps node-init
+compose -f docker-compose.dev.yml run --rm --no-deps admin sh -c true' "$(cut -d'|' -f3 "$tmp/log")"
+run_in a bash scripts/dc.sh dev config >/dev/null
+check 'dc.sh dev config: node-init 없음' 'compose -f docker-compose.dev.yml config' "$(cut -d'|' -f3 "$tmp/log")"
+check 'dc.sh dev: UID·GID 를 내보낸다' "$(id -u):$(id -g)" "$(cd "$tmp/a/flow" && bash -c '. scripts/compose-project.sh; flow_compose_env dev; echo "$UID:$GID"')"
+check 'dev compose: admin·widget 이 호스트 사용자로 돈다' '2' "$(grep -c 'user: \"${UID:-1000}:${GID:-1000}\"' "$repo/docker-compose.dev.yml")"
+check 'node-init 이 호스트 node_modules 자리를 사용자 소유로 만든다' 'yes' "$([ -d "$tmp/a/flow/admin/node_modules" ] && [ -d "$tmp/a/flow/widget/node_modules" ] && echo yes || echo no)"
+
 gen="$(run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | tr '\n' ' ')"
 match 'gen-admin-api.sh: 두 단계가 이 체크아웃의 test·dev 프로젝트' "^sandcorp-flow-dev-[0-9]+ ${a%%|*} $" "$gen"
 check 'gen-admin-api.sh: 준 이름은 두 단계 모두 그대로' 'mine' "$(COMPOSE_PROJECT_NAME=mine run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | sort -u)"
