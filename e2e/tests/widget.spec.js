@@ -1,3 +1,4 @@
+const http = require('node:http')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
 
@@ -24,7 +25,7 @@ async function setupWidgetTenant(config = {}) {
   })
 
   await apiContext.dispose()
-  return slug
+  return { slug, token: agentToken }
 }
 
 // 위젯 base가 /embed/라 경로에 /chatbot/{slug}/를 포함시켜 slug·assets를 둘 다 만족시킨다.
@@ -32,11 +33,101 @@ function widgetUrl(slug, visitorId) {
   return `${WIDGET_URL}/embed/chatbot/${slug}/?visitor_id=${visitorId}`
 }
 
+// 시험 안의 작은 HTTP 서버. cut 은 열린 TCP 연결을 모두 끊는다.
+async function listen(handler) {
+  const server = http.createServer(handler)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    cut: () => server.closeAllConnections(),
+    close: () => { server.closeAllConnections(); server.close() },
+  }
+}
+
+// 실제 연결 끊김: 위젯 앞에 프록시를 두고 열린 연결(SSE)을 끊는다 — 브라우저·EventSource 는 손대지 않는다.
+function openCuttableProxy() {
+  const target = new URL(WIDGET_URL)
+  return listen((req, res) => {
+    const upstream = http.request(
+      { host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } },
+      (up) => { res.writeHead(up.statusCode, up.headers); up.pipe(res) },
+    )
+    upstream.on('error', () => res.destroy())
+    res.on('close', () => upstream.destroy())
+    req.pipe(upstream)
+  })
+}
+
+test.describe('Widget 다시 연결·초점(#579)', () => {
+  test('사람 상담 중 끊긴 사이 AI 에게 넘기면, 다시 연결 뒤 AI 답이 보인다', async ({ page }) => {
+    const { slug, token } = await setupWidgetTenant()
+    const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${token}` } })
+    const proxy = await openCuttableProxy()
+    try {
+      await page.goto(`${proxy.url}/embed/chatbot/${slug}/?visitor_id=e2e-widget-handback`)
+      const textbox = page.getByRole('textbox', { name: '메시지' })
+      await expect(textbox).toBeEnabled()
+      await textbox.fill('상담원 연결해 주세요')
+      await textbox.press('Enter')
+      await expect(page.getByRole('heading', { level: 1 }).locator('..')).toContainText('상담원 연결 중')
+
+      const pending = async () => (await (await api.get('/api/tenant/escalations/')).json()).find((e) => e.status === 'pending')
+      await expect.poll(pending).toBeTruthy()
+      const { id } = await pending()
+      expect((await api.post(`/api/tenant/escalations/${id}/claim`)).ok()).toBeTruthy()
+
+      proxy.cut()
+      await expect(page.getByRole('alert')).toContainText('연결이 끊겼습니다.')
+      expect((await api.post(`/api/tenant/escalations/${id}/resolve`)).ok()).toBeTruthy()
+
+      await page.getByRole('button', { name: '다시 연결' }).click()
+      await expect(textbox).toBeEnabled()
+      await expect(page.getByRole('heading', { level: 1 }).locator('..')).toContainText('AI 상담')
+      await textbox.fill('안녕하세요')
+      await textbox.press('Enter')
+      await expect(page.getByRole('log').locator('[data-role="assistant"]')).toContainText('무엇을 도와드릴까요')
+      if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/579-reconnect-desktop.png` })
+    } finally {
+      proxy.close()
+      await api.dispose()
+    }
+  })
+
+  test('붙인 페이지의 입력칸에 초점이 있으면 위젯이 처음 열려도 초점·스크롤을 뺏지 않는다', async ({ browser }) => {
+    const { slug } = await setupWidgetTenant()
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const page = await context.newPage()
+    // 손님 사이트 자리: 위젯과 다른 origin 의 실제 페이지(시험 컨테이너의 loopback 서버 — page.route 의 가짜 응답은 Chromium 의
+    // Local Network Access 검사가 시험망 iframe 을 막는다). 바깥 입력칸에 초점을 둔 뒤에 위젯 iframe 을 화면 아래에 붙인다.
+    const host = await listen((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><meta name="viewport" content="width=device-width"><input id="outer" aria-label="바깥 입력"><div style="height:1500px"></div>')
+    })
+    await page.goto(host.url)
+    await page.getByLabel('바깥 입력').tap()
+    await page.evaluate((src) => {
+      const frame = document.createElement('iframe')
+      frame.src = src
+      frame.title = '상담'
+      frame.style.cssText = 'width:100%;height:600px;border:0'
+      document.body.appendChild(frame)
+    }, widgetUrl(slug, 'e2e-widget-embed-focus'))
+    const widget = page.frameLocator('iframe')
+    await expect(widget.getByRole('textbox', { name: '메시지' })).toBeEditable()
+
+    await expect(page.getByLabel('바깥 입력')).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/579-embed-focus-390.png` })
+    host.close()
+    await context.close()
+  })
+})
+
 test.describe('Widget 채팅 플로우', () => {
   let slug
 
   test.beforeAll(async () => {
-    slug = await setupWidgetTenant()
+    ;({ slug } = await setupWidgetTenant())
   })
 
   test('위젯이 로드되고 연결 대기 상태로 시작한다', async ({ page }) => {
@@ -81,7 +172,7 @@ test.describe('Widget 채팅 플로우', () => {
   // 접히지 않으면 말풍선 밖이 잘려 방문자가 주소·번호 끝을 못 읽는다(#400). 환영 문구가 AI 답과 같은 Markdown 길을 탄다.
   test('390폭에서 긴 낱말은 말풍선 안에서 줄이 바뀐다', async ({ page }) => {
     const long = (ch) => ch.repeat(120)
-    const ownSlug = await setupWidgetTenant({
+    const { slug: ownSlug } = await setupWidgetTenant({
       welcome_message: `주문번호 ${long('7')}\n\n\`${long('c')}\`\n\nhttps://example.com/${long('a')}`,
     })
     await page.setViewportSize({ width: 390, height: 844 })
