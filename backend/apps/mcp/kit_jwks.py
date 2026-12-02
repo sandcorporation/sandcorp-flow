@@ -7,14 +7,13 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
 from django.conf import settings
 from django.core.checks import CheckMessage, Warning, register
 
 from sandcorp_kit.auth.jwks import usable_keys
 from sandcorp_kit.auth.outbound import jwks_transmitter, read_json
 from sandcorp_kit.core.outbound import OutboundRefused
+from sandcorp_kit.core.outbound.address import parse
 from sandcorp_kit.core.outbound.errors import OutboundFailed
 
 
@@ -39,21 +38,25 @@ def probe() -> list[str]:
     return sorted(keys)
 
 
-def _origin(url: str) -> tuple[str, str]:
-    parts = urlsplit(url)
-    return parts.scheme, parts.netloc
+def _origin(url: str) -> str | None:
+    """키트 관문이 보는 출처(소문자·기본 포트 보정). 관문이 해석하지 못하는 주소면 None."""
+    try:
+        return parse(url).origin
+    except OutboundRefused:
+        return None
 
 
 @register()
 def check_jwks_origin(app_configs: object = None, **kwargs: object) -> list[CheckMessage]:
-    """키트 검증기를 쓰는데 JWKS 주소가 issuer와 다른 출처면 경고 — 공용 전송기라 https 443·공용 주소만 받는다."""
+    """키트 검증기를 쓰는데 JWKS 주소가 issuer와 다른 출처이거나 관문이 해석하지 못하는 주소면 경고 — 공용 전송기라 https 443·공용 주소만 받는다."""
     if getattr(settings, "FLOW_MCP_TOKEN", "kit") != "kit":
         return []
-    if _origin(settings.AUTH_JWKS_URL) == _origin(settings.AUTH_ISSUER):
+    jwks_origin, issuer_origin = _origin(settings.AUTH_JWKS_URL), _origin(settings.AUTH_ISSUER)
+    if jwks_origin is not None and jwks_origin == issuer_origin:
         return []
     return [
         Warning(
-            "AUTH_JWKS_URL 이 AUTH_ISSUER 와 다른 출처다 — 키트 관문은 공용 전송기로 받아 https 443·공용 주소만 되고, 못 받으면 정상 토큰도 401이다",
+            "AUTH_JWKS_URL 이 AUTH_ISSUER 와 다른 출처이거나 키트 관문이 해석하지 못하는 주소다 — 키트 관문은 공용 전송기로 받아 https 443·공용 주소만 되고, 못 받으면 정상 토큰도 401이다",
             hint="전환 전에 `python manage.py check_mcp_jwks` 로 운영 네트워크에서 받아 본다. 이상하면 FLOW_MCP_TOKEN=authkit",
             id="flow_mcp.W001",
         )

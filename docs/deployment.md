@@ -344,10 +344,6 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | `TRY_SESSION_TURNS` | `20` | Try Session(체험 테넌트)당 시험 대화 턴(#135). 체험 테넌트의 `trial_turns_remaining`으로 두고 `admit_turn`이 깎는다(dev 폴백 켜짐이면 세지 않음). |
     | `TRY_SESSIONS_PER_IP_PER_DAY` | `3` | IP당 하루 체험 세션 수(첫 쓰기 때 센다, ADR-0032 — 진입·새로고침은 안 센다). IP는 `TRUSTED_PROXY_COUNT` 규칙(XFF 끝에서 N번째)으로 정하고 HMAC으로만 저장. |
     | `TRY_DAILY_BUDGET_USD` | `5` | 체험 전체 하루 비용 상한(판단 기록 비용 합). 누적이 상한 미만일 때만 시험 대화를 들이고 턴 뒤 더한다 — 진행 중인 턴들만큼(보통 한 턴) 넘을 수 있다. 넘으면 LLM 없이 `try_daily_budget`(「내일 다시」). |
-
-    **`FLOW_MCP_TOKEN=kit` 전환 전 확인(#428 F04)** — 환경변수 값은 허용 값만 받는다: `FLOW_MCP_TOKEN`은 `authkit`|`kit`, `FLOW_MCP_ENGINE`은 `legacy`|`kit`. **빈 값·오타는 시작 때 설정 오류**로 멈춘다(조용히 옛 경로로 내려가지 않는다). 변수를 아예 빼면 기본(`kit`·`legacy`)이고, 롤백은 `FLOW_MCP_TOKEN=authkit`을 **명시**해 재배포한다.
-    - **JWKS 가져오기 제약**: 키트 검증기는 JWKS를 키트 바깥 호출 관문으로만 받는다. `AUTH_JWKS_URL`이 `AUTH_ISSUER`와 **같은 출처**(기본)면 그 출처만 허용하는 전송기라 주소 계열은 보지 않지만 **리다이렉트(3xx)를 따라가지 않는다** — JWKS 주소가 옮겨 갔으면 안 된다. **다른 출처**면 공용 전송기라 `https`·443·공용 주소만 되고 사설 주소는 거부한다(리다이렉트는 정해진 횟수까지 따라간다). 못 받으면 키트 검증기는 정상 토큰도 401로 돌린다(authkit은 리다이렉트를 따라가므로 같은 주소가 되던 곳도 깨질 수 있다).
-    - **전환 전 한 줄 확인**: 운영 네트워크에서 키트와 같은 전송으로 JWKS를 받아 본다 — `docker compose -f docker-compose.prod.oracle.yml exec -T api python manage.py check_mcp_jwks`. 성공이면 `OK: 키 N개 — <kid…>`, 실패면 이유(`private_address`·상태 코드 등)와 함께 종료 코드 1. 실패하면 `FLOW_MCP_TOKEN`을 `authkit`으로 두고 `AUTH_JWKS_URL`을 고친 뒤 다시 확인한다. 설정만 보고 미리 알리는 시스템 검사 `flow_mcp.W001`(JWKS 출처가 issuer와 다름)도 있다 — 경고라 시작을 막지 않는다.
     | `PRICE_ALERT_WEBHOOK_URL` | (빈 값) | 모델 단가 일일 대조(#236)가 문제를 찾았을 때만 보내는 웹훅 주소. 비면 stdout·로그·종료 코드만. 전송 실패는 로그만 남기고 종료 코드는 대조 결과를 따른다. |
     | `PRICE_ALERT_WEBHOOK_TYPE` | `generic` | 위 웹훅 종류: `discord`(`content`)·`slack`(`text`)·`generic`(`summary`·`problems`·`checked_at` JSON). |
     | `PRICE_CHECK_RECENT_DAYS` / `PRICE_CHECK_TOLERANCE` | `7` / `0.01` | (선택) 「표에 없는 모델」을 보는 최근 일수 / 표와 LiteLLM의 단가 차이 허용 비율(큰 쪽 기준 1%). |
@@ -358,6 +354,10 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | `TENANT_CREATE_LIMIT_PER_USER` | `3` | 온보딩에서 한 계정이 만들 수 있는 조직 수. |
     | `ONBOARDING_RATE_LIMIT_PER_HOUR` | `10` | 온보딩 시도 IP당 시간당 상한. |
     | `TRUSTED_PROXY_COUNT` | `2`(prod 기본) | X-Forwarded-For를 덧붙이는 프록시 단수(NPM→nginx). 프록시 구성이 바뀔 때만. |
+
+    **`FLOW_MCP_TOKEN=kit` 전환 전 확인(#428 F04)** — 환경변수 값은 허용 값만 받는다: `FLOW_MCP_TOKEN`은 `authkit`|`kit`, `FLOW_MCP_ENGINE`은 `legacy`|`kit`. **빈 값·오타는 시작 때 설정 오류**로 멈춘다(조용히 옛 경로로 내려가지 않는다). 변수를 아예 빼면 기본(`kit`·`legacy`)이고, 롤백은 `FLOW_MCP_TOKEN=authkit`을 **명시**해 재배포한다.
+    - **JWKS 가져오기 제약**: 키트 검증기는 JWKS를 키트 바깥 호출 관문으로만 받는다. `AUTH_JWKS_URL`이 `AUTH_ISSUER`와 **같은 출처**(기본)면 그 출처만 허용하는 전송기라 주소 계열은 보지 않지만 **리다이렉트(3xx)를 따라가지 않는다** — JWKS 주소가 옮겨 갔으면 안 된다. **다른 출처**면 공용 전송기라 `https`·443·공용 주소만 되고 사설 주소는 거부한다(리다이렉트는 정해진 횟수까지 따라간다). 못 받으면 키트 검증기는 정상 토큰도 401로 돌린다(authkit은 리다이렉트를 따라가므로 같은 주소가 되던 곳도 깨질 수 있다).
+    - **전환 전 한 줄 확인**: 운영 네트워크에서 키트와 같은 전송으로 JWKS를 받아 본다 — `docker compose -f docker-compose.prod.oracle.yml exec -T api python manage.py check_mcp_jwks`. 성공이면 `OK: 키 N개 — <kid…>`, 실패면 이유(`private_address`·상태 코드 등)와 함께 종료 코드 1. 실패하면 `FLOW_MCP_TOKEN`을 `authkit`으로 두고 `AUTH_JWKS_URL`을 고친 뒤 다시 확인한다. 설정만 보고 미리 알리는 시스템 검사 `flow_mcp.W001`(JWKS 출처가 issuer와 다름)도 있다 — 경고라 시작을 막지 않는다.
 
     확인: Provider 없는 시험 조직의 위젯에서 한 마디 → 답이 오고 관리 화면 상단 「체험 중 — 남은 대화」가 1 줄어든다.
 11. [ ] **MCP 서버 등록**(#74·#75) — 등록 전에는 운영 `/mcp`가 401만 내는 게 정상이다.

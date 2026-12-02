@@ -108,3 +108,26 @@ def test_other_origin_is_silent_on_the_authkit_rollback(settings) -> None:
     settings.FLOW_MCP_TOKEN = "authkit"
 
     assert "flow_mcp.W001" not in _ids()
+
+
+@pytest.mark.parametrize(
+    "jwks_url",
+    [
+        "https://AUTH.sandcorp.co.kr:443/.well-known/jwks.json",  # 대문자 호스트·기본 포트 명시 = 같은 출처
+        "HTTPS://auth.sandcorp.co.kr/.well-known/jwks.json",
+    ],
+)
+def test_same_origin_spelled_differently_does_not_warn(settings, jwks_url: str) -> None:
+    settings.AUTH_JWKS_URL = jwks_url
+    settings.FLOW_MCP_TOKEN = "kit"
+
+    assert "flow_mcp.W001" not in _ids()
+
+
+@pytest.mark.parametrize("jwks_url", ["ftp://auth.sandcorp.co.kr/jwks.json", "https://user@auth.sandcorp.co.kr/jwks.json", "https://auth.sandcorp.co.kr:0/jwks.json", ""])
+def test_unparseable_jwks_url_warns(settings, jwks_url: str) -> None:
+    """키트 관문이 해석하지 못하는 주소면 받기가 거부되므로 경고한다(다른 출처로 보든 말든)."""
+    settings.AUTH_JWKS_URL = jwks_url
+    settings.FLOW_MCP_TOKEN = "kit"
+
+    assert "flow_mcp.W001" in _ids()
