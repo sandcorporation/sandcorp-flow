@@ -1,4 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { PRICING_NOTICE } from '../lib/pricing'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -487,7 +488,7 @@ describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 12, limit: 200 })
     renderConfig()
     await userEvent.click(await screen.findByRole('tab', { name: '요금' }))
-    expect(screen.getByText('요금제는 준비 중입니다.')).toBeInTheDocument()
+    expect(screen.getByText(PRICING_NOTICE)).toBeInTheDocument()
     expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 대화 12/200턴')
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })

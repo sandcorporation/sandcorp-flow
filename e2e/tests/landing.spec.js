@@ -23,6 +23,7 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
   await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
   await expect(page.getByRole('link', { name: /^내 조직 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
+  await expect(page.getByRole('region', { name: '요금' })).toContainText('현재 무료 베타 — 요금제는 준비 중') // #470
   await expect(page.getByRole('link', { name: /도입이 궁금하면 문의/ })).toHaveAttribute('href', 'https://sandcorp.co.kr/#home-inquiry')
   // Made by Sandcorp(#288): 서버 HTML 사전 삽입분은 마운트 때 걷히고 React 푸터의 링크 하나만 남는다.
   const madeBy = page.getByRole('link', { name: 'Made by Sandcorp' })

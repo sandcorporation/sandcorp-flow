@@ -1,6 +1,7 @@
 import SiteFooter from './SiteFooter'
 import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
+import { PRICING_NOTICE } from './pricing'
 
 // 랜딩: 흐름 챗봇 소개 + /try 체험 + 로그인. 경로는 같은 호스트의 admin 앱(basename /admin-ui).
 const TRY = '/try' // 짧은 주소(#165) — 운영 nginx 가 /admin-ui/try 로 301 (쿼리 보존)
@@ -96,6 +97,11 @@ export default function Landing() {
             <a href="/admin-ui/">운영자 로그인</a>
             <span>조직과 사용량 관리</span>
           </p>
+        </section>
+
+        <section className="container section" role="region" aria-label="요금">
+          <h2>요금</h2>
+          <p className="sub">{PRICING_NOTICE}</p>
         </section>
 
         <section className="container section inquiry">

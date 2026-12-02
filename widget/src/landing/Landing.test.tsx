@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import Landing from './Landing'
+import { PRICING_NOTICE } from './pricing'
 
 describe('Landing (흐름 챗봇 소개)', () => {
   beforeEach(() => {
@@ -55,6 +56,12 @@ describe('Landing (흐름 챗봇 소개)', () => {
   it('체험에서 「이 흐름으로 가입」으로 이어지는 길이 랜딩에 보인다 (#469)', () => {
     render(<Landing />)
     expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/try')
+  })
+
+  it('요금 안내 한 줄이 공유 문구 그대로 있다 (#470)', () => {
+    render(<Landing />)
+    expect(PRICING_NOTICE).toBe('현재 무료 베타 — 요금제는 준비 중')
+    expect(within(screen.getByRole('region', { name: '요금' })).getByText(PRICING_NOTICE)).toBeInTheDocument()
   })
 
   it('실제 있는 기능만 소개한다: 흐름 편집·시험 대화·판단 기록·HTTP 도구', () => {
