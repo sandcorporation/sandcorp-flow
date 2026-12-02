@@ -55,9 +55,20 @@ describe('Landing (흐름 챗봇 소개)', () => {
     expect(within(sec).queryByText(/테넌트/)).toBeNull()
   })
 
-  it('체험에서 「이 흐름으로 가입」으로 이어지는 길이 랜딩에 보인다 (#469)', () => {
-    render(<Landing />)
-    expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/try')
+  it('화면이 자기를 설명하는 문장이 없다 — 체험 길은 단추와 요금 칸이다 (#580)', () => {
+    const { container } = render(<Landing />)
+    const main = container.querySelector('main')!.textContent ?? ''
+    expect(main).not.toContain('가입 없이 템플릿을 고쳐 보고')
+    expect(main).not.toContain('고친 흐름이 마음에 들면')
+  })
+
+  it('손님은 「손님」, 흐름 단계 이름은 어드민 편집기와 같은 「지식 검색」이다 (#580)', () => {
+    const { container } = render(<Landing />)
+    const main = container.querySelector('main')!.textContent ?? ''
+    expect(main).not.toContain('방문자')
+    expect(main).toContain('손님이 원하면 상담원에게')
+    expect(main).not.toContain('문서 검색')
+    expect(main).toContain('지식 검색·AI 답변')
   })
 
   it('요금 칸이 이용료·체험·무료 대화 수와 키 안내를 값으로 말하고 차감 안내를 연다 (#470·#510·#551)', async () => {

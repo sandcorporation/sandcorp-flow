@@ -3,6 +3,13 @@ import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
 import { BUSINESS, landingTel } from './business'
 
+// 개정할 때는 여기에 한 줄만 더한다 — 머리의 「최근 개정」은 마지막 줄의 날짜다(#580).
+const REVISIONS = [
+  { date: '2026. 11. 7.', note: '서비스 오류 기록 항목 추가' },
+  { date: '2026. 11. 7.', note: '오류 기록에 가린 접속 IP 추가' },
+  { date: '2026. 12. 3.', note: '계정 항목에서 비밀번호 저장 문구 삭제, 낱말 정리' },
+]
+
 // 개인정보처리방침 — 표준 템플릿(개인정보보호법 기준)에 플랫폼 특성을 반영. 시행 전 법률 검토 권장.
 export default function Privacy() {
   const tel = landingTel()
@@ -13,7 +20,7 @@ export default function Privacy() {
       </header>
       <main className="container doc">
         <h1>개인정보처리방침</h1>
-        <p className="doc-meta">시행일: 2026. 6. 24. (최근 개정: 2026. 11. 7.)</p>
+        <p className="doc-meta">시행일: 2026. 6. 24. (최근 개정: {REVISIONS[REVISIONS.length - 1].date})</p>
         <p className="doc-note">본 방침은 표준 템플릿이며, 실제 시행 전 법률 전문가의 검토를 권장합니다.</p>
 
         <p>{BUSINESS.name}(이하 ‘회사’)은 「개인정보 보호법」 등 관련 법령을 준수하며, 정보주체의
@@ -55,9 +62,7 @@ export default function Privacy() {
 
         <h2>9. 처리방침의 변경</h2>
         <p>본 방침은 법령·서비스 변경에 따라 개정될 수 있으며, 변경 시 본 페이지를 통해 공지합니다.</p>
-        <p>개정 이력: 2026. 11. 7. — 서비스 오류 기록 항목 추가</p>
-        <p>개정 이력: 2026. 11. 7. — 오류 기록에 가린 접속 IP 추가</p>
-        <p>개정 이력: 2026. 12. 3. — 계정 항목에서 비밀번호 저장 문구 삭제, 낱말 정리</p>
+        {REVISIONS.map(r => <p key={r.note}>개정 이력: {r.date} — {r.note}</p>)}
       </main>
       <SiteFooter />
     </div>

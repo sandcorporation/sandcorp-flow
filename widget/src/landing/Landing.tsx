@@ -11,12 +11,12 @@ const INQUIRY = 'https://sandcorp.co.kr/#home-inquiry'
 // 실제로 있는 기능만(CONTEXT.md Flow 절). 새 기능을 쓰려면 먼저 구현돼 있어야 한다.
 // 가게 사장이 읽는 말로 쓴다 — 코드 번호·개발 용어(노드·턴·HTTP·가드레일·지식그래프)를 쓰지 않는다(#510).
 const FEATURES = [
-  { title: '흐름 편집기', desc: '상담을 단계와 선으로 그립니다. 문서 검색·AI 답변·조건·사람 상담 넘김·금지 표현 막기를 이어 붙입니다.' },
+  { title: '흐름 편집기', desc: '상담을 단계와 선으로 그립니다. 지식 검색·AI 답변·조건·사람 상담 넘김·금지 표현 막기를 이어 붙입니다.' },
   { title: '시험 대화', desc: '배포 전에 초안 그대로 대화해 봅니다. 사람 상담 알림은 나가지 않습니다.' },
   { title: '답한 이유 보기', desc: '대화 한 번마다 단계별 입력·출력·갈라진 이유·토큰·비용·걸린 시간을 남깁니다.' },
   { title: '주문 조회 같은 바깥 연결', desc: '허용한 사이트의 API를 흐름에서 불러 오고, 받은 값을 다음 단계가 씁니다.' },
   { title: '올린 문서로 답하기', desc: '올린 문서를 정리해 두었다가 근거를 찾아 답합니다.' },
-  { title: '사람에게 넘기기·금지 표현 막기', desc: '확신이 낮거나 방문자가 원하면 상담원에게 넘기고, 금지 표현은 막거나 고쳐 씁니다.' },
+  { title: '사람에게 넘기기·금지 표현 막기', desc: '확신이 낮거나 손님이 원하면 상담원에게 넘기고, 금지 표현은 막거나 고쳐 씁니다.' },
 ]
 
 const TEMPLATES = [
@@ -51,8 +51,6 @@ export default function Landing() {
             <a className="btn btn-primary" href={TRY}>체험해 보기</a>
             <a className="btn" href="#login">로그인</a>
           </div>
-          <p className="hero-note">가입 없이 템플릿을 고쳐 보고 시험 대화까지 해 볼 수 있습니다.</p>
-          <p className="hero-note">고친 흐름이 마음에 들면 체험 화면에서 <a href={TRY}>이 흐름으로 가입</a>해 그대로 내 조직에서 이어 갑니다.</p>
         </section>
 
         <section className="container section" role="region" aria-label="기능">
