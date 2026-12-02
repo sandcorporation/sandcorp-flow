@@ -11,6 +11,7 @@ import ConfigTab from './ConfigTab'
 import FlowEditorPage from './FlowEditorPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), currentAgentRole: vi.fn(), getTenantConfig: vi.fn(), updateTenantConfig: vi.fn(), listSecrets: vi.fn(), listAllowedDomains: vi.fn() }))
 
@@ -122,7 +123,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     const canvas = await screen.findByTestId('flow-canvas')
-    await within(canvas).findByText('N-03')
+    await findCard('side')
     const stops = [...canvas.querySelectorAll<HTMLElement>('[tabindex], a[href], button')].filter((el) => el.tabIndex >= 0)
     expect(canvas.querySelectorAll('.react-flow__node[tabindex]').length).toBe(0)
     expect(canvas.querySelectorAll('.react-flow__edge[tabindex]').length).toBe(0)
@@ -135,7 +136,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     renderEditor()
     const user = userEvent.setup()
     const canvas = await screen.findByTestId('flow-canvas')
-    await within(canvas).findByText('N-03')
+    await findCard('side')
     const group = within(canvas).getByRole('group', { name: /흐름 캔버스/ })
     group.focus()
     await user.keyboard('{ArrowRight}')

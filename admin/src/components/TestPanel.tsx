@@ -115,6 +115,9 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
   return { turns, busy, send, reset, refusal, live, restoreError, retryRestore }
 }
 
+/** 위젯이 사람 넘김 때 손님에게 보이는 안내(widget `ChatWidget` 의 같은 문구). */
+export const HANDOFF_VISITOR_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
+
 export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreError, retryRestore }: {
   turns: TestTurn[]; busy: boolean; send: (m: string) => void | Promise<boolean>; reset: () => void; readOnly: boolean; refusal?: TryRefusal | null
   restoreError?: string; retryRestore?: () => void
@@ -151,8 +154,10 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
             <p className="ml-6 whitespace-pre-wrap border border-line-soft bg-raised px-2 py-1">{t.message}</p>
             {t.reply && <p data-reply className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1">{t.reply}</p>}
             {t.pending && !t.reply && <p className="text-xs text-muted-foreground" role="status">돌리는 중…</p>}
+            {/* 사람 넘김에 닿으면 손님이 실제로 받는 안내를 챗봇 말풍선으로 보이고, 「시험이라 실제로 넘기지 않음」은 그 밑 회색 줄이다(#501) */}
+            {t.handoff && <p data-handoff-bubble className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1">{HANDOFF_VISITOR_NOTICE}</p>}
             {t.handoff && <p className="text-xs text-muted-foreground">{t.note}</p>}
-            {t.errors.map((e, i) => <p key={i} className="hmi-code border-l-2 border-alarm pl-2 text-muted-foreground">{e.code}: {e.message}</p>)}
+            {t.errors.map((e, i) => <p key={i} data-code={e.code} className="border-l-2 border-alarm pl-2 text-muted-foreground">{e.message}</p>)}
             {t.failure && <p role="alert" className="border-l-2 border-alarm pl-2 text-sm">{t.failure}</p>}
           </li>
         ))}

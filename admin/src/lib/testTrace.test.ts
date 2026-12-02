@@ -31,7 +31,7 @@ describe('parseSse', () => {
 
 describe('entryLabel', () => {
   it('흐름 단계는 N-코드와 이름, 내부 끝 단계는 「끝」, 모르는 id는 id 그대로', () => {
-    expect(entryLabel(entry({ node_id: 'ai1' }), GRAPH)).toBe('N-02 답변')
+    expect(entryLabel(entry({ node_id: 'ai1' }), GRAPH)).toBe('답변')
     expect(entryLabel(entry({ node_id: FINISH_NODE }), GRAPH)).toBe('끝')
     expect(entryLabel(entry({ node_id: 'gone' }), GRAPH)).toBe('gone')
   })

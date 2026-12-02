@@ -6,6 +6,7 @@ import * as api from '../api'
 import FlowEditorPage from './FlowEditorPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 vi.mock('../api', () => ({ currentAgentRole: vi.fn() }))
 
@@ -39,7 +40,7 @@ describe('편집기 폰 모드(#38)', () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH })
     const { container } = renderEditor()
-    await screen.findByText('N-02')
+    await findCard('ai1')
     expect(container.querySelectorAll('.react-flow__node.draggable').length).toBe(2)
     expect(container.querySelectorAll('.react-flow__handle.connectable').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'AI 답변' })).toBeInTheDocument()
@@ -50,7 +51,7 @@ describe('편집기 폰 모드(#38)', () => {
     setWidth(390)
     fakeFlowsApi({ graph: GRAPH })
     const { container } = renderEditor()
-    await screen.findByText('N-02')
+    await findCard('ai1')
     expect(container.querySelectorAll('.react-flow__node.draggable').length).toBe(0)
     expect(container.querySelectorAll('.react-flow__node.selectable').length).toBe(2)
     expect(container.querySelectorAll('.react-flow__handle.connectable').length).toBe(0)
@@ -62,7 +63,7 @@ describe('편집기 폰 모드(#38)', () => {
     setWidth(390)
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    fireEvent.click(await screen.findByText('N-02'))
+    fireEvent.click(await findCard('ai1'))
     const sheet = await screen.findByRole('dialog', { name: '단계 설정' })
     expect(within(sheet).getByLabelText('이름')).not.toHaveAttribute('readonly')
     expect(within(sheet).queryByRole('button', { name: /단계 삭제/ })).toBeNull()
@@ -89,7 +90,7 @@ describe('편집기 폰 모드(#38)', () => {
     setWidth(768)
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    await screen.findByText('N-02')
+    await findCard('ai1')
     expect(screen.queryByRole('navigation', { name: '하단 탭' })).toBeNull()
   })
 })

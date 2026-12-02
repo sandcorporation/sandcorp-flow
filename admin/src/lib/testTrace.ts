@@ -1,5 +1,5 @@
 // 시험 대화·판단 기록의 순수 로직: SSE 조각 읽기, 노드 표시 이름, 지나간 경로, 토큰·비용 합계, 못 돈 사유 문구.
-import { DEFAULT_HANDLE, edgeKey, type FlowError, type FlowGraph } from './flowGraph'
+import { DEFAULT_HANDLE, edgeKey, kindLabel, type FlowError, type FlowGraph } from './flowGraph'
 
 /** 실행기가 마지막에 붙이는 내부 노드(backend executor.FINISH_NODE). 캔버스에는 없다. */
 export const FINISH_NODE = '__flow_finish__'
@@ -49,11 +49,11 @@ export function parseSse(buffer: string): { events: SseEvent[]; rest: string } {
   return { events, rest }
 }
 
-/** 판단 기록 항목의 이름. 내부 끝 노드는 「끝」, 흐름 노드는 `N-코드 이름`. */
+/** 판단 기록 항목의 이름. 내부 끝 노드는 「끝」, 흐름 노드는 단계 이름. */
 export function entryLabel(e: Pick<TraceEntry, 'node_id'>, graph: FlowGraph): string {
   if (e.node_id === FINISH_NODE) return '끝'
   const n = graph.nodes.find((x) => x.id === e.node_id)
-  return n ? `${n.code} ${n.name}` : e.node_id
+  return n ? n.name || kindLabel(n.kind) : e.node_id
 }
 
 /** 한 턴이 지나간 노드 id 집합과 선 키(`from:handle`) 집합 — 캔버스 강조용. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { newNode, outHandles, errorsByNode, nextCode, nodeStyle, flowLevelErrors, applyOps, pathTo, edgeKey, type FlowGraph , fitViewport, panIntoView } from './flowGraph'
+import { newNode, outHandles, errorsByNode, nextCode, nodeStyle, flowLevelErrors, applyOps, pathTo, edgeKey, type FlowGraph , fitViewport, panIntoView, handleLabel, edgeAriaLabel } from './flowGraph'
 
 const g = (nodes: FlowGraph['nodes'] = [], edges: FlowGraph['edges'] = []): FlowGraph => ({ nodes, edges })
 const n = (id: string, kind: string, code: string, config = {}) => ({ id, kind, code, name: '', position: { x: 0, y: 0 }, config })
@@ -104,5 +104,22 @@ describe('panIntoView — 폰 시트가 가린 캔버스에서 고른 단계를 
   })
   it('가로로 밖이면 가로도 가운데로 맞춘다', () => {
     expect(panIntoView({ left: 300, top: 100, right: 480, bottom: 180 }, visible, 12)).toEqual({ dx: -195, dy: 0 })
+  })
+})
+
+describe('갈래·선 이름의 한국어 표시(#501)', () => {
+  const graph = g([n('route', 'condition', 'N-02', { branches: [{ name: 'given', when: 'x' }] }), n('has_order', 'ai_answer', 'N-03')], [])
+  graph.nodes[0].name = '의도에 따라'
+  graph.nodes[1].name = '주문'
+
+  it('else·given·missing 은 그 밖·있음·없음으로 보이고 저장 값은 그대로다', () => {
+    expect(['else', 'given', 'missing', '환불'].map(handleLabel)).toEqual(['그 밖', '있음', '없음', '환불'])
+    expect(outHandles(graph.nodes[0])).toEqual(['given', 'else'])
+  })
+
+  it('선의 낭독 이름은 단계 이름 기준이다 — 「Edge from route to has_order」 가 아니다', () => {
+    expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order' })).toBe('‘의도에 따라’에서 ‘주문’으로')
+    expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order', handle: 'else' })).toBe('‘의도에 따라’의 ‘그 밖’ 갈래에서 ‘주문’으로')
+    expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order', handle: 'next' })).not.toMatch(/Edge from|route|has_order/)
   })
 })

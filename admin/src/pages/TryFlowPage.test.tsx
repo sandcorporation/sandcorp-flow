@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import TryFlowPage, { TryViewRedirect } from './TryFlowPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 // 체험 화면(#37): 편집기를 그대로 쓰되 체험 모드에서는 /api/try 경로·쿠키·배포/버전 UI 숨김.
 const GRAPH: FlowGraph = {
@@ -54,7 +55,7 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
   it('/api/try 경로로 사본을 읽고 쿠키(same-origin)로 보내며 Authorization 은 싣지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderTry()
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     const paths = fake.calls.map((c) => c.path)
     expect(paths).toContain('/api/try/flows/f1/')
     expect(paths).toContain('/api/try/node-schema/')
@@ -79,7 +80,7 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
   it('버전 저장·배포·되돌리기 UI 는 숨기고 가입 뒤에 열린다고 알린다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
-    await screen.findByText('N-02')
+    await findCard('ai1')
     expect(screen.queryByText('버전 이력')).toBeNull()
     expect(screen.queryByRole('button', { name: /배포/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /되돌리기/ })).toBeNull()
@@ -127,7 +128,7 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('내일 다시')
     expect(screen.getByLabelText('시험 메시지')).toBeEnabled() // 막지 않는다 — 편집은 물론 재시도도 서버가 가른다
-    expect(screen.getByText('N-02')).toBeInTheDocument()
+    expect(cardEl('ai1')!).toBeInTheDocument()
   })
 
   it('try_turns_exhausted 이면 가입을 권하고 입력을 막는다', async () => {

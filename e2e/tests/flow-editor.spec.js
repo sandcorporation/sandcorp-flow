@@ -47,9 +47,9 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await page.getByRole('button', { name: '사람 넘김', exact: true }).click()
     await page.getByRole('button', { name: '가드레일', exact: true }).click()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
-    await expect(page.getByText('N-02', { exact: true })).toBeVisible()
+    await expect(page.locator('.react-flow__node').filter({ hasText: 'AI 답변' })).toBeVisible()
     // 시작 외에 이어지지 않은 노드는 검증 오류로 표시된다
-    await expect(page.getByLabel(/N-02 오류 \d건/)).toBeVisible({ timeout: 10000 })
+    await expect(page.getByLabel(/AI 답변 오류 \d건/)).toBeVisible({ timeout: 10000 })
     expect(consoleErrors).toEqual([])
   })
 
@@ -74,13 +74,13 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
     await expect(page.locator('.react-flow__edge')).toHaveCount(2)
-    await expect(page.getByLabel(/N-02 오류 \d건/)).toBeVisible({ timeout: 10000 }) // 시작에서 이어지지 않은 노드는 검증 오류
+    await expect(page.getByLabel(/AI 답변 오류 \d건/)).toBeVisible({ timeout: 10000 }) // 시작에서 이어지지 않은 노드는 검증 오류
 
     // 선 잇기: 시작 → AI 답변을 끌어 잇는다(맞춤 보기가 끝나 점 위치가 멈춘 뒤)
     await settled(page)
     await connect(page, 'start', 'ai_answer_1')
     await expect(page.locator('.react-flow__edge')).toHaveCount(3)
-    await expect(page.getByLabel(/N-02 오류/)).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByLabel(/AI 답변 오류/)).toHaveCount(0, { timeout: 10000 })
 
     // 새로고침해도 노드·선이 남는다
     await page.reload()

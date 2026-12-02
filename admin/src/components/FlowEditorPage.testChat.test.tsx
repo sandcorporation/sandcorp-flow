@@ -142,7 +142,7 @@ describe('편집기 오른쪽 — 판단 기록', () => {
     await twoTurns()
     const log = screen.getByRole('region', { name: '판단 기록' })
     expect(within(log).getAllByText(/^대화 \d+$/).map((e) => e.textContent)).toEqual(['대화 1', '대화 2'])
-    expect(within(log).getAllByText('N-02 답변')).toHaveLength(2)
+    expect(within(log).getAllByText('답변')).toHaveLength(2)
     expect(within(log).getAllByText('120/30')).toHaveLength(2)
     expect(within(log).getByText('$0.0001')).toBeInTheDocument()
     expect(within(log).getAllByText('단가 모름 (모델 mystery-model)').length).toBeGreaterThan(0)
@@ -157,7 +157,7 @@ describe('편집기 오른쪽 — 판단 기록', () => {
     await twoTurns()
     const log = screen.getByRole('region', { name: '판단 기록' })
     expect(document.querySelector('[data-node-id="ai1"]')).not.toHaveAttribute('data-active')
-    fireEvent.click(within(log).getAllByRole('button', { name: /N-02 답변/ })[0])
+    fireEvent.click(within(log).getAllByRole('button', { name: /답변/ })[0])
     expect(document.querySelector('[data-node-id="ai1"]')).toHaveAttribute('data-active', 'true')
     expect(document.querySelector('[data-node-id="start"]')).toHaveAttribute('data-active', 'true')
     expect(document.querySelector('[data-node-id="side"]')).not.toHaveAttribute('data-active')
@@ -256,7 +256,7 @@ describe('캔버스 실시간 단계 상태(#240)', () => {
     await say('안녕')
     await waitFor(() => expect(card('ai1')).toHaveAttribute('data-live', 'error'))
     expect(card('start')).toHaveAttribute('data-live', 'done')
-    expect(card('ai1').querySelector('[data-live-mark="error"]')).toHaveAttribute('aria-label', 'N-02 오류')
+    expect(card('ai1').querySelector('[data-live-mark="error"]')).toHaveAttribute('aria-label', '답변 오류')
   })
 
   it('단계 배지: 시간·토큰·비용·summary 를 보이고 단가 모름을 알리며 새 대화에서 비운다(#241)', async () => {
@@ -289,3 +289,55 @@ describe('캔버스 실시간 단계 상태(#240)', () => {
     expect(card('ai1').querySelector('[data-testid="node-badge"]')).toHaveTextContent('40ms · 토큰 120/30 · $0.0001')
   })
 })
+
+describe('시험 대화 — 사람 넘김 말풍선·분류 실패(#501)', () => {
+  const card = (id: string) => document.querySelector(`[data-node-id="${id}"]`) as HTMLElement
+  const handoffTurn = (note: string) => [
+    { event: 'start', data: { flow_id: 'f1' } },
+    { event: 'trace', data: ent({ node_id: 'side', kind: 'handoff', handle: '' }) },
+    { event: 'done', data: { ran: true, handoff: true, note, errors: [], session_id: 's1' } },
+  ]
+
+  it('사람 넘김에 닿으면 손님이 받는 안내를 챗봇 말풍선으로 보이고, 「시험이라 실제로 넘기지 않음」은 그 밑 회색 줄이다', async () => {
+    fakeFlowsApi({ graph: GRAPH, testTurns: [handoffTurn('사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음).')] })
+    renderEditor()
+    await openTab('시험 대화')
+    await say('사람 불러줘')
+    const bubble = await screen.findByText('잠시만 기다려 주세요. 상담원과 연결 중입니다.')
+    expect(bubble).toHaveAttribute('data-handoff-bubble')
+    const note = screen.getByText(/시험이라 실제로 넘기지 않음/)
+    expect(note).toHaveClass('text-muted-foreground')
+    expect(bubble.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // 회색 줄이 말풍선 밑
+  })
+
+  it('분류 실패 요약(#493)이 캔버스 배지와 시험 대화 안내에 서버 문구 그대로 보인다', async () => {
+    const SUMMARY = '분류 실패 · 확신도 0으로 이어 감'
+    const NOTE = '사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음). 의도 분류 호출이 실패해 확신도 0으로 이어 갔습니다.'
+    fakeFlowsApi({ graph: GRAPH, testTurns: [[
+      { event: 'start', data: { flow_id: 'f1' } },
+      { event: 'node_start', data: { node_id: 'ai1', kind: 'ai_classify', step: 1 } },
+      { event: 'node_end', data: { node_id: 'ai1', kind: 'ai_classify', step: 1, handle: 'next', duration_ms: 5, input_tokens: 0, output_tokens: 0, cost_usd: null, unpriced_models: [], summary: SUMMARY } },
+      ...handoffTurn(NOTE).slice(1),
+    ]] })
+    renderEditor()
+    await openTab('시험 대화')
+    await say('환불')
+    await waitFor(() => expect(card('ai1').querySelector('[data-testid="node-badge"]')).not.toBeNull())
+    expect(card('ai1').querySelector('[data-badge="summary"]')).toHaveTextContent(SUMMARY)
+    expect(await screen.findByText(/의도 분류 호출이 실패해 확신도 0으로 이어 갔습니다/)).toBeInTheDocument()
+  })
+
+  it('검증 오류 목록과 시험 대화 오류에는 코드 식별자가 보이지 않는다', async () => {
+    fakeFlowsApi({ graph: GRAPH, testTurns: [[
+      { event: 'start', data: { flow_id: 'f1' } },
+      { event: 'done', data: { ran: false, handoff: false, note: '', errors: [{ node_id: 'side', code: 'unreachable', message: '시작에서 닿지 않습니다' }], session_id: null } },
+    ]] })
+    renderEditor()
+    await openTab('시험 대화')
+    await say('x')
+    const msg = await screen.findByText('시작에서 닿지 않습니다')
+    expect(msg.textContent).not.toMatch(/unreachable/)
+    expect(msg).toHaveAttribute('data-code', 'unreachable')
+  })
+})
+

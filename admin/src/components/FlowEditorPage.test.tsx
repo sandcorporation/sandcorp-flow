@@ -6,6 +6,7 @@ import * as api from '../api'
 import FlowEditorPage from './FlowEditorPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 vi.mock('../api', () => ({ currentAgentRole: vi.fn() }))
 
@@ -40,16 +41,16 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
   it('초안의 단계를 N-코드와 이름으로 그린다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     expect(screen.getByText('답변')).toBeInTheDocument()
-    expect(screen.getByText('N-03')).toBeInTheDocument()
+    expect(cardEl('guard1')!).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '기본 흐름' })).toBeInTheDocument()
   })
 
   it('가드레일은 경고띠, 사람 넘김은 적색 모양으로 그린다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    await screen.findByText('N-03')
+    await findCard('guard1')
     expect(document.querySelector('[data-node-id="guard1"]')).toHaveAttribute('data-style', 'guard')
     expect(document.querySelector('[data-node-id="human1"]')).toHaveAttribute('data-style', 'human')
     expect(document.querySelector('[data-node-id="ai1"]')).toHaveAttribute('data-style', 'plain')
@@ -61,22 +62,42 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
       { node_id: null, code: 'start_count', message: '시작 단계가 정확히 하나여야 합니다' },
     ] })
     renderEditor()
-    const lamp = await screen.findByLabelText('N-03 오류 1건')
+    const lamp = await screen.findByLabelText('검사 오류 1건')
     expect(lamp).toHaveAttribute('title', expect.stringContaining('rules 가 비었습니다'))
-    expect(screen.queryByLabelText('N-02 오류 1건')).toBeNull()
+    expect(screen.queryByLabelText('답변 오류 1건')).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('시작 단계가 정확히 하나여야 합니다')
+  })
+
+  it('검증 목록·툴팁에 코드 식별자(start_count·invalid_config)가 보이지 않고 메시지만 나온다(#501)', async () => {
+    fakeFlowsApi({ graph: GRAPH, errors: [
+      { node_id: 'guard1', code: 'invalid_config', message: 'rules 가 비었습니다' },
+      { node_id: null, code: 'start_count', message: '시작 단계가 정확히 하나여야 합니다' },
+    ] })
+    const { container } = renderEditor()
+    const lamp = await screen.findByLabelText('검사 오류 1건')
+    expect(lamp.getAttribute('title')).toBe('rules 가 비었습니다')
+    const list = screen.getByRole('alert').closest('section') ?? container
+    expect(list.textContent).not.toMatch(/start_count|invalid_config/)
+    expect(screen.getByRole('button', { name: '검사' })).toBeInTheDocument() // 오류의 단계는 N-코드가 아니라 이름으로
+  })
+
+  it('카드·단계 목록에 N-01 같은 단계 코드가 보이지 않고 이름만 있다(#501)', async () => {
+    fakeFlowsApi({ graph: GRAPH })
+    const { container } = renderEditor()
+    await findCard('ai1')
+    expect(container.textContent).not.toMatch(/N-0\d/)
   })
 
   it('단계 목록에서 종류를 누르면 단계를 더하고 upsert_node 로 저장한다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    await screen.findByText('N-02')
+    await findCard('ai1')
     await userEvent.click(screen.getByRole('button', { name: /AI 분류·추출/ }))
     await waitFor(() => expect(fake.patches()).toHaveLength(1))
     const [op] = fake.patches()[0]
     expect(op).toMatchObject({ op: 'upsert_node', kind: 'ai_classify', code: 'N-05', id: 'ai_classify_1' })
     expect(op.config).toBeTruthy()
-    expect(await screen.findByText('N-05')).toBeInTheDocument()
+    expect(await findCard('ai_classify_1')).toBeInTheDocument()
   })
 
   it('「고급」 탭에서 JSON 설정을 고쳐 config 통째로 저장한다', async () => {
@@ -114,7 +135,7 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
     await pick('상담원')
     await userEvent.click(screen.getByRole('button', { name: '단계 삭제' }))
     await waitFor(() => expect(fake.patches()).toEqual([[{ op: 'delete_node', id: 'human1' }]]))
-    await waitFor(() => expect(screen.queryByText('N-04')).toBeNull())
+    await waitFor(() => expect(cardEl('human1')).toBeNull())
   })
 
   it('저장이 거절되면(422) 사유를 보이고 서버 초안으로 맞추고 알린다', async () => {
@@ -174,7 +195,7 @@ describe('FlowEditorPage — 체험에서 옮긴 흐름(?claimed=1, #42)', () =>
     unmount()
     fakeFlowsApi({ graph: CLAIMED })
     renderAt('/tenant/flows/f1')
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('kb')).toBeInTheDocument()
     expect(screen.queryByTestId('claimed-notice')).toBeNull()
   })
 })

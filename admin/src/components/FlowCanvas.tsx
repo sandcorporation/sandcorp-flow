@@ -10,7 +10,7 @@ import { nodeBadge, type NodeBadge } from '@/lib/nodeBadge'
 import { liveEdgeKeys, type LiveRun, type LiveStatus } from '@/lib/liveRun'
 import {
   DEFAULT_HANDLE, edgeKey, errorsByNode, fitViewport, panIntoView, kindLabel, nodeStyle, nodeSummary, outHandles, pathTo,
-  type FlowError, type FlowGraph, type FlowNodeJson,
+  type FlowError, type FlowGraph, type FlowNodeJson, handleLabel, nodeTitle, edgeAriaLabel,
 } from '@/lib/flowGraph'
 
 /** 카드 한 장. 가드레일=황·흑 경고띠 머리, 사람 넘김=적색 점선 테두리(시안 .node.guard / .node.human). */
@@ -37,7 +37,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
       {badge && (
         // 카드 위에 뜨는 작은 표. 클릭·끌기·연결을 막지 않게 pointer-events 를 끄고, 폰 폭에서는 감춘다(#241).
         <div
-          data-testid="node-badge" aria-label={`${node.code} ${badge.text}`} title={badge.text}
+          data-testid="node-badge" aria-label={`${nodeTitle(node)} ${badge.text}`} title={badge.text}
           className="pointer-events-none absolute bottom-full left-0 mb-1 flex max-w-[260px] flex-col border border-line-soft bg-raised px-1.5 py-0.5 font-mono text-[0.64rem] leading-tight text-muted-foreground max-sm:hidden"
         >
           <span className="truncate">
@@ -53,12 +53,11 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
       <div className={`flex items-center gap-1.5 px-2 py-1 text-[0.7rem] font-medium ${bar}`}>
         <span className={style === 'guard' ? 'flex items-center gap-1.5 bg-hazard px-1' : 'flex items-center gap-1.5'}>
           <span className={`lamp ${active || live === 'running' ? 'lamp-run' : errors.length || live === 'error' ? 'lamp-alarm' : 'lamp-ok'}`} />
-          <span className="hmi-code opacity-90">{node.code}</span>
           <span>{kindLabel(node.kind)}</span>
         </span>
         {live && (
           <span
-            role="img" aria-label={`${node.code} ${LIVE_LABEL[live]}`} data-live-mark={live}
+            role="img" aria-label={`${nodeTitle(node)} ${LIVE_LABEL[live]}`} data-live-mark={live}
             className={`ml-auto px-1 font-mono text-[0.66rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
           >
             {live === 'done' ? '✓' : live === 'error' ? '✕' : '…'}
@@ -67,8 +66,8 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         {errors.length > 0 && (
           <span
             role="img"
-            aria-label={`${node.code} 오류 ${errors.length}건`}
-            title={errors.map((e) => `${e.code}: ${e.message}`).join('\n')}
+            aria-label={`${nodeTitle(node)} 오류 ${errors.length}건`}
+            title={errors.map((e) => e.message).join('\n')}
             className="ml-auto bg-alarm px-1 font-mono text-[0.66rem] text-white"
           >
             ! {errors.length}
@@ -84,7 +83,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         <div className="mb-1 border-t border-line-soft pt-0.5" data-testid="exit-rows">
           {handles.map((h) => (
             <div key={h} className="relative flex h-4 items-center justify-end pr-3">
-              <span className="hmi-code truncate text-muted-foreground" data-exit={h}>{h}</span>
+              <span className="hmi-code truncate text-muted-foreground" data-exit={h}>{handleLabel(h)}</span>
               <Handle id={h} type="source" position={Position.Right} style={{ top: '50%' }} isConnectable={!readOnly} />
             </div>
           ))}
@@ -229,7 +228,8 @@ function Inner(p: FlowCanvasProps) {
           source: e.from,
           sourceHandle: handle,
           target: e.to,
-          label: handle === DEFAULT_HANDLE ? undefined : handle,
+          label: handle === DEFAULT_HANDLE ? undefined : handleLabel(handle),
+          ariaLabel: edgeAriaLabel(graph, e),
           labelStyle: { fontFamily: 'var(--flow-font-mono)', fontSize: 10.5, fill: human ? 'hsl(var(--flow-alarm))' : 'hsl(var(--flow-text))' },
           labelBgStyle: { fill: 'hsl(var(--flow-bg))' },
           animated: passed && p.livePending === true,
