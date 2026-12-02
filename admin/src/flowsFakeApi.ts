@@ -112,7 +112,7 @@ export function fakeFlowsApi(opts: {
     }
     const embedCall = method === 'POST' ? path.match(/\/api\/tenant\/flows\/([^/]+)\/(embed|default)\/$/) : null
     if (embedCall) {
-      if (opts.embedStatus && opts.embedStatus !== 200) return json(opts.embedStatus, { detail: '아직 배포한 버전이 없어 임베드를 켤 수 없습니다. 먼저 배포하세요.', code: 'not_embeddable' })
+      if (opts.embedStatus && opts.embedStatus !== 200) return json(opts.embedStatus, { detail: '아직 배포한 버전이 없어 사이트에 붙이기를 켤 수 없습니다. 먼저 배포하세요.', code: 'not_embeddable' })
       const base = (flowList().find((f) => (f as { id: string }).id === embedCall[1]) ?? flowOut()) as Record<string, unknown>
       const next = embedCall[2] === 'embed' ? { ...base, embed_enabled: !!body.enabled } : { ...base, is_public: true }
       listed = flowList().map((f) => ((f as { id: string }).id === embedCall[1] ? next : embedCall[2] === 'default' ? { ...(f as object), is_public: false } : f))

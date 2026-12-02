@@ -199,7 +199,7 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     await expect(versions.locator('li[data-version="3"]')).toContainText('배포 중')
   })
 
-  test('노드 카드: 제목과 갈래 이름이 겹치지 않는다(#98)', async ({ page }) => {
+  test('단계 카드: 제목과 갈래 이름이 겹치지 않는다(#98)', async ({ page }) => {
     const tenant = await provisionTenant(`Flow Overlap ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const graph = {

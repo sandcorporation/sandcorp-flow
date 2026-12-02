@@ -15,7 +15,7 @@ function renderAt(initial: string) {
       <Routes>
         <Route
           path="/tenant"
-          element={<DashboardLayout brand="Tenant" navItems={nav} onLogout={() => {}} onLogoutAll={() => {}} />}
+          element={<DashboardLayout brand="조직" navItems={nav} onLogout={() => {}} onLogoutAll={() => {}} />}
         >
           <Route index element={<Navigate to="documents" replace />} />
           <Route path="documents" element={<div>DOCS_SECTION</div>} />
@@ -73,7 +73,7 @@ describe('DashboardLayout — 셸 + 중첩 라우트', () => {
     const withBadge: NavItem[] = [{ to: '/tenant/hitl', label: '상담', badge: 3 }, { to: '/tenant/config', label: '설정', badge: 0 }]
     render(
       <MemoryRouter initialEntries={['/tenant/config']}>
-        <Routes><Route path="/tenant" element={<DashboardLayout brand="Tenant" navItems={withBadge} onLogout={() => {}} onLogoutAll={() => {}} />}><Route path="config" element={<div />} /></Route></Routes>
+        <Routes><Route path="/tenant" element={<DashboardLayout brand="조직" navItems={withBadge} onLogout={() => {}} onLogoutAll={() => {}} />}><Route path="config" element={<div />} /></Route></Routes>
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: '상담 대기 3건' })).toHaveTextContent('3')

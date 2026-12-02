@@ -3,8 +3,8 @@ import { applyEmbedTheme, detectEmbed, installEmbedBridge, resetEmbedForTest } f
 
 beforeEach(() => resetEmbedForTest())
 
-describe('임베드 판정·유지(#180)', () => {
-  it('?embed=1 이면 임베드이고, 쿼리가 사라진 뒤(SPA 이동·새로고침)에도 유지한다', () => {
+describe('사이트에 붙이기 판정·유지(#180)', () => {
+  it('?embed=1 이면 사이트에 붙이기이고, 쿼리가 사라진 뒤(SPA 이동·새로고침)에도 유지한다', () => {
     expect(detectEmbed('')).toBe(false)
     expect(detectEmbed('?embed=1&template=home')).toBe(true)
     expect(detectEmbed('')).toBe(true)
@@ -14,7 +14,7 @@ describe('임베드 판정·유지(#180)', () => {
     sessionStorage.setItem('sandcorp-flow:embed', '1')
     expect(detectEmbed('')).toBe(true)
   })
-  it('embed 가 1 이 아니면 임베드가 아니다', () => {
+  it('embed 가 1 이 아니면 사이트에 붙이기가 아니다', () => {
     expect(detectEmbed('?embed=0')).toBe(false)
     expect(detectEmbed('?template=home')).toBe(false)
   })
@@ -70,14 +70,14 @@ describe('높이 전달 규약 — hello → height(#180)', () => {
     roCallback()
     expect(post).not.toHaveBeenCalled()
   })
-  it('임베드가 아니면 hello 에도 답하지 않는다', () => {
+  it('사이트에 붙이기가 아니면 hello 에도 답하지 않는다', () => {
     stop(); resetEmbedForTest(); stop = installEmbedBridge()
     hello({})
     expect(post).not.toHaveBeenCalled()
   })
 })
 
-describe('임베드 테마(#180)', () => {
+describe('사이트에 붙이기 테마(#180)', () => {
   const dark = () => document.documentElement.classList.contains('dark')
   afterEach(() => { document.documentElement.classList.remove('dark'); vi.unstubAllGlobals() })
   const os = (isDark: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: isDark && q.includes('dark'), media: q }))
@@ -89,7 +89,7 @@ describe('임베드 테마(#180)', () => {
     os(true); applyEmbedTheme('?embed=1'); expect(dark()).toBe(true)
     expect(localStorage.getItem('admin_theme')).toBeNull()
   })
-  it('임베드가 아니면 아무것도 하지 않는다', () => {
+  it('사이트에 붙이기가 아니면 아무것도 하지 않는다', () => {
     os(true); applyEmbedTheme(''); expect(dark()).toBe(false)
   })
 })

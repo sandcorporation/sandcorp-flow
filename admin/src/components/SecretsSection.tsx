@@ -6,11 +6,14 @@ import type { SecretItem, AllowedDomainItem } from '../api'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useRowBusy } from '../lib/useRowBusy'
+import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
 const rowCls = 'flex flex-wrap items-center gap-2 border-b border-border py-2 last:border-b-0'
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** 화면에 보일 문구. api.ts 가 사용자 문구로 바꿔 던진 Error 는 그 문구, HTTP·응답 없음 원문(`HTTP 500`·`Failed to fetch`)은 일반 문구(#474). */
+const msg = (e: unknown) => failureMessage(e, ACTION_FAILED)
+const loadMsg = (e: unknown) => failureMessage(e, LOAD_FAILED)
 
 /** 설정 > 「비밀·허용 도메인」. 값은 쓰기 전용이라 입력 직후 상태에서 비우고, 목록엔 이름만 온다. */
 export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
@@ -28,7 +31,7 @@ function DomainsPart({ isAdmin }: { isAdmin: boolean }) {
   const { isRowBusy, runRow } = useRowBusy()
   const [error, setError] = useState('')
   const reload = useCallback(async () => {
-    try { setItems(await listAllowedDomains()) } catch (e) { setError(msg(e)) }
+    try { setItems(await listAllowedDomains()) } catch (e) { setError(loadMsg(e)) }
   }, [])
   useEffect(() => { void reload() }, [reload])
 
@@ -81,7 +84,7 @@ function SecretsPart({ isAdmin }: { isAdmin: boolean }) {
   const { isRowBusy, runRow } = useRowBusy()
   const [confirming, setConfirming] = useState<string | null>(null)
   const reload = useCallback(async () => {
-    try { setItems(await listSecrets()) } catch (e) { setError(msg(e)) }
+    try { setItems(await listSecrets()) } catch (e) { setError(loadMsg(e)) }
   }, [])
   useEffect(() => { void reload() }, [reload])
 

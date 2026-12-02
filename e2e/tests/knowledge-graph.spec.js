@@ -26,7 +26,7 @@ test.describe('Knowledge Graph 인스펙터', () => {
     await expect(page.locator('[data-testid="kg-search"]')).toBeVisible()
   })
 
-  test('엔티티 검색 → 노드 렌더 → 클릭 시 디테일 패널 표시', async ({ page }) => {
+  test('엔티티 검색 → 단계 렌더 → 클릭 시 디테일 패널 표시', async ({ page }) => {
     // 문서 업로드 → Fake 추출이 레이블 Entity를 만든다
     const api = await request.newContext({ baseURL: API_URL })
     const agentToken = tenant.token

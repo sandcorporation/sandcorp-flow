@@ -128,7 +128,7 @@ export const sessionTotals = (turns: Pick<TestTurn, 'entries'>[]): Totals => tur
 /** `ran=false` 일 때 패널에 보일 사람이 읽는 문구. `trial`은 체험 상태(/trial), 모르면 null. */
 export function notRunMessage(errors: FlowError[], note: string, trial: string | null): string {
   if (errors.length > 0) return '초안에 오류가 있어 돌리지 못했습니다. 초안을 고친 뒤 다시 시험하세요.'
-  if (trial === 'exhausted') return '체험 턴을 모두 썼습니다. 설정에서 내 LLM 키를 넣으면 계속 시험할 수 있습니다.'
+  if (trial === 'exhausted') return '체험 대화를 모두 썼습니다. 설정에서 내 LLM 키를 넣으면 계속 시험할 수 있습니다.'
   if (trial === 'unavailable') return '이 서버에는 플랫폼 키가 없어 체험으로는 시험할 수 없습니다. 설정에서 내 LLM 키를 넣어 주세요.'
   return note || '시험을 돌리지 못했습니다.'
 }

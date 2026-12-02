@@ -4,7 +4,7 @@ export type FieldText = { label: string; keyLabel?: string; valueLabel?: string;
 
 export const FIELD_TEXT: Record<string, FieldText> = {
   'ai_answer.instructions': { label: '답변 지침', help: '이 단계에서 AI가 어떻게 답할지. 비우면 기본 지침을 씁니다.' },
-  'ai_answer.await_reply': { label: '답한 뒤 방문자의 답을 기다립니다(되묻기)', help: '켜면 답한 뒤 턴이 끝나고, 다음 턴은 이 노드의 나가는 선에서 이어집니다.' },
+  'ai_answer.await_reply': { label: '답한 뒤 방문자의 답을 기다립니다(되묻기)', help: '켜면 답한 뒤 대화 한 번이 끝나고, 다음 대화는 이 단계의 나가는 선에서 이어집니다.' },
 
   'condition.branches': { label: '갈래', add: '갈래 추가', help: '위에서부터 처음 참인 갈래로 갑니다. 어느 것도 아니면 「else」 갈래입니다. 갈래마다 캔버스에서 선을 이어야 합니다.' },
   'condition.branches.name': { label: '갈래 이름', help: '`else`·`next` 는 예약어' },
@@ -41,19 +41,19 @@ export const FIELD_TEXT: Record<string, FieldText> = {
   'http_tool.body_template': { label: '본문 틀', help: '비우면 본문 없이 보냅니다. 쓸 수 있는 참조: {{state.user_message}} · {{state.label}} · {{state.confidence}} · {{state.fields.이름}} · {{secret.이름}}. 값은 JSON 문자열 안쪽으로 들어가니 "{{state.user_message}}" 처럼 따옴표 안에 씁니다.' },
   'http_tool.save': {
     label: '응답→상태', add: '저장할 값 추가', keyLabel: '상태 이름', valueLabel: '응답 경로', keyPlaceholder: 'order_status', valuePlaceholder: '$.data.status',
-    help: '응답 JSON의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 노드와 다음 HTTP 도구가 읽습니다.',
+    help: '응답 JSON의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 단계와 다음 HTTP 도구가 읽습니다.',
   },
 }
 
 /** 종류별로 폼 위에 붙는 안내. */
 export const KIND_NOTE: Record<string, string> = {
-  http_tool: '2xx 응답이면 next 갈래로, 차단·시간 초과·크기 초과·HTTP 오류 등 실패면 error 갈래로 갑니다. error 갈래에 선이 없으면 턴이 거기서 끝납니다.',
-  start: '시작 노드는 설정할 항목이 없습니다. 방문자가 말을 걸면 여기서 출발합니다.',
+  http_tool: '2xx 응답이면 next 갈래로, 차단·시간 초과·크기 초과·HTTP 오류 등 실패면 error 갈래로 갑니다. error 갈래에 선이 없으면 대화가 거기서 끝납니다.',
+  start: '시작 단계는 설정할 항목이 없습니다. 방문자가 말을 걸면 여기서 출발합니다.',
 }
 
 /** 조건식에서 읽을 수 있는 상태 키(백엔드 expr.SCOPE_NAMES). */
 export const WHEN_KEYS: { name: string; help: string }[] = [
-  { name: 'label', help: '분류 노드가 고른 라벨' },
+  { name: 'label', help: '분류 단계가 고른 라벨' },
   { name: 'confidence', help: '확신도 0~1' },
   { name: 'fields.이름', help: '추출한 값(못 뽑으면 null)' },
   { name: 'user_message', help: '방문자의 마지막 말' },

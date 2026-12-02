@@ -23,6 +23,8 @@ import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Textarea } from './ui/textarea'
+import { focusSettled } from '@/lib/focus'
+import { panelProps, tabProps, tabsKeyDown } from '@/lib/tabs'
 
 type SaveState = 'saved' | 'saving' | 'failed'
 const EMPTY: FlowGraph = { nodes: [], edges: [] }
@@ -38,7 +40,7 @@ export default function FlowEditorPage() {
   const [versions, setVersions] = useState<VersionOut[]>([])
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null)
   const [pendingRequest, setPendingRequest] = useState<DeployRequestOut | null>(null)
-  const [requiresApproval, setRequiresApproval] = useState(false)
+  const [requiresApproval, setRequiresApproval] = useState<boolean | null>(null) // null = 아직·못 읽음 — 「배포」/「배포 요청」을 단정하지 않는다(#473)
   const [me, setMe] = useState<Me>(null)
   const [name, setName] = useState('')
   const [flowInfo, setFlowInfo] = useState<FlowOut | null>(null) // 임베드 칸(키·켬·기본 흐름)
@@ -61,9 +63,35 @@ export default function FlowEditorPage() {
   const pending = useRef(0) // 보냈거나 줄 서 있는 저장 묶음 수 — 0이 돼야 「저장됨」
   const sheetRef = useRef<HTMLElement>(null) // 폰 하단 시트 — 캔버스가 고른 노드를 시트 위로 옮길 때 높이를 잰다(#150)
   const spotRef = useRef<(() => { x: number; y: number }) | null>(null)
+  // 폰 시트(#476): 열면 시트로 초점, 닫으면 연 단추(없어졌으면 그 시트의 하단 탭)로 되돌린다.
+  const sheetOpener = useRef<HTMLElement | null>(null)
+  const prevSheet = useRef<typeof sheet>(null)
+  useEffect(() => {
+    const before = prevSheet.current
+    prevSheet.current = sheet
+    if (sheet) {
+      if (!before) sheetOpener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+      sheetRef.current?.focus({ preventScroll: true })
+    } else if (before) {
+      const opener = sheetOpener.current?.isConnected ? sheetOpener.current : document.querySelector<HTMLElement>(`[data-sheet-tab="${before}"]`)
+      sheetOpener.current = null
+      focusSettled(opener) // 시트가 사라지며 빠진 초점만 되돌린다 — 그 사이 다른 곳으로 옮겼으면 두고
+    }
+  }, [sheet])
+  /** 시트 안에서: Esc 는 닫고, Tab 은 시트 안을 돈다(aria-modal). */
+  const onSheetKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape') { e.stopPropagation(); setSheet(null); return }
+    if (e.key !== 'Tab') return
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    if (items.length === 0) { e.preventDefault(); return }
+    const first = items[0], last = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === e.currentTarget)) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+  }
 
   const load = useCallback(async (stale?: () => boolean) => {
-    const d = await backend.loadFlow(id)
+    const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
     if (stale?.()) return // 더 새 불러오기가 있다 — 늦은 응답이 그 사이 편집을 덮지 않게 버린다(#167)
     setName(d.flow.name)
     setFlowInfo(d.flow)
@@ -77,7 +105,7 @@ export default function FlowEditorPage() {
 
   /** 버전·배포 상태만 다시 받는다(초안 그래프는 건드리지 않는다 — 줄 선 저장과 부딪히지 않게). */
   const reloadMeta = useCallback(async () => {
-    const d = await backend.loadFlow(id)
+    const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
     setVersions(d.versions)
     setDeployedVersion(d.flow.deployed_version ?? null)
     setPendingRequest(d.pending_request ?? null)
@@ -92,7 +120,7 @@ export default function FlowEditorPage() {
   }
 
   const loadAccount = useCallback(() => {
-    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => {}) // failure-ok: 편집은 그대로 되고 배포 권한·승인 여부는 서버가 판정한다
+    backend.loadAccount?.().then((a) => { setMe(a.me); setRequiresApproval(a.requiresApproval) }).catch(() => setRequiresApproval(null)) // 편집은 그대로 되고 배포 권한·승인 여부는 서버가 판정한다 — 표시만 단정하지 않는다
   }, [backend])
   useEffect(loadAccount, [loadAccount])
 
@@ -156,7 +184,7 @@ export default function FlowEditorPage() {
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
       requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
-      onChanged={() => { reloadMeta().catch(() => {}); loadAccount() }} // failure-ok: 결정은 끝났고 버전 목록 다시 읽기만 빠진다
+      onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
   ) : (
     <p className="text-xs text-muted-foreground">{backend.versionsNote}</p>
@@ -217,6 +245,11 @@ export default function FlowEditorPage() {
 
   return (
     <div className="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+      {!narrow && (
+        // 캔버스·노드 목록을 건너뛰고 오른쪽 패널로 곧장 간다(#476) — Tab 수십 번을 줄인다.
+        <a href="#editor-panel" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:bg-raised focus-visible:px-2 focus-visible:py-1 focus-visible:text-sm focus-visible:text-ink"
+          onClick={(e) => { e.preventDefault(); document.getElementById('editor-panel')?.focus() }}>패널로 건너뛰기</a>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link to={backend.back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-ink"><ArrowLeft className="h-4 w-4" />{backend.back.label}</Link>
         <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">{name}</h1>
@@ -232,8 +265,8 @@ export default function FlowEditorPage() {
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.embedMenu && flowInfo && (
-          <Button type="button" size="sm" variant="outline" className="h-7" aria-expanded={embedOpen} aria-label="임베드 메뉴" onClick={() => setEmbedOpen((o) => !o)}>
-            <Code2 className="h-4 w-4" />임베드{flowInfo.is_public ? ' · 기본 흐름' : flowInfo.embed_enabled ? ' · 켬' : ''}
+          <Button type="button" size="sm" variant="outline" className="h-7" aria-expanded={embedOpen} aria-label="사이트에 붙이기 메뉴" onClick={() => setEmbedOpen((o) => !o)}>
+            <Code2 className="h-4 w-4" />사이트에 붙이기{flowInfo.is_public ? ' · 기본 흐름' : flowInfo.embed_enabled ? ' · 켬' : ''}
           </Button>
         )}
       </div>
@@ -255,7 +288,7 @@ export default function FlowEditorPage() {
           </div>
           <div className="h-12" aria-hidden="true" />
           {sheet && (
-            <section ref={sheetRef} role="dialog" aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg">
+            <section ref={sheetRef} role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onSheetKeyDown} aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg outline-none">
               <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">
                 <h2 className="hmi-label">{SHEET_LABEL[sheet]}</h2>
                 <button type="button" aria-label="시트 닫기" className="px-2 text-lg leading-none text-muted-foreground hover:text-ink" onClick={() => setSheet(null)}>×</button>
@@ -264,11 +297,11 @@ export default function FlowEditorPage() {
             </section>
           )}
           <nav aria-label="하단 탭" className="fixed inset-x-0 bottom-0 z-50 flex h-12 border-t-2 border-ink bg-head text-head-foreground">
-            {([['config', '노드 설정'], ['test', '시험 대화'], ['log', '판단 기록'], ['versions', '버전']] as const)
+            {([['config', '단계 설정'], ['test', '시험 대화'], ['log', '판단 기록'], ['versions', '버전']] as const)
               .filter(([k]) => (k === 'config') || (k === 'versions' ? backend.versionsPanel : backend.testChat))
               .map(([k, label]) => (
                 <button
-                  key={k} type="button" aria-pressed={sheet === k} onClick={() => setSheet(sheet === k ? null : k)}
+                  key={k} type="button" data-sheet-tab={k} aria-pressed={sheet === k} onClick={() => setSheet(sheet === k ? null : k)}
                   className={`min-w-0 flex-1 truncate px-1 text-sm ${sheet === k ? 'border-t-2 border-run font-semibold' : 'opacity-80'}`}
                 >{label}</button>
               ))}
@@ -277,8 +310,8 @@ export default function FlowEditorPage() {
       ) : (
       <div data-embed-grid={embed || undefined} className={`grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_300px] ${embed ? 'lg:h-[640px]' : 'lg:min-h-[480px] lg:flex-1'}`}>
         <aside className="min-w-0 space-y-4 border border-line-soft bg-surface p-3 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-3 lg:overflow-hidden">
-          <section aria-label="노드 목록" className="space-y-2 lg:max-h-[38%] lg:shrink-0 lg:overflow-y-auto">
-          <h2 className="hmi-label">노드 목록</h2>
+          <section aria-label="단계 목록" className="space-y-2 lg:max-h-[38%] lg:shrink-0 lg:overflow-y-auto">
+          <h2 className="hmi-label">단계 목록</h2>
           {readOnly ? (
             <ul className="space-y-1 text-sm">
               {shownGraph.nodes.map((n) => (
@@ -317,16 +350,17 @@ export default function FlowEditorPage() {
           {canvas}
         </div>
 
-        <aside className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 lg:min-h-0 lg:overflow-y-auto" aria-label="노드 설정">
-          <div role="tablist" className="flex border-b border-line-soft">
-            {([['test', '시험 대화'], ['log', '판단 기록'], ['config', '노드 설정']] as const).filter(([k]) => k === 'config' || backend.testChat).map(([k, label]) => (
+        <aside id="editor-panel" tabIndex={-1} className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 outline-none lg:min-h-0 lg:overflow-y-auto" aria-label="단계 설정">
+          <div role="tablist" aria-label="편집 패널" className="flex border-b border-line-soft">
+            {RIGHT_TABS.filter(([k]) => k === 'config' || backend.testChat).map(([k, label], _i, shown) => (
               <button
-                key={k} type="button" role="tab" aria-selected={rightTab === k} onClick={() => setRightTab(k)}
+                key={k} type="button" {...tabProps('editor', k, rightTab)} onClick={() => setRightTab(k)}
+                onKeyDown={(e) => tabsKeyDown(e, shown.map(([x]) => x), rightTab, setRightTab, 'editor')}
                 className={`px-3 py-1.5 text-sm ${rightTab === k ? 'border-b-2 border-ink font-semibold text-ink' : 'text-muted-foreground'}`}
               >{label}</button>
             ))}
           </div>
-          {panelBody}
+          <div {...panelProps('editor', rightTab)}>{panelBody}</div>
         </aside>
       </div>
       )}
@@ -334,14 +368,15 @@ export default function FlowEditorPage() {
   )
 }
 
-const SHEET_LABEL = { config: '노드 설정', test: '시험 대화', log: '판단 기록', versions: '버전' } as const
+const RIGHT_TABS = [['test', '시험 대화'], ['log', '판단 기록'], ['config', '단계 설정']] as const
+const SHEET_LABEL = { config: '단계 설정', test: '시험 대화', log: '판단 기록', versions: '버전' } as const
 
 function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowGraph; onPick: (id: string) => void }) {
   return (
     <div className="space-y-2">
       <h2 className="hmi-label">검증</h2>
       {errors.length === 0 ? (
-        <p className="text-sm text-muted-foreground">오류가 없습니다. 노드를 눌러 설정을 봅니다.</p>
+        <p className="text-sm text-muted-foreground">오류가 없습니다. 단계를 눌러 설정을 봅니다.</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {errors.map((e, i) => {
@@ -382,9 +417,12 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
     commit([{ op: 'upsert_node', id: node.id, config: parsed as Record<string, unknown> }])
   }
 
+  const nodeTabs = ['form', 'json'] as const
+  const nodeTab = showForm ? 'form' : 'json'
   const tabButton = (id: 'form' | 'json', label: string) => (
     <button
-      type="button" role="tab" aria-selected={(id === 'form') === showForm} onClick={() => setTab(id)}
+      type="button" {...tabProps('node', id, nodeTab)} onClick={() => setTab(id)}
+      onKeyDown={(e) => tabsKeyDown(e, nodeTabs, nodeTab, setTab, 'node')}
       className={`border-b-2 px-3 py-1 text-sm ${(id === 'form') === showForm ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted-foreground hover:text-ink'}`}
     >
       {label}
@@ -412,7 +450,8 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
           onBlur={() => { if (!readOnly && nameDraft !== (node.name ?? '')) commit([{ op: 'upsert_node', id: node.id, name: nameDraft }]) }}
         />
       </div>
-      {schema !== undefined && <div role="tablist" className="flex border-b border-line-soft">{tabButton('form', '폼')}{tabButton('json', '고급')}</div>}
+      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '폼')}{tabButton('json', '고급')}</div>}
+      <div {...(schema !== undefined ? panelProps('node', nodeTab) : {})}>
       {showForm ? (
         <NodeConfigForm
           kind={node.kind} schema={schema} config={node.config ?? {}} readOnly={readOnly} errors={byPath}
@@ -426,9 +465,10 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
           {!readOnly && <Button type="button" size="sm" onClick={apply}>설정 적용</Button>}
         </div>
       )}
+      </div>
       {!readOnly && canDelete && (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => { commit([{ op: 'delete_node', id: node.id }]); onDeleted() }}><Trash2 className="h-4 w-4" />노드 삭제</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => { commit([{ op: 'delete_node', id: node.id }]); onDeleted() }}><Trash2 className="h-4 w-4" />단계 삭제</Button>
         </div>
       )}
     </div>

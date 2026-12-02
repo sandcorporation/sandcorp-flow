@@ -19,7 +19,7 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
   it('체험 중이면 남은 대화를 알리고 관리자에게 키 넣는 곳을 잇는다', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 37, limit: 200 })
     renderBanner()
-    expect(await screen.findByRole('status')).toHaveTextContent('남은 대화 37/200턴')
+    expect(await screen.findByRole('status')).toHaveTextContent('남은 대화 37/200번')
     expect(screen.getByRole('link', { name: 'LLM 키 넣기' })).toHaveAttribute('href', '/tenant/config?section=ai')
   })
 
@@ -39,7 +39,7 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('member')
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'exhausted', remaining: 0, limit: 200 })
     renderBanner()
-    expect(await screen.findByText('관리자에게 알려 주세요.')).toBeInTheDocument()
+    expect(await screen.findByText('AI 모델 키가 아직 없어요. 관리자에게 설정 > AI 모델에 키를 넣어 달라고 알려 주세요.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'LLM 키 넣기' })).toBeNull()
   })
 

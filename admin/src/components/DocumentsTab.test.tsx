@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import DocumentsTab from './DocumentsTab'
@@ -135,5 +135,35 @@ describe('문서 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', ()
     await userEvent.click(within(row).getByTestId('edit-label'))
     await userEvent.click(within(row).getByTestId('save-label'))
     within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
+  })
+})
+
+describe('문서 업로드 — 초점(#475)', () => {
+  it('파일을 고르면 초점·낭독이 레이블 칸으로 간다(Tab 을 더 누르지 않는다)', async () => {
+    stubServer()
+    render(<DocumentsTab />)
+    fileInput().focus() // 고르기 창이 닫히면 초점은 연 쪽에 남는다
+    fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'a.docx', { type: 'application/msword' })] } })
+    expect(await screen.findByTestId('upload-label-input')).toHaveFocus()
+  })
+
+  it('업로드가 실패하면 초점이 body 로 빠지지 않고 실패 문구로 간다', async () => {
+    stubServer({ upload: () => json({ detail: 'Unsupported file type: application/msword' }, 400) })
+    await uploadFile()
+    const alert = await screen.findByRole('alert')
+    await vi.waitFor(() => expect(alert).toHaveFocus())
+  })
+
+  it('업로드가 끝나면 카드가 사라져도 초점이 「문서 업로드」 단추로 돌아온다', async () => {
+    stubServer()
+    await uploadFile()
+    await vi.waitFor(() => expect(screen.queryByTestId('upload-modal')).toBeNull())
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /문서 업로드/ })).toHaveFocus())
+  })
+
+  it('레이블 수정 단추는 키보드 초점 표시(focus-visible)를 가진다', async () => {
+    stubServer({ docs: [doc('d1', 'ready')] })
+    render(<DocumentsTab />)
+    expect(await screen.findByTestId('edit-label')).toHaveClass('focus-visible:ring-2')
   })
 })

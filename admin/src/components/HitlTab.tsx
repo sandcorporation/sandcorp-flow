@@ -1,4 +1,5 @@
 import { scrollLogToBottom } from '@/lib/scroll'
+import { formatDateTime } from '@/lib/dateFormat'
 import { useState, useEffect, useMemo, useRef, ChangeEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, closeEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
@@ -394,7 +395,7 @@ export default function HitlTab() {
                       <span className="min-w-0 max-w-full break-all font-medium">{s.visitor_id}</span>
                       <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground" data-testid="flow-name">{s.flow_name ?? '—'}</span>
                       <Badge variant={isActive ? 'success' : 'secondary'}>{isActive ? '접속중' : '유휴'}</Badge>
-                      <span className="ml-auto text-xs text-muted-foreground">{new Date(s.last_activity).toLocaleString()}</span>
+                      <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(s.last_activity)}</span>
                       <Button size="sm" variant="ghost" onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
                       </Button>

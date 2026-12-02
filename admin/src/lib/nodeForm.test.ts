@@ -44,7 +44,7 @@ describe('fieldsOf — 백엔드 JSON 스키마에서 폼 필드를 뽑는다', 
 })
 
 describe('fieldErrors — 검증 메시지를 필드에 나눈다', () => {
-  it('「경로: 이유」는 그 필드로, 경로 없는 이유는 노드 전체로 보낸다', () => {
+  it('「경로: 이유」는 그 필드로, 경로 없는 이유는 단계 전체로 보낸다', () => {
     const r = fieldErrors([
       { node_id: 'g', code: 'invalid_config', message: 'rules: List should have at least 1 item; branches.0.when: when 식 오류: x; 가격 약속은 부분을 가릴 수 없습니다 — action을 바꾸세요' },
       { node_id: 'g', code: 'unreachable', message: '시작에서 닿지 않습니다' },

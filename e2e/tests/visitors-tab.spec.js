@@ -46,7 +46,7 @@ async function createVisitorSession(api, slug, visitorId, messages = []) {
   return sessionId
 }
 
-test.describe('Visitors 탭', () => {
+test.describe('방문자 탭', () => {
   let tenant, agentToken, slug
 
   test.beforeAll(async () => {
@@ -57,19 +57,19 @@ test.describe('Visitors 탭', () => {
   })
 
   // ── Tracer Bullet ───────────────────────────────────────────────────────
-  test('Visitors 탭이 탭 목록에 표시된다', async ({ page }) => {
+  test('방문자 탭이 탭 목록에 표시된다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
-    await expect(page.locator('a:has-text("Visitors")')).toBeVisible()
+    await expect(page.locator('a:has-text("방문자")')).toBeVisible()
   })
 
   // ── 방문자 목록 ────────────────────────────────────────────────────────
-  test('Visitors 탭 클릭 시 방문자 목록이 자동 로드된다', async ({ page }) => {
+  test('방문자 탭 클릭 시 방문자 목록이 자동 로드된다', async ({ page }) => {
     const api = await request.newContext({ baseURL: API_URL })
     await createVisitorSession(api, slug, `v-e2e-list-${Date.now()}`)
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     // visitor_id 검색 입력 placeholder가 표시되면 VisitorsTab이 렌더됨
     await expect(page.locator('input[placeholder*="visitor_id 검색"]')).toBeVisible({ timeout: 3000 })
   })
@@ -82,7 +82,7 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     // 초기 로드 완료 대기 (banana도 보여야 함)
     await expect(page.locator(`text=v-search-banana-${ts}`)).toBeVisible({ timeout: 5000 })
     await page.fill('input[placeholder*="visitor_id 검색"]', 'apple')
@@ -101,7 +101,7 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     await page.locator(`text=${visitorId}`).first().click()
 
     await expect(page.locator('text=세션 목록')).toBeVisible({ timeout: 3000 })
@@ -118,7 +118,7 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     await page.locator(`text=${visitorId}`).first().click()
     // 세션 카드 클릭
     await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
@@ -135,7 +135,7 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     await page.locator(`text=${visitorId}`).first().click()
     await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
     await page.click('button:has-text("← 뒤로")')
@@ -152,7 +152,7 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("방문자")')
     await page.locator(`text=${visitorId}`).first().click()
     await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
     await page.click('button:has-text("Checkpoint")')

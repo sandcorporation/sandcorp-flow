@@ -30,7 +30,7 @@ describe('parseSse', () => {
 })
 
 describe('entryLabel', () => {
-  it('흐름 노드는 N-코드와 이름, 내부 끝 노드는 「끝」, 모르는 id는 id 그대로', () => {
+  it('흐름 단계는 N-코드와 이름, 내부 끝 단계는 「끝」, 모르는 id는 id 그대로', () => {
     expect(entryLabel(entry({ node_id: 'ai1' }), GRAPH)).toBe('N-02 답변')
     expect(entryLabel(entry({ node_id: FINISH_NODE }), GRAPH)).toBe('끝')
     expect(entryLabel(entry({ node_id: 'gone' }), GRAPH)).toBe('gone')
@@ -38,7 +38,7 @@ describe('entryLabel', () => {
 })
 
 describe('turnPath', () => {
-  it('지나간 노드와 선(from:handle)을 모으되 내부 끝 노드는 캔버스에 없으니 뺀다', () => {
+  it('지나간 단계와 선(from:handle)을 모으되 내부 끝 단계는 캔버스에 없으니 뺀다', () => {
     const p = turnPath([entry({ node_id: 'start' }), entry({ node_id: 'ai1', handle: 'next' }), entry({ node_id: FINISH_NODE, handle: '' })])
     expect([...p.nodes].sort()).toEqual(['ai1', 'start'])
     expect([...p.edges].sort()).toEqual(['ai1:next', 'start:next'])
@@ -92,7 +92,7 @@ describe('합계', () => {
 describe('notRunMessage', () => {
   it('초안 오류가 있으면 고치라고, 체험 상태에 따라 한도·키 없음 문구', () => {
     expect(notRunMessage([{ node_id: 'x', code: 'c', message: 'm' }], '', 'trial')).toMatch(/초안/)
-    expect(notRunMessage([], '체험…', 'exhausted')).toMatch(/체험 턴을 모두 썼/)
+    expect(notRunMessage([], '체험…', 'exhausted')).toMatch(/체험 대화를 모두 썼/)
     expect(notRunMessage([], '체험…', 'unavailable')).toMatch(/플랫폼 키/)
     expect(notRunMessage([], '서버 사유', null)).toBe('서버 사유')
   })

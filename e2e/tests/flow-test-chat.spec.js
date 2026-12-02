@@ -27,7 +27,7 @@ const GRAPH = {
 }
 
 test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)', () => {
-  test('두 턴을 돌리면 판단 기록에 노드별 항목·토큰·비용이 쌓이고, 항목을 누르면 캔버스 노드가 강조된다', async ({ page }) => {
+  test('두 턴을 돌리면 판단 기록에 단계별 항목·토큰·비용이 쌓이고, 항목을 누르면 캔버스 단계가 강조된다', async ({ page }) => {
     const tenant = await provisionTenant(`Flow Test Chat ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const made = await (await api.post('/api/tenant/flows/', { data: { name: '시험 흐름', graph: GRAPH } })).json()
@@ -36,7 +36,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await page.reload()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside[aria-label="단계 설정"]')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요, 견적이 궁금해요')
     await aside.getByRole('button', { name: '보내기' }).click()
@@ -50,7 +50,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
 
     await aside.getByRole('tab', { name: '판단 기록' }).click()
     const log = aside.getByRole('region', { name: '판단 기록' })
-    await expect(log.getByText(/^턴 \d$/)).toHaveCount(2)
+    await expect(log.getByText(/^대화 \d$/)).toHaveCount(2)
     await expect(log.getByText('N-02 되묻기')).toBeVisible()
     await expect(log.getByText('N-03 초안 답변')).toBeVisible()
     await expect(log.getByText('1/1').first()).toBeVisible() // Fake LLM 이 보고한 토큰
@@ -92,9 +92,9 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
     // 저장된 판단 기록에서 복원(#85)
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside[aria-label="단계 설정"]')
     await aside.getByRole('tab', { name: '판단 기록' }).click()
-    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/^턴 \d$/)).toHaveCount(2)
+    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/^대화 \d$/)).toHaveCount(2)
     await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/세션 합계/)).toBeVisible()
     await shot(page, 'log-restored-1600x900')
 

@@ -12,7 +12,7 @@ export default function ClaimedNotice({ graph }: { graph: FlowGraph }) {
       <p><b>체험에서 옮긴 흐름이에요.</b> 아직 초안이라 손님에게는 보이지 않아요 — 시험 대화로 확인한 뒤 배포하세요.</p>
       {knowledge && (
         <p>
-          지식 검색 노드는 이제 이 테넌트의 지식을 찾아요. 체험 예제 문서는 옮기지 않았으니 지식 문서를 올리세요.{' '}
+          지식 검색 단계는 이제 이 조직의 지식을 찾아요. 체험 예제 문서는 옮기지 않았으니 지식 문서를 올리세요.{' '}
           <Link to="/tenant/documents" className="underline decoration-primary decoration-2 underline-offset-4">지식 문서 올리기</Link>
         </p>
       )}

@@ -73,3 +73,16 @@ describe('rollbackState — 바로 앞 번호 버전으로', () => {
     expect(rollbackState(vs, 1).reason).not.toBe('')
   })
 })
+
+describe('isMyRequest — 옛 백엔드 응답(#473)', () => {
+  it('요청자 id 도 내 id 도 없으면 본인이 아니다(둘 다 undefined 가 같다고 보지 않는다)', () => {
+    expect(isMyRequest({}, { user_id: undefined as unknown as string })).toBe(false)
+    expect(isMyRequest({ requested_by_id: undefined }, { user_id: undefined as unknown as string })).toBe(false)
+  })
+})
+
+describe('deployAction — 승인 필요 여부를 모를 때(#473)', () => {
+  it('null 이면 「배포」도 「배포 요청」도 아닌 이름, 단추는 켠다(서버가 판정)', () => {
+    expect(deployAction({ canDeploy: true, requiresApproval: null, version: 3, deployedVersion: 2, pendingVersion: null })).toMatchObject({ label: '배포 또는 요청', disabled: false })
+  })
+})

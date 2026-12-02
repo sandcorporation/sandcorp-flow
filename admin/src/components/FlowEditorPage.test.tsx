@@ -36,8 +36,8 @@ function renderEditor() {
 beforeEach(() => { vi.mocked(api.currentAgentRole).mockReturnValue('admin') })
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe('FlowEditorPage — 캔버스·노드 목록·초안 저장', () => {
-  it('초안의 노드를 N-코드와 이름으로 그린다', async () => {
+describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
+  it('초안의 단계를 N-코드와 이름으로 그린다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     expect(await screen.findByText('N-02')).toBeInTheDocument()
@@ -55,19 +55,19 @@ describe('FlowEditorPage — 캔버스·노드 목록·초안 저장', () => {
     expect(document.querySelector('[data-node-id="ai1"]')).toHaveAttribute('data-style', 'plain')
   })
 
-  it('검증 오류를 해당 노드에 램프와 사유로 보인다', async () => {
+  it('검증 오류를 해당 단계에 램프와 사유로 보인다', async () => {
     fakeFlowsApi({ graph: GRAPH, errors: [
       { node_id: 'guard1', code: 'invalid_config', message: 'rules 가 비었습니다' },
-      { node_id: null, code: 'start_count', message: '시작 노드가 정확히 하나여야 합니다' },
+      { node_id: null, code: 'start_count', message: '시작 단계가 정확히 하나여야 합니다' },
     ] })
     renderEditor()
     const lamp = await screen.findByLabelText('N-03 오류 1건')
     expect(lamp).toHaveAttribute('title', expect.stringContaining('rules 가 비었습니다'))
     expect(screen.queryByLabelText('N-02 오류 1건')).toBeNull()
-    expect(screen.getByRole('alert')).toHaveTextContent('시작 노드가 정확히 하나여야 합니다')
+    expect(screen.getByRole('alert')).toHaveTextContent('시작 단계가 정확히 하나여야 합니다')
   })
 
-  it('노드 목록에서 종류를 누르면 노드를 더하고 upsert_node 로 저장한다', async () => {
+  it('단계 목록에서 종류를 누르면 단계를 더하고 upsert_node 로 저장한다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await screen.findByText('N-02')
@@ -108,20 +108,20 @@ describe('FlowEditorPage — 캔버스·노드 목록·초안 저장', () => {
     expect(fake.patches()).toHaveLength(0)
   })
 
-  it('선택한 노드를 지우면 delete_node 로 저장하고 캔버스에서 사라진다', async () => {
+  it('선택한 단계를 지우면 delete_node 로 저장하고 캔버스에서 사라진다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('상담원')
-    await userEvent.click(screen.getByRole('button', { name: '노드 삭제' }))
+    await userEvent.click(screen.getByRole('button', { name: '단계 삭제' }))
     await waitFor(() => expect(fake.patches()).toEqual([[{ op: 'delete_node', id: 'human1' }]]))
     await waitFor(() => expect(screen.queryByText('N-04')).toBeNull())
   })
 
   it('저장이 거절되면(422) 사유를 보이고 서버 초안으로 맞추고 알린다', async () => {
-    fakeFlowsApi({ graph: GRAPH, patchStatus: 422, patchBody: { detail: "ops[0]: 노드 'x'가 없습니다.", code: 'invalid_patch', index: 0 } })
+    fakeFlowsApi({ graph: GRAPH, patchStatus: 422, patchBody: { detail: "ops[0]: 단계 'x'가 없습니다.", code: 'invalid_patch', index: 0 } })
     renderEditor()
     await pick('상담원')
-    await userEvent.click(screen.getByRole('button', { name: '노드 삭제' }))
+    await userEvent.click(screen.getByRole('button', { name: '단계 삭제' }))
     expect(await screen.findByText(/저장하지 못했습니다/)).toBeInTheDocument()
   })
 
@@ -134,7 +134,7 @@ describe('FlowEditorPage — 캔버스·노드 목록·초안 저장', () => {
     await userEvent.click(await screen.findByRole('tab', { name: '고급' }))
     expect(screen.getByLabelText('설정(JSON)')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '설정 적용' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '노드 삭제' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '단계 삭제' })).toBeNull()
     expect(screen.getByText(/읽기 전용/)).toBeInTheDocument()
     expect(fake.patches()).toHaveLength(0)
   })
@@ -165,7 +165,7 @@ describe('FlowEditorPage — 체험에서 옮긴 흐름(?claimed=1, #42)', () =>
     expect(screen.getByRole('link', { name: '지식 문서 올리기' })).toHaveAttribute('href', '/tenant/documents')
   })
 
-  it('지식 노드·가짜 API가 없으면 그 줄은 빼고, 쿼리가 없으면 안내하지 않는다', async () => {
+  it('지식 단계·가짜 API가 없으면 그 줄은 빼고, 쿼리가 없으면 안내하지 않는다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     const { unmount } = renderAt('/tenant/flows/f1?claimed=1')
     const note = await screen.findByTestId('claimed-notice')
@@ -179,20 +179,20 @@ describe('FlowEditorPage — 체험에서 옮긴 흐름(?claimed=1, #42)', () =>
   })
 })
 
-describe('FlowEditorPage — 임베드 메뉴(#247)', () => {
-  it('머리의 「임베드」를 누르면 패널이 열리고, 배포 전이면 켤 수 없다', async () => {
+describe('FlowEditorPage — 사이트에 붙이기 메뉴(#247)', () => {
+  it('머리의 「사이트에 붙이기」를 누르면 패널이 열리고, 배포 전이면 켤 수 없다', async () => {
     fakeFlowsApi({ graph: GRAPH, deployedVersion: null })
     renderEditor()
-    await userEvent.click(await screen.findByRole('button', { name: '임베드 메뉴' }))
-    expect(screen.getByRole('checkbox', { name: '임베드 켜기' })).toBeDisabled()
+    await userEvent.click(await screen.findByRole('button', { name: '사이트에 붙이기 메뉴' }))
+    expect(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toBeDisabled()
     expect(screen.getByText(/배포한 버전이 없어 켤 수 없습니다/)).toBeInTheDocument()
   })
 
   it('배포된 흐름은 켤 수 있다', async () => {
     fakeFlowsApi({ graph: GRAPH, deployedVersion: 1 })
     renderEditor()
-    await userEvent.click(await screen.findByRole('button', { name: '임베드 메뉴' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '임베드 켜기' }))
+    await userEvent.click(await screen.findByRole('button', { name: '사이트에 붙이기 메뉴' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' }))
     expect(await screen.findByTestId('flow-embed-code')).toBeInTheDocument()
   })
 })

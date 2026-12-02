@@ -23,12 +23,12 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('App — Operator 로그인 콜백 뒤 (#21)', () => {
-  it('콜백이 Refresh 쿠키를 심었으면 부팅 refresh로 Operator 화면에 들어간다', async () => {
+describe('App — 운영자 로그인 콜백 뒤 (#21)', () => {
+  it('콜백이 Refresh 쿠키를 심었으면 부팅 refresh로 운영자 화면에 들어간다', async () => {
     refreshAnswers(true)
     render(<MemoryRouter initialEntries={['/operator']}><App /></MemoryRouter>)
 
-    expect(await screen.findByText('Tenants')).toBeInTheDocument()
+    expect(await screen.findByText('조직')).toBeInTheDocument()
     expect(sessionStorage.getItem('op_access')).toBe('op-access')
   })
 

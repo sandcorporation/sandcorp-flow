@@ -56,7 +56,7 @@ const MOCK_OPERATOR = {
 }
 
 test.describe('사용량 화면 — 비용', () => {
-  test('시험 한 턴 뒤 테넌트·Operator 사용량에 비용이 보이고(단가 모름 아님) 390폭에서 넘치지 않는다', async ({ page }) => {
+  test('시험 한 턴 뒤 조직·운영자 사용량에 비용이 보이고(단가 모름 아님) 390폭에서 넘치지 않는다', async ({ page }) => {
     const tenant = await provisionTenant(`Usage Cost ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const made = await (await api.post('/api/tenant/flows/', { data: { name: '비용 흐름', graph: GRAPH } })).json()
@@ -87,7 +87,7 @@ test.describe('사용량 화면 — 비용', () => {
   // 라이트·다크 × 데스크톱·390폭을 한 시험씩 나눈다 — 한 시험이 네 조합을 다 돌면 3초 한도를 넘는다(#257).
   for (const theme of ['light', 'dark']) {
     for (const [w, h] of [[1280, 900], [390, 844]]) {
-      test(`단가 모름 모델이 있는 큰 금액도 테넌트 사용량 ${w}폭에서 넘치지 않는다(가짜 응답, ${theme}) + 증거 사진`, async ({ page }) => {
+      test(`단가 모름 모델이 있는 큰 금액도 조직 사용량 ${w}폭에서 넘치지 않는다(가짜 응답, ${theme}) + 증거 사진`, async ({ page }) => {
         await page.route('**/api/tenant/usage/**', (r) => r.fulfill({ json: MOCK_TENANT }))
         const tenant = await provisionTenant(`Usage Cost Mock ${Date.now()}`)
         await page.addInitScript((t) => localStorage.setItem('admin_theme', t), theme)
@@ -100,7 +100,7 @@ test.describe('사용량 화면 — 비용', () => {
       })
 
       // Operator 화면은 따로 연다 — 한 시험에 화면 둘을 열면 3초 한도 근처까지 간다(#257).
-      test(`단가 모름 모델이 있는 큰 금액도 Operator 사용량 ${w}폭에서 넘치지 않는다(가짜 응답, ${theme}) + 증거 사진`, async ({ page }) => {
+      test(`단가 모름 모델이 있는 큰 금액도 운영자 사용량 ${w}폭에서 넘치지 않는다(가짜 응답, ${theme}) + 증거 사진`, async ({ page }) => {
         await page.route('**/api/operator/usage/**', (r) => r.fulfill({ json: MOCK_OPERATOR }))
         await page.addInitScript((t) => localStorage.setItem('admin_theme', t), theme)
         await page.setViewportSize({ width: w, height: h })
