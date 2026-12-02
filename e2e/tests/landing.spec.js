@@ -21,8 +21,8 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await shot(page, 'landing-light-1280')
 
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
-  await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/operator')
-  await expect(page.getByRole('link', { name: /^내 조직 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
+  await expect(page.getByRole('link', { name: '운영자', exact: true })).toHaveAttribute('href', '/admin-ui/operator')
+  await expect(page.getByRole('link', { name: '내 조직', exact: true })).toHaveAttribute('href', '/admin-ui/tenant')
   const fee = page.getByRole('region', { name: '요금' }) // #470·#510·#551
   await expect(fee).toContainText('출시 때 안내')
   await expect(fee).toContainText('200번(가입 때 한 번)')
@@ -35,7 +35,7 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await expect(page.locator('main a[href^="mailto:"], main a[href^="tel:"]')).toHaveCount(0)
 
   // 다크 수동 전환
-  await page.getByRole('button', { name: '테마 전환' }).click()
+  await page.getByRole('button', { name: '다크 테마' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await shot(page, 'landing-dark-1280')
 })
@@ -53,14 +53,14 @@ test('랜딩의 템플릿 링크가 실제 /try 화면에서 그 템플릿 편�
 
 test('랜딩: 운영자 로그인 링크가 admin 의 Operator 로그인 화면으로 이어진다', async ({ page }) => {
   await page.goto(LANDING)
-  const op = await page.getByRole('link', { name: /^운영자 로그인/ }).getAttribute('href')
+  const op = await page.getByRole('link', { name: '운영자', exact: true }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${op}`)
   await expect(page.getByRole('heading', { name: '운영자 로그인' })).toBeVisible()
 })
 
 test('랜딩: 내 조직 로그인 링크가 admin 의 조직 로그인 경로로 이어진다', async ({ page }) => {
   await page.goto(LANDING)
-  const tenant = await page.getByRole('link', { name: /^내 조직 로그인/ }).getAttribute('href')
+  const tenant = await page.getByRole('link', { name: '내 조직', exact: true }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${tenant}`)
   await expect(page).toHaveURL(/\/admin-ui\/tenant/)
   await expect(page.locator('body')).not.toContainText('Not Found')
