@@ -23,7 +23,9 @@ from apps.flows.schema import ELSE_HANDLE, HANDOFF_HANDLE, JSON, NodeKind
 CLASSIFY_FAILED_SUMMARY = "분류 실패 · 확신도 0으로 이어 감"
 """「의도 분류」 호출이 실패했을 때의 배지 문구(#493). 모델이 빈 라벨을 준 「라벨 없음」과 다르다."""
 CLASSIFY_FAILED_HANDOFF_NOTE = "분류에 실패해 사람 넘김으로 갔습니다."
-"""시험 대화 안내에 덧붙는 문구 — 분류가 실패한 채 사람 넘김에 닿았을 때."""
+"""시험 대화 안내에 덧붙는 문구 — 실패한 분류 바로 뒤의 조건이 사람 갈래로 보내 사람 넘김에 닿았을 때(#532)."""
+CLASSIFY_FAILED_NOTE = "이 대화에서 의도 분류가 실패했습니다(확신도 0으로 이어 감)."
+"""분류가 실패했지만 그것이 사람 넘김의 직접 원인이 아닐 때(실패 → 그 밖 → AI 답변이 넘긴 경우 등)의 안내."""
 
 NodeEventName = Literal["node_start", "node_end", "node_error"]
 NodeEventSink = Callable[[NodeEventName, dict[str, JSON]], None]
@@ -72,8 +74,8 @@ def summary(kind: str, handle: str | None, record: Mapping[str, object]) -> str 
             branch = record.get("branch", handle)
             return "기본 갈래" if branch == ELSE_HANDLE else f"갈래 '{branch}'"
         case NodeKind.KNOWLEDGE_SEARCH.value:
-            chunks = out_map.get("chunks")
-            return f"조각 {chunks if isinstance(chunks, int) else 0}개"
+            found = out_map.get("entities", out_map.get("chunks"))  # 옛 기록(chunks 만)도 읽는다
+            return f"찾은 지식 {found if isinstance(found, int) else 0}건"
         case NodeKind.GUARDRAIL.value:
             if not record.get("hits"):
                 return "통과"

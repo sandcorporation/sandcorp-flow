@@ -22,10 +22,12 @@ describe('resolveTenant — 배포 전 흐름(#463)', () => {
 
 describe('postMessage 의 403(#463)', () => {
   it.each([
-    ['Flow not ready', 'notready'],
-    ['Flow not open', 'closed'],
-  ])('detail %s → %s', async (detail, expected) => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({ detail }, 403)))
+    [{ detail: '아직 준비 중인 상담입니다.', code: 'flow_not_ready' }, 'notready'],
+    [{ detail: '지금 열려 있지 않은 상담입니다.', code: 'flow_not_open' }, 'closed'],
+    [{ detail: 'Flow not ready' }, 'notready'],
+    [{ detail: 'Flow not open' }, 'closed'],
+  ])('몸통 %j → %s', async (body, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(body, 403)))
     expect(await realTransport.postMessage('s1', '안녕')).toBe(expected)
   })
 

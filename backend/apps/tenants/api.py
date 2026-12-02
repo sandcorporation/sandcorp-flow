@@ -15,7 +15,7 @@ from apps.tenants.auth_cookies import (
     set_refresh_cookie, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
 )
 from apps.tenants.members import (
-    InviteRejected, accept_invite, active_memberships, create_invite, issue_member_ticket,
+    InviteRejected, accept_invite, active_memberships, create_invite, has_suspended_membership, issue_member_ticket,
     member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
@@ -24,7 +24,7 @@ from apps.tenants.permissions import (
     AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
 )
 from apps.tenants.refresh_tokens import (
-    issue_session, rotate, revoke_all, revoke_session, RefreshRejected,
+    issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
 )
 from apps.tenants.models import Membership, Operator, Tenant, TenantConfig, TenantInvite
 from apps.tenants import authkit
@@ -217,22 +217,29 @@ def _invite_created(request, invite: TenantInvite, raw: str) -> dict:
 REFRESH_SESSION_INVALID = "session_invalid"
 
 
+def _member_refusal(subject) -> str | None:
+    """멤버 refresh 를 거절할 사유 code. 토큰을 소비하기 전에 본다(#527)."""
+    if not isinstance(subject, Membership):
+        return REFRESH_SESSION_INVALID
+    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
+    if not subject.tenant.is_active:
+        return "tenant_suspended"
+    if not subject.is_active:
+        return "membership_inactive"
+    return None
+
+
 @member_router.post("/auth/refresh", response={200: LoginOut, 401: dict}, auth=None)
 def member_refresh(request, response: HttpResponse):
     raw = request.COOKIES.get(cookie_name(MEMBER))
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw)
+        subject, new_raw = rotate(raw, check=_member_refusal)
     except RefreshRejected:
         return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
-    if not isinstance(subject, Membership):
-        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
-    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
-    if not subject.tenant.is_active:
-        return 401, {"detail": "Invalid refresh token", "code": "tenant_suspended"}
-    if not subject.is_active:
-        return 401, {"detail": "Invalid refresh token", "code": "membership_inactive"}
+    except SubjectRefused as refused:
+        return 401, {"detail": "Invalid refresh token", "code": refused.code}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_member_access_token(subject)}
 
@@ -392,6 +399,9 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         response = _redirect(target)
         set_refresh_cookie(response, memberships[0], issue_session(memberships[0]))
         return response
+    if not memberships and has_suspended_membership(login.user):
+        # 활성 조직이 없고 정지된 조직의 활성 멤버십만 있다 — 「조직이 없습니다」(온보딩)가 아니라 정지 사유로 보낸다(#527)
+        return _redirect(target, login_error="tenant_suspended")
     response = _redirect(target, **({"select_tenant": "1"} if memberships else {"onboarding": "1"}))
     _set_member_ticket(response, login.user)
     return response
@@ -535,7 +545,7 @@ def member_select_tenant(request, body: SelectTenantIn, response: HttpResponse):
         return 401, {"detail": "로그인이 필요합니다."}
     membership = next((m for m in active_memberships(user) if str(m.tenant_id) == body.tenant_id), None)
     if membership is None:
-        return 403, {"detail": "이 테넌트의 멤버가 아닙니다."}
+        return 403, {"detail": "이 조직의 팀원이 아닙니다."}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 200, {"access_token": create_member_access_token(membership)}
@@ -568,7 +578,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
 
         wait = onboarding.attempt_retry_after(ip)
         response["Retry-After"] = str(wait)
-        return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
+        return 429, {"detail": retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")}
     try:
         # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
         membership = onboarding.create_tenant_for(
@@ -620,13 +630,11 @@ def operator_logout_all(request, response: HttpResponse):
 
 @operator_router.post("/tenants/", response={201: TenantCreatedOut}, auth=operator_auth)
 def create_tenant(request, body: TenantIn):
-    from apps.flows.defaults import ensure_default_flow
+    from apps.tenants.onboarding import create_organization
 
-    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다.
+    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다. 브랜드 텍스트·환영 문구 기본값은 생성 서비스가 넣는다(#534).
     raw_key = secrets.token_urlsafe(32)
-    with transaction.atomic():
-        tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
-        ensure_default_flow(tenant.id)
+    tenant = create_organization(body.name, raw_key=raw_key)
     invite, raw_invite = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {
         "id": str(tenant.id),
@@ -676,6 +684,36 @@ def suspend_tenant(request, tenant_id: str):
     return _tenant_out(tenant, admins)
 
 
+class ReactivateIn(Schema):
+    reason: str = ""
+
+
+@operator_router.patch(
+    "/tenants/{tenant_id}/reactivate", response={200: TenantOut, 409: dict}, auth=operator_auth
+)
+def reactivate_tenant(request, tenant_id: str, body: ReactivateIn):
+    """정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.
+    되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409."""
+    from django.utils import timezone
+
+    from apps.events.models import EventStore
+
+    reason = body.reason.strip()
+    now = timezone.now()
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().get(pk=_operator_tenant_or_404(tenant_id).pk)
+        if tenant.is_active:
+            return 409, {"detail": "정지된 조직이 아닙니다.", "code": "tenant_not_suspended"}
+        tenant.is_active = True
+        tenant.save(update_fields=["is_active"])  # 정지와 같이 그 사이 바뀐 칸을 덮지 않는다(#456)
+        EventStore.objects.create(
+            type="tenant.reactivated", aggregate_id=str(tenant.id), tenant_id=str(tenant.id), occurred_at=now,
+            payload={"by": request.auth.username, "reason": reason, "at": now.isoformat()},
+        )
+    admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
+    return _tenant_out(tenant, admins)
+
+
 class AdminInviteOut(Schema):
     url: str
     expires_at: str
@@ -688,7 +726,7 @@ def operator_admin_invite(request, tenant_id: str):
     """주인 없는 Tenant(또는 추가 Admin)를 위한 Admin 초대 링크(7일·1회용). 테넌트 생성 때와 같은 경로."""
     tenant = _operator_tenant_or_404(tenant_id)
     if not tenant.is_active:
-        return 400, {"detail": "정지된 Tenant에는 초대를 만들 수 없습니다"}
+        return 400, {"detail": "정지된 조직에는 초대를 만들 수 없습니다."}
     invite, raw = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {"url": _invite_url(request, raw), "expires_at": invite.expires_at.isoformat()}
 
@@ -871,7 +909,7 @@ def update_config(request, body: TenantConfigIn):
         try:
             check_tenant_url(body.webhook_url, WEBHOOK_SCHEMES)
         except SafeHttpError as e:
-            return 400, {"detail": f"웹훅 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
+            return 400, {"detail": f"알림 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
 
     # 주제범위 제어를 켜려면 범위 설명이 있어야 한다(빈 채로 켜면 판정 기준이 없어 fail-open으로
     # 무력화됨 — 사용자에게 명시적으로 막아 안내한다, issue 199).

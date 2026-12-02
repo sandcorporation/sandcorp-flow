@@ -1,7 +1,7 @@
 """상담 세션 읽기 도구(#77, 스펙 #74 결정 6·7) — ``list_sessions``·``get_session``.
 
-세션 콘솔과 같은 서비스(``apps/memory/services.py``)를 쓴다. 시험 한 턴 세션(``is_test``)은 나오지 않는다.
-방문자 식별값(``visitor_id``)은 테넌트 화면과 같은 값만 — 그 밖의 개인정보는 싣지 않는다.
+세션 콘솔과 같은 서비스(``apps/memory/services.py``)를 쓴다. 시험 한 차례 세션(``is_test``)은 나오지 않는다.
+방문자 식별값(``visitor_id``)은 조직 화면과 같은 값만 — 그 밖의 개인정보는 싣지 않는다.
 """
 
 from __future__ import annotations
@@ -85,9 +85,9 @@ async def list_sessions(ctx: ToolContext, args: ListSessionsArgs) -> JSONObject:
 @register(
     "get_session",
     "상담 세션 하나: 방문자·메시지(오래된 것부터, role=user|assistant|human_agent)·사람 넘김 이력(trigger·reason·"
-    "status·시각)·대화가 속한 흐름(flow={id, name}, 옛 세션은 null)·고정된 흐름 버전(flow_version={flow, number}, 없으면 null). 최근 20턴의 판단 기록 합계(decision_traces: turn·토큰·비용 USD(아는 호출의 합)·unpriced_models(단가 모름 모델, 비면 전부 포함)·걸린 시간)·긴 대화는 limit개씩 자르고 "
+    "status·시각)·대화가 속한 흐름(flow={id, name}, 옛 세션은 null)·고정된 흐름 버전(flow_version={flow, number}, 없으면 null). 최근 20차례의 판단 기록 합계(decision_traces: turn·토큰·비용 USD(아는 호출의 합)·unpriced_models(단가 모름 모델, 비면 전부 포함)·걸린 시간)·긴 대화는 limit개씩 자르고 "
     "has_more=true면 next_cursor로 이어 읽는다. 메시지 하나가 2000자를 넘으면 잘라 truncated=true. "
-    "인자: session_id, limit?, cursor?. 실패: session_not_found(없거나 남의 테넌트·시험 세션).",
+    "인자: session_id, limit?, cursor?. 실패: session_not_found(없거나 남의 조직·시험 세션).",
     GetSessionArgs,
     scope="flow.read",
     permission=None,
@@ -108,7 +108,7 @@ async def get_session(ctx: ToolContext, args: GetSessionArgs) -> JSONObject:
     if loaded is None:
         raise ToolError("session_not_found", "그런 상담 세션이 없습니다(list_sessions로 id를 확인하세요).")
     session, messages, escalations = loaded
-    # 판단 기록: 최근 턴의 합계만(노드별 상세는 시험 한 턴 test_turn 결과와 세션 화면 API) — 응답 크기 상한
+    # 판단 기록: 최근 차례의 합계만(단계별 상세는 시험 한 차례 test_turn 결과와 세션 화면 API) — 응답 크기 상한
     traces = await sync_to_async(trace_query.session_turns)(
         tenant_id, args.session_id, entries=False, limit=MAX_TRACE_TURNS
     )
@@ -151,16 +151,16 @@ async def get_session(ctx: ToolContext, args: GetSessionArgs) -> JSONObject:
 
 class GetSessionTraceArgs(TenantArgs):
     session_id: str = Field(description="세션 id(list_sessions로 확인)")
-    limit: int = Field(default=5, ge=1, le=20, description="한 쪽 턴 수(최대 20, 턴마다 노드별 상세가 있어 작게 시작)")
+    limit: int = Field(default=5, ge=1, le=20, description="한 쪽 차례 수(최대 20, 차례마다 단계별 상세가 있어 작게 시작)")
     cursor: str | None = Field(default=None, description="앞 결과의 next_cursor(이어 읽기)")
 
 
 @register(
     "get_session_trace",
-    "세션의 턴별 판단 기록(오래된 턴부터)과 검색 근거: decision_traces[{turn·토큰·비용 USD(아는 호출의 합, 전부 모르면 null)·unpriced_models(단가 모름 모델)·걸린 시간·"
-    "entries(노드별 기록)}], retrievals[{user_message·chunks(검색된 조각)·chunk_count·nodes(실행 노드 순서)}]. "
-    "HTTP /sessions/{id}/decision-traces·retrievals와 같은 정보. 턴 limit개씩 자르고 next_cursor로 이어 읽는다. "
-    "인자: session_id, tenant?, limit?, cursor?. 실패: session_not_found(없거나 남의 테넌트), invalid_cursor.",
+    "세션의 차례별 판단 기록(오래된 차례부터)과 검색 근거: decision_traces[{turn·토큰·비용 USD(아는 호출의 합, 전부 모르면 null)·unpriced_models(단가 모름 모델)·걸린 시간·"
+    "entries(단계별 기록)}], retrievals[{user_message·chunks(검색된 조각)·chunk_count·nodes(실행 단계 순서)}]. "
+    "HTTP /sessions/{id}/decision-traces·retrievals와 같은 정보. 차례 limit개씩 자르고 next_cursor로 이어 읽는다. "
+    "인자: session_id, tenant?, limit?, cursor?. 실패: session_not_found(없거나 남의 조직), invalid_cursor.",
     GetSessionTraceArgs,
     scope="flow.read",
     permission=None,

@@ -38,7 +38,7 @@ def _preview(action: str, *, approving: bool) -> Callable[[ToolContext, DecideAr
             request = services.get_pending_deploy_request(tenant_id, args.request_id)
             if approving and request.requested_by_id is not None and request.requested_by_id == membership.user_id:
                 raise services.FlowServiceError(
-                    "자기가 올린 배포 요청은 MCP에서 승인할 수 없습니다. 다른 Admin이 승인하거나, 거절(철회)하세요.",
+                    "자기가 올린 배포 요청은 MCP에서 승인할 수 없습니다. 다른 관리자가 승인하거나, 거절(철회)하세요.",
                     code="self_approval",
                 )
             current = request.flow.deployed_version

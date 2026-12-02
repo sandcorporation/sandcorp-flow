@@ -180,7 +180,7 @@ async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, f
 
     _classify(fake_chat_llm, label="반품문의", confidence=0.9, fields={"order_no": None})
     policy = await _summaries(tenant, _graph("shop_support"), "반품하고 싶어요")
-    assert policy["route"] == "기본 갈래" and re.fullmatch(r"조각 \d+개", policy["policy"] or "")
+    assert policy["route"] == "기본 갈래" and re.fullmatch(r"찾은 지식 \d+건", policy["policy"] or "")
 
     _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
     human = await _summaries(tenant, _graph("shop_support"), "사람이랑 얘기할래요")
@@ -366,3 +366,58 @@ async def test_handoff_without_classify_failure_has_no_failure_note(tenant_with_
     result = await services.run_test_turn(tenant.id, flow.id, "사람이랑 얘기할래요")
 
     assert result.handoff and "분류에 실패" not in result.note
+
+
+def _failed_classify_then_ai_handoff_graph() -> JSON:
+    """실패한 분류 → 조건(사람 갈래는 라벨로만) → 그 밖 → AI 답변 → (AI 판단) 사람 넘김. 분류 실패가 넘김의 직접 원인이 아니다."""
+    node = lambda i, kind, n, config=None: {  # noqa: E731
+        "id": i, "kind": kind, "code": f"N-{n:02d}", "name": i, "position": {"x": n * 100, "y": 0}, "config": config or {}}
+    return {
+        "nodes": [
+            node("s", "start", 1),
+            node("classify", "ai_classify", 2, {"instructions": "의도 분류", "labels": ["사람요청", "기타"], "fields": []}),
+            node("route", "condition", 3, {"branches": [{"name": "사람", "when": "label == '사람요청'"}]}),
+            node("ai", "ai_answer", 4),
+            node("human", "handoff", 5, {"reason": "넘김"}),
+            node("direct", "handoff", 6, {"reason": "넘김"}),
+        ],
+        "edges": [
+            {"from": "s", "to": "classify"}, {"from": "classify", "to": "route"},
+            {"from": "route", "to": "direct", "handle": "사람"}, {"from": "route", "to": "ai", "handle": "else"},
+            {"from": "ai", "to": "human", "handle": "handoff"},
+        ],
+    }
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_note_blames_the_classify_only_when_it_caused_the_handoff(tenant_with_key, fake_chat_llm, net):
+    """실패 → 그 밖 → AI 답변이 넘긴 경우엔 「분류에 실패해 사람 넘김으로」가 아니라 분류가 실패했다는 사실만 알린다(#532)."""
+    from apps.agent.nodes import HITLResponse
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    fake_chat_llm.override = lambda m: HITLResponse(response="연결해 드릴게요", needs_hitl=True, hitl_reason="요청")
+    flow = await adb(services.create_flow)(tenant.id, "AI 가 넘김", _failed_classify_then_ai_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "사람 연결해 주세요")
+
+    assert result.handoff
+    assert [t["node_id"] for t in result.trace] == ["s", "classify", "route", "ai", "human"]  # 조건의 그 밖 갈래 → AI 답변
+    assert result.note == f"사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음). {CLASSIFY_FAILED_NOTE}"
+    assert CLASSIFY_FAILED_HANDOFF_NOTE not in result.note
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_without_handoff_still_says_the_classify_failed(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "넘김 없음", _failed_classify_then_ai_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "안녕하세요")
+
+    assert not result.handoff and result.note == CLASSIFY_FAILED_NOTE

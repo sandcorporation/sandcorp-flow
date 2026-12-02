@@ -1,7 +1,7 @@
 """지식·방문자 쓰기 도구(#214, 우산 #207) — 모두 2단계, 권한 비트 없음(Member도; HTTP가 지금 그렇다).
 
 - ``add_document_url``·``refetch_document``(``flow.write``), ``delete_document``·``rebuild_graph``·``delete_visitor_memory``(``flow.admin``).
-- 실행은 테넌트 API와 같은 서비스(``apps.rag.services``·``apps.memory.manager``)를 쓴다. 가져오기·임베딩·재빌드는 큐로 가므로
+- 실행은 조직 API와 같은 서비스(``apps.rag.services``·``apps.memory.manager``)를 쓴다. 가져오기·임베딩·재빌드는 큐로 가므로
   응답은 「접수됨」이고 결과는 ``list_documents``(문서 상태·``graph_freshness``)로 본다.
 - ``add_document_url``은 미리보기·실행 모두 URL 가드(스킴·IP 리터럴·userinfo·포트, 웹 문서 가져오기와 같은 정책)를 먼저 건다.
   미리보기에서는 URL을 가져오지 않는다(해석도 하지 않는다 — 해석·IP 검사는 가져올 때 홉마다 한다).

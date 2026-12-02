@@ -184,3 +184,30 @@ def test_embedding_a_default_flow_is_allowed_and_default_stays_open_when_off(ten
     Flow.objects.filter(pk=cur.pk).update(is_public=True)
     services.set_embed_enabled(tenant.id, cur.id, False)
     assert Flow.open_by_key(tenant.id, cur.embed_key) is not None  # 기본 흐름은 늘 열려 있다
+
+
+@pytest.mark.django_db
+def test_adopting_the_first_flow_as_default_works_before_deploy_and_clears_the_cache(tenant_with_key):
+    from apps.flows.embed_policy import _CACHE_KEY, _redis
+
+    tenant, _ = tenant_with_key
+    first = services.create_flow(tenant.id, "첫 흐름")  # 배포 전
+    key = _CACHE_KEY.format(tenant.id)
+    _redis().hset(key, "", "'self'")
+
+    adopted = services.adopt_first_flow_as_default(tenant.id, first.id)
+
+    assert adopted.is_public and adopted.deployed_version_id is None
+    assert _redis().exists(key) == 0  # 기본 흐름 지정은 임베드 정책 캐시를 비운다
+    assert Flow.objects.filter(tenant_id=tenant.id, is_public=True).count() == 1
+
+
+@pytest.mark.django_db
+def test_adopting_does_not_take_over_when_the_org_already_has_another_flow(tenant_with_key):
+    tenant, _ = tenant_with_key
+    old = services.create_flow(tenant.id, "먼저 있던 흐름")
+    new = services.create_flow(tenant.id, "새 흐름")
+
+    adopted = services.adopt_first_flow_as_default(tenant.id, new.id)
+
+    assert not adopted.is_public and not reload(old).is_public

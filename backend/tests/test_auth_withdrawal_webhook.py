@@ -301,6 +301,7 @@ def test_operator_admin_invite_needs_operator_and_active_tenant(operator_token) 
         f"/api/operator/tenants/{tenant.id}/admin-invite", HTTP_AUTHORIZATION=f"Bearer {operator_token}"
     )
     assert r.status_code == 400
+    assert r.json()["detail"] == "정지된 조직에는 초대를 만들 수 없습니다."  # 옛 낱말(Tenant) 없음(#532)
 
 
 @pytest.mark.django_db

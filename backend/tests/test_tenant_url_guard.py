@@ -328,7 +328,7 @@ def test_saving_unsafe_webhook_url_is_rejected(client, tenant_admin_token, prod:
         content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}",
     )
     assert resp.status_code == 400, resp.content
-    assert resp.json()["detail"].startswith("웹훅 주소를 쓸 수 없습니다")
+    assert resp.json()["detail"].startswith("알림 주소를 쓸 수 없습니다")
     _no_ip(resp.json()["detail"])
 
 
@@ -354,7 +354,7 @@ def test_saving_custom_provider_on_unsafe_base_url_is_rejected(client, tenant_ad
     resp = _save_llm(client, tenant_admin_token, base_url)
     assert resp.status_code == 400, resp.content
     detail = resp.json()["detail"]
-    assert detail.startswith("Provider 주소를 쓸 수 없습니다"), detail
+    assert detail.startswith("AI 모델 주소를 쓸 수 없습니다"), detail
     assert wording in detail, detail
     _no_ip(detail)
     assert prod.route.calls == []
@@ -478,7 +478,7 @@ def test_config_patch_refuses_internal_base_url_without_provider_type(
     resp = _patch_config(client, tenant_admin_token, {field_name: base_url})
     assert resp.status_code == 400, resp.content
     detail = resp.json()["detail"]
-    assert detail.startswith("Provider 주소를 쓸 수 없습니다"), detail
+    assert detail.startswith("AI 모델 주소를 쓸 수 없습니다"), detail
     _no_ip(detail)
     assert all(getattr(c, field_name) == "" for c in TenantConfig.objects.all())
     assert prod.route.calls == []

@@ -221,7 +221,7 @@ def test_set_flow_embed_empty_origins_clears_the_flow_list(signer: Signer) -> No
     token = mcp_token(signer, scope=DEPLOY)
 
     preview = ok(call(token, "set_flow_embed", {"flow_id": flow_id, "enabled": True, "origins": []}))["preview"]
-    assert "테넌트 목록" in preview["effect"]
+    assert "조직 목록" in preview["effect"]
 
     out = confirmed(token, "set_flow_embed", {"flow_id": flow_id, "enabled": True, "origins": []})
     assert out["embed_origins"] == []

@@ -1,9 +1,9 @@
 """흐름 도구(#76, 스펙 #74 결정 4·6·7) — ``apps/flows/services.py``를 얇게 감싼다. 편집 규칙은 서비스 층에만 둔다.
 
 - 읽기: ``list_flows``·``get_flow``(``flow.read``). 쓰기: ``create_flow``·``update_flow``·``save_version``·
-  ``deploy_version``·``test_turn``·``archive_flow``(``flow.write`` + Admin — 디스패처가 판정).
+  ``deploy_version``·``test_turn``·``archive_flow``(``flow.write`` + 관리자 — 디스패처가 판정).
 - 수정은 ``update_flow`` 하나가 연산 목록(upsert_node·delete_node·connect·disconnect)을 받아 **원자적으로** 적용한다.
-  도구를 연산마다 나누지 않은 까닭: 노드를 만들고 선을 잇는 일은 거의 항상 함께라 한 번 호출로 끝나고, 중간에 실패해도
+  도구를 연산마다 나누지 않은 까닭: 단계를 만들고 선을 잇는 일은 거의 항상 함께라 한 번 호출로 끝나고, 중간에 실패해도
   흐름이 반쯤 바뀐 채로 남지 않는다. 검증은 묶음 끝에 한 번(중간 상태의 오류를 보지 않는다).
 - 검증 실패는 도구 오류가 아니라 결과의 ``errors``(``{node_id, code, message}``) — 에이전트가 읽고 고친다.
   도구 오류(``isError``)는 고칠 대상이 흐름이 아닐 때만: 없는 흐름·버전, 적용할 수 없는 연산, 권한.
@@ -39,7 +39,7 @@ class GetFlowArgs(FlowArgs):
 
 
 class CreateFlowArgs(TenantArgs):
-    name: str = Field(min_length=1, max_length=255, description="흐름 이름(테넌트 안에서 유일)")
+    name: str = Field(min_length=1, max_length=255, description="흐름 이름(조직 안에서 유일)")
 
 
 class UpdateFlowArgs(FlowArgs):
@@ -105,7 +105,7 @@ def _version_row(version: FlowVersion, deployed_id: uuid.UUID | None) -> JSONObj
 
 @register(
     "list_flows",
-    "테넌트의 흐름 목록: id·이름·공개 여부(is_public=is_default, 위젯이 도는 기본 흐름)·배포 중 버전 번호·임베드 칸(embed_key·embed_enabled·embed_path·embed_origins). 인자: tenant.",
+    "조직의 흐름 목록: id·이름·공개 여부(is_public=is_default, 위젯이 도는 기본 흐름)·배포 중 버전 번호·사이트 붙이기 칸(embed_key·embed_enabled·embed_path·embed_origins). 인자: tenant.",
     TenantArgs,
     scope="flow.read",
     permission=None,
@@ -145,7 +145,7 @@ async def get_flow(ctx: ToolContext, args: GetFlowArgs) -> JSONObject:
 
 @register(
     "create_flow",
-    "빈 초안으로 새 흐름을 만든다(배포·공개 아님). 인자: name. 실패: duplicate_name.",
+    "새 흐름의 초안을 만든다 — 시작 단계(id start, N-01) 하나만 들어 있다(배포·공개 아님). 인자: name. 실패: duplicate_name.",
     CreateFlowArgs,
     scope="flow.write",
     permission=FLOW_EDIT,
@@ -159,8 +159,8 @@ async def create_flow(ctx: ToolContext, args: CreateFlowArgs) -> JSONObject:
 
 @register(
     "update_flow",
-    "초안을 연산 목록으로 고친다(원자적). 연산: upsert_node{id, kind?, code?, name?, position?, config?} — 새 노드는 "
-    "kind·code 필수, 있는 노드는 준 필드만 바꾸고 config는 통째로 바꿈; delete_node{id} — 닿은 선도 지움; "
+    "초안을 연산 목록으로 고친다(원자적). 연산: upsert_node{id, kind?, code?, name?, position?, config?} — 새 단계는 "
+    "kind·code 필수, 있는 단계는 준 필드만 바꾸고 config는 통째로 바꿈; delete_node{id} — 닿은 선도 지움; "
     "connect{from, to, handle?} — 같은 갈래의 선은 바꿈; disconnect{from, handle?}. handle 기본 next. "
     "초안은 틀려도 저장되고 결과에 valid·errors[{node_id, code, message}]가 온다. "
     "실패(아무것도 안 바뀜): invalid_patch(ops[i] 사유), flow_not_found.",
@@ -205,8 +205,8 @@ async def save_version(ctx: ToolContext, args: SaveVersionArgs) -> JSONObject:
 @register(
     "deploy_version",
     "버전을 배포 중으로 둔다 — 이 흐름이 공개 흐름이면 새 대화부터 이 버전으로 돈다. 되돌리기는 이전 번호를 배포. "
-    "실행기에 핸들러가 없는 노드가 있으면 deployed=false와 errors(code no_handler). "
-    "테넌트가 「배포에 승인 필요」를 켰으면 배포 대신 요청을 만들어 deployed=false, approval_required=true, request_id를 돌려준다. "
+    "실행기에 핸들러가 없는 단계가 있으면 deployed=false와 errors(code no_handler). "
+    "조직이 「배포에 승인 필요」를 켰으면 배포 대신 요청을 만들어 deployed=false, approval_required=true, request_id를 돌려준다. "
     "인자: flow_id, version. 실패: version_not_found.",
     DeployArgs,
     scope="flow.deploy",
@@ -221,12 +221,12 @@ async def deploy_version(ctx: ToolContext, args: DeployArgs) -> JSONObject:
         )
     except services.FlowInvalid as exc:
         return {"deployed": False, "message": exc.message, "errors": _errors(exc.errors)}
-    if outcome.request is not None:  # 이 테넌트는 배포에 승인이 필요하다 — 다른 Admin이 승인하면 배포된다
+    if outcome.request is not None:  # 이 조직은 배포에 승인이 필요하다 — 다른 관리자가 승인하면 배포된다
         return {
             "deployed": False,
             "approval_required": True,
             "request_id": str(outcome.request.pk),
-            "message": "이 테넌트는 배포에 승인이 필요해 배포 요청을 만들었습니다. 다른 Admin이 승인하면 배포됩니다.",
+            "message": "이 조직은 배포에 승인이 필요해 배포 요청을 만들었습니다. 다른 관리자가 승인하면 배포됩니다.",
             **_flow_row(outcome.flow, _slug(ctx)),
         }
     return {"deployed": True, **_flow_row(outcome.flow, _slug(ctx))}
@@ -234,9 +234,9 @@ async def deploy_version(ctx: ToolContext, args: DeployArgs) -> JSONObject:
 
 @register(
     "test_turn",
-    "초안으로 방문자 메시지 한 턴을 돌려 답(reply)과 지나간 노드(trace)를 돌려준다. 시험 세션이라 운영 대화 목록에 "
-    "섞이지 않고, 사람 넘김은 실제로 넘기지 않고 handoff=true로만 표시한다. 체험 테넌트면 체험 턴 1을 쓴다. "
-    "초안이 무효이거나 핸들러 없는 노드가 있으면 ran=false와 errors. 인자: flow_id, message, session_id?(이어 가기). "
+    "초안으로 방문자 메시지 한 차례를 돌려 답(reply)과 지나간 단계(trace)를 돌려준다. 시험 세션이라 운영 대화 목록에 "
+    "섞이지 않고, 사람 넘김은 실제로 넘기지 않고 handoff=true로만 표시한다. 체험 조직이면 체험 대화 1회를 쓴다. "
+    "초안이 무효이거나 핸들러 없는 단계가 있으면 ran=false와 errors. 인자: flow_id, message, session_id?(이어 가기). "
     "실패: flow_not_found·session_not_found.",
     TestTurnArgs,
     scope="flow.write",

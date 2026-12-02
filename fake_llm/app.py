@@ -16,9 +16,11 @@ HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 �
 「## 분류·추출할 마지막 방문자 메시지」 블록이다(앞선 대화는 보지 않는다). 확신도는 0.9.
 - ``[[label:이름]]`` 마커가 있고 그 이름이 라벨 목록에 있으면 그 라벨.
 - 말에 「상담원」이 있으면 「사람」이 든 라벨(``FAKE_LLM_HITL_KEYWORD`` 로 바꾼다).
+- 말에 라벨 이름 낱말 규칙(``_LABEL_WORDS``: 「문의 방법」→문의방법, 「레벨테스트」→레벨테스트)이 있으면 그 이름이 든 라벨.
 - 말에 4~12자리 숫자가 있으면 「주문」이 든 라벨.
-- 그 밖에는 사람·주문이 든 라벨이 아닌 첫 라벨(없으면 첫 라벨). 해당 라벨이 없으면 다음 규칙으로 넘어간다.
-- 「## 추출 필드」: number 필드는 말 속 첫 숫자(없으면 null), 나머지는 null.
+- 그 밖에는 「기타」가 든 라벨 → 없으면 사람·주문이 든 라벨이 아닌 마지막 라벨 → 없으면 첫 라벨. 해당 라벨이 없으면 다음 규칙으로 넘어간다.
+- 「## 추출 필드」: number 필드는 말 속 첫 숫자(없으면 null). string 필드는 말 속 4~12자리 숫자를 문자열로 채운다 — 이름·설명에
+  「번호」·「no」·「number」가 든 필드가 먼저고, 그런 필드가 없으면 첫 string 필드 하나만. 숫자가 없으면 null. 나머지는 null.
 
 임베딩(#260): ``POST /v1/embeddings``(OpenAI 호환)와 ``GET /api/tags``(ollama 모델 목록 흉내)도 준다.
 - 벡터는 입력 글에서만 정해진다(같은 글 → 같은 1024차원 L2 정규화 벡터). 낱말·글자 2-gram을 해시해 주머니 모양으로 더하므로
@@ -65,7 +67,37 @@ CLASSIFY_SCHEMA = "ClassifyResult"
 _CLASSIFY_TARGET = re.compile(r"## 분류·추출할 마지막 방문자 메시지\n<<<DATA\n(.*?)\nDATA>>>", re.DOTALL)
 _LABEL_MARKER = re.compile(r"\[\[label:([^\]]+)\]\]")
 _ORDER_NO = re.compile(r"(?<!\d)\d{4,12}(?!\d)")
-_FIELD_LINE = re.compile(r"^- (\S+) \((\w+)\):")
+_FIELD_LINE = re.compile(r"^- (\S+) \((\w+)\):(.*)")
+_NUMBER_HINT = re.compile(r"번호|(?:^|[_\s-])no(?:$|[_\s-])|number", re.IGNORECASE)
+# 말에 이 구절이 있으면 그 이름이 든 라벨(마커 없이도 이 갈래에 닿게 한다 — 시험 예제용 몇 개).
+_LABEL_WORDS = (
+    ("문의방법", ("문의 방법", "문의방법", "연락 방법", "어떻게 문의", "견적 요청")),
+    ("레벨테스트", ("레벨테스트", "레벨 테스트")),
+)
+
+
+def _default_label(labels: list[str]) -> str:
+    """분류 규칙이 닿지 않은 말의 라벨 — 「기타」→ 사람·주문이 아닌 마지막 라벨 → 첫 라벨."""
+    other = next((x for x in labels if "기타" in x), None)
+    if other:
+        return other
+    plain = [x for x in labels if "사람" not in x and "주문" not in x]
+    return plain[-1] if plain else labels[0]
+
+
+def _extract_fields(fields: list[tuple[str, str, str]], text: str) -> dict:
+    digits = re.search(r"\d+", text)
+    order_no = _ORDER_NO.search(text)
+    strings = [f for f in fields if f[1] != "number"]
+    # 번호 힌트가 있는 string 필드가 먼저, 없으면 첫 string 필드 하나가 말 속 번호를 받는다.
+    target = next((f[0] for f in strings if _NUMBER_HINT.search(f"{f[0]} {f[2]}")), strings[0][0] if strings else None)
+    out: dict = {}
+    for name, kind, _ in fields:
+        if kind == "number":
+            out[name] = int(digits.group()) if digits else None
+        else:
+            out[name] = order_no.group() if name == target and order_no else None
+    return out
 
 
 def _section_lines(system: str, title: str) -> list[str]:
@@ -91,7 +123,7 @@ def classify_result(messages: list) -> dict:
     text = target.group(1) if target else last_user
 
     labels = [line[2:].strip() for line in _section_lines(system, "분류 라벨") if line.startswith("- ")]
-    fields = [m.groups() for m in map(_FIELD_LINE.match, _section_lines(system, "추출 필드")) if m]
+    fields = [m.groups() for m in map(_FIELD_LINE.match, _section_lines(system, "추출 필드")) if m]  # (이름, 종류, 설명)
 
     result: dict = {}
     if labels:
@@ -101,15 +133,17 @@ def classify_result(messages: list) -> dict:
             label = marker.group(1).strip()
         elif HUMAN_AGENT_KEYWORD in text:
             label = next((x for x in labels if "사람" in x), None)
+        if label is None:
+            for name, phrases in _LABEL_WORDS:
+                if any(p in text for p in phrases):
+                    label = next((x for x in labels if name in x), None)
+                    if label:
+                        break
         if label is None and _ORDER_NO.search(text):
             label = next((x for x in labels if "주문" in x), None)
-        if label is None:
-            label = next((x for x in labels if "사람" not in x and "주문" not in x), labels[0])
-        result["label"] = label
+        result["label"] = label or _default_label(labels)
     if fields:
-        digits = re.search(r"\d+", text)
-        result["fields"] = {
-            name: (int(digits.group()) if kind == "number" and digits else None) for name, kind in fields}
+        result["fields"] = _extract_fields(fields, text)
     result["confidence"] = 0.9
     return result
 

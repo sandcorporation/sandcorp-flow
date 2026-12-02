@@ -24,7 +24,7 @@ class TenantArgs(BaseModel):
 
     tenant: str | None = Field(
         default=None,
-        description="테넌트 slug 또는 id(list_tenants로 확인; slug 없는 테넌트는 id로). 멤버십이 하나면 생략한다.",
+        description="조직 slug 또는 id(list_tenants로 확인; slug 없는 조직은 id로). 소속이 하나면 생략한다.",
     )
 
 
@@ -54,25 +54,28 @@ async def membership_or_none(token: AccessToken, issuer: str, tenant: object) ->
 
 def resolve_membership(memberships: list[Membership], slug: str | None) -> Membership:
     if not memberships:
-        raise ToolError("no_membership", "이 계정은 활성 멤버십이 있는 Flow 테넌트가 없습니다.")
+        raise ToolError("no_membership", "이 계정은 활성 멤버십이 있는 Flow 조직이 없습니다.")
     if slug is None:
         if len(memberships) == 1:
             return memberships[0]
         names = ", ".join(m.tenant.slug or f"(slug 없음, id {m.tenant_id})" for m in memberships)
         raise ToolError(
             "tenant_required",
-            f"멤버십이 여럿입니다. tenant 인자로 하나를 고르세요(slug가 없는 테넌트는 id로): {names}",
+            f"소속 조직이 여럿입니다. tenant 인자로 하나를 고르세요(slug가 없는 조직은 id로): {names}",
         )
     wanted = slug.strip().lower()
     for membership in memberships:  # slug 또는 id(UUID) — 둘 다 내 멤버십 안에서만 찾는다
         if wanted in ((membership.tenant.slug or "").lower(), str(membership.tenant_id).lower()):
             return membership
     # 없는 테넌트와 남의 테넌트를 구분하지 않는다(존재 여부를 흘리지 않음).
-    raise ToolError("tenant_not_found", f"'{slug}'는 내 멤버십 테넌트가 아닙니다. list_tenants로 확인하세요.")
+    raise ToolError("tenant_not_found", f"'{slug}'는 내가 속한 조직이 아닙니다. list_tenants로 확인하세요.")
 
 
 def can_edit(membership: Membership) -> bool:
     return has_permission(membership, FLOW_EDIT)  # 판정은 권한 비트 한 곳(HTTP 흐름 API와 같은 규칙)
+
+
+_ROLE_NAMES = {"admin": "관리자", "member": "팀원"}
 
 
 def require_tool_permission(membership: Membership, permission: str | None) -> None:
@@ -81,5 +84,5 @@ def require_tool_permission(membership: Membership, permission: str | None) -> N
     if permission is not None and not has_permission(membership, permission):
         raise ToolError(
             "admin_required",
-            f"이 도구는 테넌트 Admin만 쓸 수 있습니다(권한 {permission}). 이 테넌트에서 내 역할은 {membership.role}입니다.",
+            f"관리자만 쓸 수 있는 도구입니다(권한 {permission}). 내 역할: {_ROLE_NAMES.get(membership.role, membership.role)}",
         )

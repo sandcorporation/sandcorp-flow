@@ -10,6 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+
 from apps.rag.models import Document
 
 if TYPE_CHECKING:
@@ -76,6 +78,33 @@ def hits_as_chunks(hits: list[EntityHit]) -> list[str]:
         chunks.append(f"{hit.name}: {hit.description}".strip(": ") if hit.description else hit.name)
         chunks.extend(f"{r['source']} —{r.get('description') or ''}→ {r['target']}" for r in hit.relations)
     return chunks
+
+
+EVIDENCE_LIMIT = 10
+EVIDENCE_TEXT_CHARS = 40
+
+
+def hits_as_evidence(hits: list[EntityHit], *, limit: int = EVIDENCE_LIMIT) -> dict:
+    """판단 기록용 근거 요약(#533) — 찾은 지식 건수(엔티티)와 거기 딸린 관계 수를 나눠 세고, 어느 문서의 무엇을 찾았는지 싣는다.
+
+    ``found[i]`` = ``{document(이름, 모르면 None), text(앞 40자), entity_type}``. 점수는 엔티티 검색에 없어(어휘·의미 합집합)
+    싣지 않는다. 문서 이름은 그래프가 돌려준 문서 id 로만 한 번에 찾는다(자기 테넌트 검색 결과에 든 id 뿐).
+    """
+    ids = {h.source_document_id for h in hits[:limit] if h.source_document_id}
+    names: dict[str, str] = {}
+    if ids:
+        try:
+            names = {str(pk): name for pk, name in Document.objects.filter(pk__in=ids).values_list("pk", "name")}
+        except (ValueError, DjangoValidationError):  # 문서 id 가 UUID 가 아닌 옛 행
+            names = {}
+    found = []
+    for hit in hits[:limit]:
+        text = f"{hit.name}: {hit.description}".strip(": ") if hit.description else hit.name
+        found.append({
+            "document": names.get(str(hit.source_document_id)) if hit.source_document_id else None,
+            "text": text[:EVIDENCE_TEXT_CHARS], "entity_type": hit.entity_type,
+        })
+    return {"entities": len(hits), "relations": sum(len(h.relations) for h in hits), "found": found}
 
 
 def search_subgraph(tenant_id: uuid.UUID | str, query: str) -> dict[str, list]:

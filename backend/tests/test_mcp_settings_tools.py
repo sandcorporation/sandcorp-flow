@@ -263,7 +263,7 @@ def test_preview_effect_lines_name_the_consequence(signer: Signer) -> None:
     tenant.config.deploy_requires_approval = True
     tenant.config.save()
     approval = ok(call(token, "set_deploy_approval", {"enabled": False}))["preview"]["effect"]
-    assert "Admin 배포가 곧바로 반영" in approval
+    assert "관리자 배포가 곧바로 반영" in approval
 
 
 @pytest.mark.django_db
