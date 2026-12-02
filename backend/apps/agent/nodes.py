@@ -253,9 +253,38 @@ def _scope_gate(state: dict, in_scope: bool, model_response: str) -> tuple:
     )
 
 
+STREAM_RECHECK_SECONDS = 0.25  # 토큰을 내는 동안 상담 상태를 다시 보는 간격(토큰마다 DB 를 치지 않는다)
+
+
+async def _stream_open(state: dict, sid: str) -> bool:
+    """이 턴의 AI 토큰을 방문자 스트림에 내도 되는가 — 끝난 상담이거나 사람이 넘겨받았으면 아니다(#528).
+
+    턴이 시작된 뒤(느린 답을 기다리는 사이) 상담원이 넘겨받거나 끝낼 수 있어 첫 토큰 전에 한 번 더 본다.
+    이후에는 ``STREAM_RECHECK_SECONDS`` 마다 다시 본다. 한 번 닫히면 이 턴에서는 다시 열지 않는다.
+    """
+    import time
+
+    from django.db.models import Q
+
+    from apps.chat.models import ChatSession
+
+    if state.get("_stream_closed"):
+        return False
+    now = time.monotonic()
+    checked_at = state.get("_stream_checked_at")
+    if checked_at is not None and now - checked_at < STREAM_RECHECK_SECONDS:
+        return True
+    state["_stream_checked_at"] = now
+    closed = await ChatSession.objects.filter(id=sid).filter(Q(ended_at__isnull=False) | Q(is_hitl=True)).aexists()
+    if closed:
+        state["_stream_closed"] = True
+    return not closed
+
+
 async def _emit(state: dict, sid: str, text: str) -> None:
-    """방문자 스트림에 토큰을 낸다. 뒤에 출력 가드레일이 붙은 AI 답변(``hold_stream``)은 내지 않고 모아 둔다(#26)."""
-    if not state.get("hold_stream"):
+    """방문자 스트림에 토큰을 낸다. 뒤에 출력 가드레일이 붙은 AI 답변(``hold_stream``)은 내지 않고 모아 둔다(#26).
+    끝났거나 사람이 넘겨받은 상담에는 내지 않는다(#528)."""
+    if not state.get("hold_stream") and await _stream_open(state, sid):
         await apublish_token(sid, text)
 
 
@@ -267,7 +296,7 @@ async def session_ended(sid: str) -> bool:
 
 
 async def _emit_done(state: dict, sid: str) -> None:
-    if not state.get("hold_stream") and not await session_ended(sid):
+    if not state.get("hold_stream") and not state.get("_stream_closed") and not await session_ended(sid):
         await apublish_done(sid)
 
 
