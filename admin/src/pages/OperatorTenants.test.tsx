@@ -155,6 +155,38 @@ describe('OperatorTenants — 정지 조직 되살리기(#555)', () => {
     expect(screen.queryByRole('button', { name: '바다상점 되살리기' })).toBeNull() // 되살렸으니 단추가 없다
   })
 
+  it('응답이 올 때 사용자가 다른 곳으로 옮긴 초점은 빼앗지 않는다(#571)', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const state = { rows: [live, { ...stopped }] }
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'PATCH' && url.endsWith('/t2/reactivate')) {
+        await gate
+        state.rows = [live, { ...stopped, is_active: true }]
+        return reply(200, { ...stopped, is_active: true })
+      }
+      return reply(200, state.rows)
+    }) as unknown as typeof fetch
+    render(<OperatorTenants />)
+    await userEvent.click(await screen.findByRole('button', { name: '바다상점 되살리기' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '되살리기' }))
+    const other = await screen.findByRole('heading', { name: '조직' })
+    other.setAttribute('tabindex', '-1')
+    other.focus() // 응답을 기다리는 동안 사용자가 다른 곳으로 옮겼다
+    release()
+    expect(await screen.findByRole('status')).toHaveTextContent('되살렸습니다')
+    expect(other).toHaveFocus()
+  })
+
+  it('실패하면 초점이 오류 알림으로 간다(#571)', async () => {
+    serve(() => reply(409, { detail: 'x' }))
+    render(<OperatorTenants />)
+    await userEvent.click(await screen.findByRole('button', { name: '바다상점 되살리기' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '되살리기' }))
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
+  })
+
   it('사유는 비어도 본문({reason})은 늘 보낸다', async () => {
     const bodies = serve(() => reply(200, { ...stopped, is_active: true }))
     render(<OperatorTenants />)

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -43,6 +43,15 @@ describe('TryClaimPage — 제목(#496)', () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
     renderClaim()
     expect(await screen.findByRole('heading', { level: 1, name: '이 흐름으로 가입' })).toBeInTheDocument()
+  })
+})
+
+describe('TryClaimPage — 초점(#571)', () => {
+  it('시작 화면은 조직 이름 칸에 초점이 있다', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
+    renderClaim()
+    const name = await screen.findByLabelText('조직 이름')
+    await waitFor(() => expect(name).toHaveFocus())
   })
 })
 

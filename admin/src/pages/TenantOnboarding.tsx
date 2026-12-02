@@ -37,7 +37,11 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState(false)
   const slugRef = useRef<HTMLInputElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+
+  // 시작 화면은 조직 이름 칸에서 시작한다(#571) — 이미 다른 곳에 초점이 있으면 두고.
+  useEffect(() => { focusSettled(nameRef.current, null) }, [])
 
   useEffect(() => {
     memberTenants()
@@ -88,7 +92,7 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
       )}
       <div className="space-y-2">
         <Label htmlFor="org-name">조직 이름</Label>
-        <Input id="org-name" value={name} maxLength={255} required autoComplete="organization"
+        <Input id="org-name" ref={nameRef} value={name} maxLength={255} required autoComplete="organization"
           onChange={(e) => onName(e.target.value)} placeholder="예: 모래상회" />
       </div>
       <div className="space-y-2">

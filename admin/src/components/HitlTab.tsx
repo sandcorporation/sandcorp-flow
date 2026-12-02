@@ -336,6 +336,17 @@ export default function HitlTab() {
   const takingOverRef = useRef(false)
   // 상담 시작이 남에게 앞질러졌을 때 같은 상태 알림(브라우저 alert() 대신, #506).
   const [consoleNotice, setConsoleNotice] = useState('')
+  // 상담 시작이 409·410 으로 끝나면 누른 단추가 그대로이거나(409) 사라진다(410) — 초점은 알림 칸으로(#571). 알림이 그려진 뒤에 옮긴다.
+  const consoleNoticeRef = useRef<HTMLParagraphElement>(null)
+  const noticeFocusBtn = useRef<HTMLElement | null>(null)
+  const [noticeFocusTick, setNoticeFocusTick] = useState(0)
+  const notifyConsole = (text: string, btn: HTMLElement) => { setConsoleNotice(text); noticeFocusBtn.current = btn; setNoticeFocusTick(n => n + 1) }
+  useEffect(() => {
+    const btn = noticeFocusBtn.current
+    if (!btn) return
+    noticeFocusBtn.current = null
+    focusSettled(consoleNoticeRef.current, btn)
+  }, [noticeFocusTick])
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
   const [streamDown, setStreamDown] = useState(false)
@@ -469,8 +480,8 @@ export default function HitlTab() {
     try {
       const r = await takeoverSession(sessionId)
       setTakingOver(null)
-      if (r.status === 409) { setConsoleNotice('이미 다른 상담원이 상담 중인 대화입니다.'); focusSettled(btn, btn); return }
-      if (r.status === 410) { markEnded(sessionId); setConsoleNotice('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
+      if (r.status === 409) { notifyConsole('이미 다른 상담원이 상담 중인 대화입니다.', btn); return }
+      if (r.status === 410) { markEnded(sessionId); await refresh(); notifyConsole('이미 끝난 대화입니다.', btn); return }
       if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
       if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
       await refresh()
@@ -485,7 +496,7 @@ export default function HitlTab() {
       {header}
       {/* 목록을 받은 뒤 다시 받기(새로고침·15초 재조회)가 실패하면 지금 목록이 낡았음을 알린다. */}
       {lists.error && <LoadError className="mb-3" message={lists.error} onRetry={refresh} />}
-      {consoleNotice && <p role="status" className="mb-3 text-sm text-muted-foreground">{consoleNotice}</p>}
+      {consoleNotice && <p ref={consoleNoticeRef} tabIndex={-1} role="status" className="mb-3 text-sm text-muted-foreground focus:outline-none">{consoleNotice}</p>}
 
       {/* ── 진행 중 상담(escalation) ── */}
       {visibleEsc.length === 0 ? (

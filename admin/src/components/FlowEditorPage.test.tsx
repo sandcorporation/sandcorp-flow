@@ -186,6 +186,13 @@ describe('FlowEditorPage — 체험에서 옮긴 흐름(?claimed=1, #42)', () =>
     expect(screen.getByRole('link', { name: '지식 문서 올리기' })).toHaveAttribute('href', '/tenant/documents')
   })
 
+  it('옮긴 직후 초점은 안내(status)에 있다 — body 가 아니다(#571)', async () => {
+    fakeFlowsApi({ graph: CLAIMED })
+    renderAt('/tenant/flows/f1?claimed=1')
+    const note = await screen.findByTestId('claimed-notice')
+    await waitFor(() => expect(note).toHaveFocus())
+  })
+
   it('지식 단계·가짜 API가 없으면 그 줄은 빼고, 쿼리가 없으면 안내하지 않는다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     const { unmount } = renderAt('/tenant/flows/f1?claimed=1')

@@ -43,6 +43,7 @@ export default function OperatorTenants() {
   const { isRowBusy, runRow } = useRowBusy()
   const { confirm, dialog } = useConfirm()
   const listHeadRef = useRef<HTMLHeadingElement>(null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
 
   const load = list.reload
 
@@ -78,7 +79,9 @@ export default function OperatorTenants() {
     const r = await runAction(() => reactivateTenant(t.id, reasonRef.current.trim()), setError, { fallback: `${label(t)}을 되살리지 못했습니다. 다시 시도하세요.` })
     await load() // 정지 안 된 조직(409)이어도 목록은 실제 상태로 맞춘다
     if (r.ok) setNotice(`「${t.name}」 조직을 되살렸습니다.`)
-    document.getElementById(`tenant-row-${t.id}`)?.focus({ preventScroll: true })
+    // 누른 「되살리기」는 사라졌다 — 초점이 body 로 빠졌거나 그 행에 남아 있을 때만 옮긴다(그 사이 사용자가 옮긴 초점은 두고). 실패면 오류 알림으로.
+    const row = document.getElementById(`tenant-row-${t.id}`)
+    focusSettled(r.ok ? row : errorRef.current, row)
   }
   const askReactivate = (t: TenantOut) => async (e: { currentTarget: HTMLElement }) => {
     reasonRef.current = ''
@@ -100,7 +103,7 @@ export default function OperatorTenants() {
   return (
     <div className="max-w-4xl space-y-6">
       <h1 className="text-lg font-semibold">조직</h1>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive focus:outline-none">{error}</p>}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {createdKey && (
         <Card className="border-primary bg-primary/15">

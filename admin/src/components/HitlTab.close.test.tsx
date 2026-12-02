@@ -136,4 +136,25 @@ describe('대화 끝내기(#471)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('이미 끝난 대화입니다.')
     expect(alertSpy).not.toHaveBeenCalled()
   })
+
+  it('410 으로 「상담 시작」 단추가 사라져도 초점은 알림 칸에 있다(body 아님, #571)', async () => {
+    sessions = [{ session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: false, created_at: new Date().toISOString(), last_activity: new Date().toISOString() }]
+    postReply = () => json({ detail: 'Session ended' }, 410)
+    renderConsole()
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
+    const note = await screen.findByRole('status')
+    await waitFor(() => expect(note).toHaveFocus())
+    expect(screen.queryByRole('button', { name: /^상담 시작/ })).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('409 때도 초점은 알림 칸으로 간다(#571)', async () => {
+    sessions = [{ session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: false, created_at: new Date().toISOString(), last_activity: new Date().toISOString() }]
+    postReply = () => json({ detail: 'taken' }, 409)
+    renderConsole()
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
+    const note = await screen.findByRole('status')
+    expect(note).toHaveTextContent('이미 다른 상담원이 상담 중인 대화입니다.')
+    await waitFor(() => expect(note).toHaveFocus())
+  })
 })
