@@ -12,7 +12,7 @@ function esc(overrides = {}) {
   return { id: 'e1', session_id: 's-esc', trigger_type: 'ai', reason: '도움 요청', status: 'pending', created_at: '2026-06-22T00:00:00Z', ...overrides }
 }
 function sess(overrides = {}) {
-  return { session_id: 's', visitor_id: 'v', is_hitl: false, escalation_status: '', active: false, created_at: '2026-06-22T00:00:00Z', last_activity: '2026-06-22T00:00:00Z', ...overrides }
+  return { session_id: 's', visitor_id: 'v', is_hitl: false, escalation_status: '', active: true, created_at: '2026-06-22T00:00:00Z', last_activity: '2026-06-22T00:00:00Z', ...overrides }
 }
 
 function renderHitl() {
@@ -56,7 +56,7 @@ describe('HitlTab — 세션 콘솔', () => {
     vi.mocked(api.listEscalations).mockResolvedValue([esc()] as any)
     vi.mocked(api.listSessions).mockResolvedValue([
       sess({ session_id: 's-esc', visitor_id: 'visEsc', escalation_status: 'pending', is_hitl: true }),
-      sess({ session_id: 's-idle', visitor_id: 'visIdle', last_activity: '2026-06-22T01:00:00Z' }),
+      sess({ session_id: 's-idle', visitor_id: 'visIdle', active: false, last_activity: '2026-06-22T01:00:00Z' }),
       sess({ session_id: 's-active', visitor_id: 'visActive', active: true, last_activity: '2026-06-22T00:30:00Z' }),
     ] as any)
 
@@ -64,9 +64,10 @@ describe('HitlTab — 세션 콘솔', () => {
 
     // escalation은 카드로 — claim 버튼 노출(기존 동작 보존)
     expect(await screen.findByRole('button', { name: '수락하기' })).toBeInTheDocument()
-    // 다른 세션 목록: escalation 세션(visEsc) 제외 → 2개
+    // 다른 세션 목록: escalation 세션(visEsc) 제외. 「상담 시작」은 접속 중인 대화에만 있다 — 「자리 비움」 대화에는 없다(#608)
     const startBtns = screen.getAllByRole('button', { name: /^상담 시작/ })
-    expect(startBtns).toHaveLength(2)
+    expect(startBtns).toHaveLength(1)
+    expect(startBtns[0]).toHaveAccessibleName(/visActive/)
     expect(screen.queryByText('visEsc')).toBeNull()
     // 활성(visActive)이 유휴(visIdle)보다 위
     const labels = screen.getAllByText(/visActive|visIdle/)

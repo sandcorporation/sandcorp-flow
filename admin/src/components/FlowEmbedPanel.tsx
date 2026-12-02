@@ -94,7 +94,7 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
       {!flow.is_public && !deployed && !flow.embed_enabled && <p className={hint}>아직 배포한 버전이 없어 켤 수 없습니다. 먼저 배포하세요.</p>}
       {open && code ? (
         <>
-          <pre ref={codeRef} data-testid="flow-embed-code" tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
+          <pre ref={codeRef} data-testid="flow-embed-code" tabIndex={0} className="max-w-full whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="button" onClick={copy}>{copied ? '✓ 복사됨' : '코드 복사'}</Button>
             <a href={`${origin}${flow.embed_path}`} target="_blank" rel="noopener noreferrer"

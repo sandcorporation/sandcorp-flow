@@ -129,6 +129,24 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     expect(onLogin).toHaveBeenCalledWith('김고객')
   })
 
+  it('머리띠의 조직 구분 표식은 같은 이름의 조직이 있을 때만 켜진다(#608)', async () => {
+    at('?select_tenant=1')
+    const tenants = [
+      { tenant_id: 'aaaaaaaa-1', tenant_name: '모래상회', role: 'admin' },
+      { tenant_id: 'bbbbbbbb-2', tenant_name: '모래상회', role: 'admin' },
+      { tenant_id: 'cccccccc-3', tenant_name: '바다상점', role: 'member' },
+    ]
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김고객', email: null, tenants })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 't' })
+    sessionStorage.removeItem('flow:many-tenants')
+    render(<TenantLogin onLogin={vi.fn()} />)
+    const buttons = await screen.findAllByRole('button', { name: /모래상회|바다상점/ })
+    expect(buttons[0]).toHaveTextContent('#aaaaaaaa') // 같은 이름은 id 로 가르고
+    expect(buttons.find((b) => /바다상점/.test(b.textContent ?? ''))).not.toHaveTextContent('#') // 이름이 다르면 id 표시가 없다
+    await userEvent.click(buttons.find((b) => /바다상점/.test(b.textContent ?? ''))!)
+    expect(sessionStorage.getItem('flow:many-tenants')).toBe('') // 고른 조직과 이름이 같은 조직이 없다
+  })
+
   it('마지막으로 들어간 조직이 맨 위에 놓이고 초점을 받는다(#578)', async () => {
     at('?select_tenant=1')
     localStorage.setItem('flow:last-tenant', 't2')

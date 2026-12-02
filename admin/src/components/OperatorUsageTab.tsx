@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
-import { tenantMark } from '@/lib/tenantMark'
+import { tenantMarkIfNeeded, duplicateNames } from '@/lib/tenantMark'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
 const TOOLTIP_WRAP = { maxWidth: 260 }
@@ -25,6 +25,9 @@ export default function OperatorUsageTab() {
   const [days, setDays] = useState(30)
   // 기간이 바뀌면 앞 기간 숫자를 비운다 — 실패해도 새 기간 버튼 아래 옛 숫자가 남지 않는다.
   const { data, error, reload } = useLoad<OperatorUsageOut>(() => operatorUsage(days), [days])
+
+  const dup = duplicateNames((data?.by_tenant ?? []).map(t => t.tenant_name))
+  const markOf = (t: { tenant_id: string; tenant_name: string }) => tenantMarkIfNeeded({ id: t.tenant_id, name: t.tenant_name }, dup)
 
   return (
     <>
@@ -64,7 +67,7 @@ export default function OperatorUsageTab() {
                 <TableBody>
                   {data.by_tenant.map(t => (
                     <TableRow key={t.tenant_id} data-testid="tenant-row">
-                      <TableCell>{t.tenant_name}<span aria-hidden="true" title="같은 이름 조직 구분 표시" className="ml-2 text-xs text-muted-foreground">{tenantMark(t.tenant_id)}</span></TableCell>
+                      <TableCell>{t.tenant_name}{markOf(t) && <span aria-hidden="true" title="같은 이름 조직 구분 표시" className="ml-2 text-xs text-muted-foreground">{markOf(t)}</span>}</TableCell>
                       <TableCell>{t.total_tokens.toLocaleString()}</TableCell>
                       <TableCell>{t.request_count.toLocaleString()}</TableCell>
                       <TableCell><CostCell cost={t.cost_usd} unpriced={t.unpriced_models} /></TableCell>
@@ -74,7 +77,7 @@ export default function OperatorUsageTab() {
               </Table>
               <div aria-hidden="true">
                 <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={data.by_tenant.map(t => ({ ...t, label: `${t.tenant_name} ${tenantMark(t.tenant_id)}` }))}>
+                <BarChart data={data.by_tenant.map(t => ({ ...t, label: `${t.tenant_name} ${markOf(t)}`.trim() }))}>
                   <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" tickFormatter={(v: string) => { const name = v.replace(/ #[0-9a-f]{8}$/, ''); return name.length > 8 ? `${name.slice(0, 8)}…` : name }} /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Bar dataKey="total_tokens" isAnimationActive={false} fill="hsl(var(--flow-accent))" radius={[2, 2, 0, 0]} />
                 </BarChart>

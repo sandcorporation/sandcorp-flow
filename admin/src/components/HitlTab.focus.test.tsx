@@ -16,7 +16,7 @@ const base = { trigger_type: 'ai', reason: '도움 요청', created_at: '2026-06
 const pendingEsc = { ...base, id: 'e1', session_id: 's1', status: 'pending' }
 const mineEsc = { ...base, id: 'e1', session_id: 's1', status: 'claimed', claimed_by_me: true }
 const idleSession = {
-  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: false,
+  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: true,
   created_at: '2026-06-22T00:00:00Z', last_activity: '2026-06-22T00:00:00Z',
 }
 

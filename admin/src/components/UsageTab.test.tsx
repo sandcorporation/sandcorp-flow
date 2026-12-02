@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import * as opApi from '../api'
 
 vi.mock('../generated/endpoints/tenant/tenant', () => ({
   appsTenantsApiGetTrial: vi.fn().mockResolvedValue({ data: { state: 'trial', remaining: 180, limit: 200 } }),
@@ -27,17 +28,11 @@ import TenantUsageTab from './TenantUsageTab'
 import OperatorUsageTab from './OperatorUsageTab'
 
 describe('TenantUsageTab', () => {
-  it('플랫폼 무료 몫을 쓰는 조직에는 남은 무료 대화 값과 차감 툴팁이 붙는다(#551)', async () => {
-    render(<TenantUsageTab />)
-    expect(await screen.findByTestId('remaining-free')).toHaveTextContent('남은 무료 대화 180번')
-    expect(screen.getByRole('button', { name: '시험 대화 차감 안내' })).toHaveAccessibleDescription('시험 대화도 이 횟수에서 차감됩니다')
-  })
-
-  it('내 AI 모델 키를 쓰는 조직에는 남은 무료 대화 칸이 없다(#551)', async () => {
-    vi.mocked(tenantApi.appsTenantsApiGetTrial).mockResolvedValueOnce({ data: { state: 'byok', remaining: 180, limit: 200 } } as never)
+  it('사용량 화면은 머리 띠가 이미 보이는 「남은 무료 대화」를 되풀이하지 않는다(#608)', async () => {
     render(<TenantUsageTab />)
     await screen.findByTestId('usage-total')
     expect(screen.queryByTestId('remaining-free')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/남은 무료 대화/)
   })
 
   it('총 토큰과 유형별 행을 렌더한다', async () => {
@@ -117,9 +112,17 @@ describe('OperatorUsageTab', () => {
   })
 
   it('기간 단추는 눌림 상태를 알리고, 조직 이름 뒤 구분 표시(#id)는 낭독에서 뺀다(#573)', async () => {
+    vi.mocked(opApi.operatorUsage).mockResolvedValueOnce({
+      total_tokens: 99, cost_usd: '1.500000', unpriced_models: [], unpriced_requests: 0,
+      by_tenant: [
+        { tenant_id: 'aaaaaaaa-0000', tenant_name: 'Acme', total_tokens: 90, request_count: 3, cost_usd: '1.000000', unpriced_models: [], unpriced_requests: 0 },
+        { tenant_id: 'bbbbbbbb-0000', tenant_name: 'Acme', total_tokens: 9, request_count: 1, cost_usd: '0.500000', unpriced_models: [], unpriced_requests: 0 },
+      ],
+      daily: [],
+    } as never)
     render(<OperatorUsageTab />)
-    const row = (await screen.findByTestId('tenant-row'))
-    const mark = row.querySelector('[aria-hidden="true"]')
+    const row = (await screen.findAllByTestId('tenant-row'))[0]
+    const mark = row.querySelector('[aria-hidden="true"]') // 같은 이름 조직이 있을 때만 id 표시가 붙는다(#608)
     expect(mark).not.toBeNull()
     expect(mark!.textContent).toMatch(/^#/)
     const group = screen.getByRole('group', { name: '기간' })

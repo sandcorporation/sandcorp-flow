@@ -7,7 +7,7 @@ import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
 const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하고 다시 시도하세요.'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
-import { tenantMark } from '@/lib/tenantMark'
+import { tenantMarkIfNeeded, duplicateNames } from '@/lib/tenantMark'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import TenantOnboarding from './TenantOnboarding'
 import InfoTip from '../components/InfoTip'
@@ -125,7 +125,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
                 <label key={t.tenant_id} className="flex min-w-0 cursor-pointer items-center gap-2 px-1 py-1">
                   <input type="radio" name="claim-tenant" value={t.tenant_id} checked={picked === t.tenant_id} onChange={() => setPicked(t.tenant_id)} />
                   <span className="truncate">{t.tenant_name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{tenantMarkIfNeeded({ id: t.tenant_id, name: t.tenant_name, slug: t.tenant_slug }, duplicateNames(admins.map((a) => a.tenant_name)))}</span>
                 </label>
               ))}
             </fieldset>

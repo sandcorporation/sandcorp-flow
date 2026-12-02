@@ -15,6 +15,7 @@ import LoadError from './LoadError'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
+import { visitorListName } from '../lib/visitorLabel'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
@@ -39,12 +40,12 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
       {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
       {list.data?.length === 0 && <p className="text-xs text-muted-foreground">손님 없음</p>}
       {visitors.map(v => (
-        <button key={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
+        <button key={v.visitor_id} title={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
           className={cn(
             'mb-1 block w-full break-all rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent',
             selectedId === v.visitor_id && 'bg-accent font-medium',
           )}>
-          {v.visitor_id}
+          {visitorListName(v.visitor_id)}
         </button>
       ))}
     </div>
@@ -177,7 +178,7 @@ export default function VisitorsTab() {
           <p className="pt-10 text-center text-sm text-muted-foreground">왼쪽에서 손님을 선택하세요</p>
         ) : (
           <div>
-            <h4 className="mb-3 break-all text-sm font-semibold">{visitorId}</h4>
+            <h4 className="mb-3 break-all text-sm font-semibold" title={visitorId}>{visitorListName(visitorId)}</h4>
             <Section title="대화">
               <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
             </Section>

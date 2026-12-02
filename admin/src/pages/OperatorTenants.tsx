@@ -2,7 +2,7 @@ import { useRef, useState, FormEvent } from 'react'
 import { formatDate } from '@/lib/dateFormat'
 import { listTenants, createTenant, suspendTenant, reactivateTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
-import { tenantMark } from '@/lib/tenantMark'
+import { tenantMarkIfNeeded, duplicateNames } from '@/lib/tenantMark'
 import { useLoad } from '@/lib/useLoad'
 import { runAction } from '@/lib/failure'
 import LoadError from '@/components/LoadError'
@@ -67,7 +67,9 @@ export default function OperatorTenants() {
   const ownerlessCount = tenants.filter(ownerless).length
   const shown = ownerlessOnly ? tenants.filter(ownerless) : tenants
 
-  const label = (t: TenantOut) => `「${t.name}」(${tenantMark(t.id, t.slug)}) 조직`
+  const dup = duplicateNames(tenants.map((t) => t.name))
+  const markOf = (t: TenantOut) => tenantMarkIfNeeded({ id: t.id, name: t.name, slug: t.slug }, dup)
+  const label = (t: TenantOut) => `「${t.name}」${markOf(t) ? `(${markOf(t)})` : ''} 조직`
   // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴(disabled) 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542).
   const handleSuspend = async (t: TenantOut) => {
     const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
@@ -153,7 +155,7 @@ export default function OperatorTenants() {
               <TableRow key={t.id} id={`tenant-row-${t.id}`} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <TableCell className="max-w-[9rem] break-words whitespace-normal sm:max-w-none">
                   {t.name}
-                  <span className="block text-xs text-muted-foreground">{tenantMark(t.id, t.slug)}</span>
+                  {markOf(t) && <span className="block text-xs text-muted-foreground">{markOf(t)}</span>}
                 </TableCell>
                 <TableCell><Badge className="whitespace-nowrap" variant={t.is_active ? 'success' : 'destructive'}>{t.is_active ? '활성' : '정지'}</Badge>
                   {ownerless(t) && <Badge variant="warning" className="mt-1 whitespace-nowrap sm:ml-1 sm:mt-0">주인 없음</Badge>}

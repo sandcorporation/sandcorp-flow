@@ -14,7 +14,6 @@ import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
 import { callTypeLabel } from '../lib/usageLabels'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
-import RemainingFree from './RemainingFree'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
 const TOOLTIP_WRAP = { maxWidth: 260 }
@@ -38,8 +37,6 @@ export default function TenantUsageTab() {
           </Button>
         ))}
       </div>
-
-      <RemainingFree />
 
       {error ? (
         <LoadError className="py-8" message={error} onRetry={reload} />

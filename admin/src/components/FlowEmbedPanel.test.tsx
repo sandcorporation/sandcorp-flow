@@ -45,6 +45,7 @@ describe('FlowEmbedPanel — 사이트에 붙이기 메뉴', () => {
   it('켠 흐름은 코드를 보이고 Member도 복사·미리보기를 쓴다(켜고 끄기·기본 흐름은 못 한다)', async () => {
     render(<FlowEmbedPanel flow={flow({ embed_enabled: true })} deployed canManage={false} origin={ORIGIN} onChange={vi.fn()} />)
     expect(screen.getByTestId('flow-embed-code')).toHaveTextContent(CODE)
+    expect(screen.getByTestId('flow-embed-code').className).toMatch(/whitespace-pre-wrap/) // 한 줄로 잘려 보이지 않고 줄이 바뀐다(#608)
     await userEvent.click(screen.getByRole('button', { name: '코드 복사' }))
     expect(writeText).toHaveBeenCalledWith(CODE)
     expect(screen.getByRole('link', { name: /미리보기/ })).toHaveAttribute('href', `${ORIGIN}/chatbot/acme/abcd1234/`)

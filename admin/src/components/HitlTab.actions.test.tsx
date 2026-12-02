@@ -29,7 +29,7 @@ const pendingEsc = { ...base, id: 'e1', status: 'pending' }
 const mineEsc = { ...base, id: 'e1', status: 'claimed', claimed_by_me: true }
 const othersEsc = { ...base, id: 'e1', status: 'claimed', claimed_by_me: false }
 const idleSession = {
-  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: false,
+  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: true,
   created_at: '2026-06-22T00:00:00Z', last_activity: '2026-06-22T00:00:00Z',
 }
 

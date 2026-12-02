@@ -25,6 +25,7 @@ export function romanize(text: string): string {
 // 이름에서 공개 주소 후보를 만든다 — 한글은 로마자로 옮기고, 서버 규칙(영문·숫자·단일 하이픈)에 맞게 접는다. 직접 쓰는 한글 주소(허용 문자)는 칸에서 그대로 된다.
 export function suggestSlug(name: string): string {
   return romanize(name)
+    .toLowerCase() // 영문 대문자는 소문자로(「Minsu-Shop」→「minsu-shop」, #608)
     .trim()
     .replace(/\s+/g, '-')
     .replace(/[^A-Za-z0-9-]/g, '')

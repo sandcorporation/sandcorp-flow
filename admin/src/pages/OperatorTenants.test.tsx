@@ -64,6 +64,14 @@ describe('OperatorTenants — slug 없는 같은 이름 조직(#402)', () => {
     expect(screen.getByText('#9f8e7d6c')).toBeInTheDocument()
   })
 
+  it('이름이 다른 slug 없는 조직에는 id 표시가 붙지 않는다(#608)', async () => {
+    globalThis.fetch = vi.fn(async () => reply(200, [{ ...row(A), name: '바다상점' }, row(B)])) as unknown as typeof fetch
+    render(<OperatorTenants />)
+    const sea = (await screen.findByText('바다상점')).closest('tr')!
+    expect(sea).not.toHaveTextContent('#')
+    expect(within(screen.getByText('모래상회').closest('tr')!).queryByText(/^#/)).toBeNull() // 모래상회도 이제 이름이 겹치지 않는다
+  })
+
   it.each(['삭제', '정지'])('%s 확인에 조직 이름과 구분 표시가 나오고, 취소하면 아무것도 보내지 않는다', async (action) => {
     const calls = serve()
     render(<OperatorTenants />)

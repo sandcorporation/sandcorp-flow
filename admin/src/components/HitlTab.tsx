@@ -548,7 +548,7 @@ export default function HitlTab() {
                       <Button size="sm" variant="ghost" className="min-w-24" aria-label={`${open ? '내역 닫기' : '내역 보기'} · ${name}`} onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
                       </Button>
-                      {!ended && <>
+                      {!ended && isActive && <>
                         <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-label={`${takingOver === s.session_id ? '연결 중…' : '상담 시작'} · ${name}`} aria-describedby={`takeover-hint-${s.session_id}`} {...busyProps(takingOver === s.session_id, 'min-w-24')}
                           onClick={e => void handleTakeover(s.session_id, e.currentTarget)}>
                           {takingOver === s.session_id ? '연결 중…' : '상담 시작'}

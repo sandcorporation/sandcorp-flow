@@ -371,13 +371,13 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     await openTab('판단 기록')
     const log = await screen.findByRole('region', { name: '판단 기록' })
     const evidence = log.querySelector('details[data-evidence]') as HTMLElement
-    expect(within(evidence).getByText('근거 문서 보기 — 근거 조각 3개 · 지식 2건 · 관계 1건')).toBeInTheDocument() // 요약 값은 서버가 센 수(#577)
+    expect(within(evidence).getByText('근거 문서 보기 — 근거 조각 2/3개 · 지식 2건 · 관계 1건')).toBeInTheDocument() // 보인 것/서버가 센 전체(#608)
     expect(within(evidence).getByText('배송 안내.txt')).toBeInTheDocument()
     expect(within(evidence).getByText(/배송비는 3천원이며/)).toBeInTheDocument()
     expect(evidence).not.toHaveAttribute('open') // 접혀 있다
     // 근거마다 순위·출처·유사도가 읽힌다(#567) — 합친 점수는 없고 의미 검색에 없는 근거는 순위·출처만
     const ranks = within(evidence).getAllByTestId('evidence-rank').map((e) => e.textContent)
-    expect(ranks).toEqual(['순위 1 · 지식 연결·의미 검색 · 의미 검색 2위 · 유사도 0.81', '순위 2 · 지식 연결'])
+    expect(ranks).toEqual(['1위 · 지식 연결·의미 검색 · 의미 검색 2위 · 유사도 0.81', '2위 · 지식 연결'])
     expect(within(log).getByText('라벨 문의, 확신도 90%')).toBeInTheDocument()
     expect(log.textContent).not.toMatch(/\b0\.90\b/)
     expect(within(log).getAllByText('다음').length).toBeGreaterThan(0) // next → 다음
@@ -442,12 +442,12 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     expect(document.body.textContent).not.toMatch(/체험 대화 한 번을 씁니다|저장된 초안으로 돕니다/)
   })
 
-  it('플랫폼 무료 몫을 쓰면 남은 무료 대화 값과 차감 툴팁이 대화 머리에 있다(#551)', async () => {
+  it('남은 무료 대화는 머리 띠 한 곳에만 있고 시험 대화 머리에서 되풀이하지 않는다(#608)', async () => {
     fakeFlowsApi({ graph: GRAPH, trial: { state: 'trial', remaining: 150, limit: 200 } })
     renderEditor()
     await openTab('시험 대화')
-    const left = await screen.findByTestId('remaining-free')
-    expect(left).toHaveTextContent('남은 무료 대화 150번')
-    expect(within(left).getByRole('button', { name: '시험 대화 차감 안내' })).toHaveAccessibleDescription('시험 대화도 이 횟수에서 차감됩니다')
+    await screen.findByLabelText('시험 메시지')
+    expect(screen.queryByTestId('remaining-free')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/남은 무료 대화/)
   })
 })

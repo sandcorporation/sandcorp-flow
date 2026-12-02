@@ -665,7 +665,7 @@ export default function ConfigTab() {
             <InfoTip label="열람 안내">켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·요청 헤더·본문·금지어는 보이지 않습니다.</InfoTip>
             {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
             {config.public_flow_view && slug && (
-              <code className="block truncate rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>
+              <code className="block whitespace-pre-wrap break-all rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>
             )}
           </div>
           <div>
