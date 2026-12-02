@@ -6,6 +6,7 @@
 per-Tenant 임베딩 차원은 차원별 vec 테이블(kg_*_vec_d{dim})로 라우팅하고, 검색은 tenant_id
 스코프 + HNSW(+iterative scan)다. 비-벡터(엣지·meta)는 정적 공유 테이블(마이그레이션, ADR-0021).
 """
+import math
 import uuid
 from collections.abc import Callable, Sequence
 
@@ -308,6 +309,10 @@ class GraphStore:
         ``embed``는 질의 벡터를 주는 함수다. 없으면 여기서 ``get_embeddings``(HTTP)를 부른다. 턴 노드는 HTTP를
         thread-sensitive 스레드 밖에서 미리 해 두고 그 결과를 주는 함수를 넘긴다(#262). 어느 쪽이든 예외는 아래
         의미 보강 구간에서 삼켜 어휘만으로 계속한다.
+
+        각 결과에는 어떻게 찾았는지가 붙는다(#567): ``sources``(``"graph"`` = 그래프의 이름·설명 일치, ``"vector"`` = 의미 검색),
+        ``vector_rank``(의미 검색 순위, 1부터)와 ``similarity``(1 − 코사인 거리). 의미 검색에 없으면 둘 다 None 이다.
+        어휘 일치에는 순위·점수가 없다. 한 SAME_AS 클러스터의 여러 Mention 은 출처를 합치고 가장 앞선 벡터 순위를 쓴다.
         """
         from django.db import connection
         cols = ("mention_id", "name", "entity_type", "description", "source_document_id")
@@ -322,7 +327,7 @@ class GraphStore:
                 [self.tenant_id, term, term, *doc_args],
             )
             for r in cur.fetchall():
-                by_mid[r[0]] = dict(zip(cols, r))
+                by_mid[r[0]] = {**dict(zip(cols, r)), "sources": ["graph"], "vector_rank": None, "similarity": None}
         # 의미(벡터) 보강 — 인덱스/임베딩이 없으면 어휘만으로 무중단(savepoint로 격리)
         try:
             from django.db import transaction
@@ -335,14 +340,20 @@ class GraphStore:
             mvec = f"kg_mention_vec_d{len(qe)}"  # 질의 임베딩 길이로 라우팅
             with transaction.atomic(), connection.cursor() as cur:
                 cur.execute(
-                    "SELECT m.mention_id, m.name, m.entity_type, m.description, m.source_document_id "
+                    "SELECT m.mention_id, m.name, m.entity_type, m.description, m.source_document_id, "
+                    "v.embedding <=> %s::vector "
                     f"FROM {mvec} v JOIN kg_mention m "
                     "ON m.tenant_id=v.tenant_id AND m.mention_id=v.mention_id "
                     f"WHERE v.tenant_id=%s{m_doc_sql} ORDER BY v.embedding <=> %s::vector LIMIT %s",
-                    [self.tenant_id, *doc_args, q, top_k],
+                    [q, self.tenant_id, *doc_args, q, top_k],
                 )
-                for r in cur.fetchall():
-                    by_mid.setdefault(r[0], dict(zip(cols, r)))
+                for rank, r in enumerate(cur.fetchall(), start=1):
+                    found = by_mid.setdefault(r[0], {**dict(zip(cols, r)), "sources": []})
+                    distance = r[len(cols)]
+                    found["sources"] = [*found["sources"], "vector"]
+                    found["vector_rank"] = rank
+                    # 영벡터와의 코사인 거리는 NaN — 점수가 없다고 적는다(JSON 에 NaN 을 넣지 않는다)
+                    found["similarity"] = None if distance is None or math.isnan(distance) else round(1 - distance, 3)
         except Exception:
             pass
 
@@ -365,7 +376,12 @@ class GraphStore:
 
         by_cluster = {}
         for mid, data in by_mid.items():
-            by_cluster.setdefault(_find(mid), data)
+            kept = by_cluster.setdefault(_find(mid), data)
+            if kept is data:
+                continue
+            kept["sources"] = sorted({*kept["sources"], *data["sources"]})
+            if data["vector_rank"] is not None and (kept["vector_rank"] is None or data["vector_rank"] < kept["vector_rank"]):
+                kept["vector_rank"], kept["similarity"] = data["vector_rank"], data["similarity"]
         return list(by_cluster.values())
 
     # ── RELATED 관계 + 1-hop 이웃 (메타데이터만 사용) ─────────────────────────

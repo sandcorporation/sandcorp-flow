@@ -24,6 +24,7 @@ from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.core.db_errors import violated_constraint
+from apps.flows.expr import ExprError, compile_when
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
 from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
@@ -833,18 +834,43 @@ def _classify_failed(entry: object) -> bool:
     )
 
 
+_CLASSIFY_OUTPUTS = frozenset({"label", "confidence", "fields"})
+
+
+def _decided_by_classify(condition: object) -> bool:
+    """조건의 갈래 선택이 분류 결과(실패 기본값)에 달려 있었나 — 분류 결과를 모른다고 보면 그 갈래가 정해지지 않는다.
+
+    고른 갈래의 식이 분류와 무관하게 참이면 아니다. 「그 밖」은 분류 결과에 따라 맞았을 수 있는 갈래가 하나라도 있으면 그렇다.
+    식을 읽지 못하면(옛 기록·가림) 인과를 말하지 않는다.
+    """
+    record = condition.get("record") if isinstance(condition, dict) else None
+    if not isinstance(record, dict):
+        return False
+    inputs = record.get("input")
+    scope = inputs if isinstance(inputs, dict) else {}
+    checked = [b for b in record.get("checked") or [] if isinstance(b, dict)]
+    chosen = [b for b in checked if b.get("matched")]
+    try:
+        return any(
+            compile_when(str(b.get("when"))).evaluate_without(_CLASSIFY_OUTPUTS, scope) is None for b in chosen or checked
+        )
+    except ExprError:
+        return False
+
+
 def _test_turn_note(trace: list[JSONObject]) -> str:
     """시험 대화 안내(#532) — 사람 넘김에 닿았다고 알리고, 분류 실패는 그것이 넘김의 직접 원인일 때만 원인으로 말한다.
 
-    직접 원인 = 사람 넘김 바로 앞이 조건이고 그 앞이 실패한 분류(실패 → 조건의 사람 갈래 → 넘김). 실패 → 그 밖 → AI 답변이
-    넘긴 경우처럼 분류 실패가 넘김과 이어지지 않으면 분류 탓이라 하지 않고 실패가 있었다는 사실만 알린다.
+    직접 원인 = 사람 넘김 바로 앞이 조건이고 그 앞이 실패한 분류이며, 그 조건이 **분류의 실패 기본값 때문에** 그 갈래를 골랐을 때
+    (#567). 방문자 말만 보는 갈래로 넘겼거나, 실패 → 그 밖 → AI 답변이 넘긴 경우처럼 분류 실패가 넘김과 이어지지 않으면 분류 탓이라 하지 않고 실패가 있었다는 사실만 알린다.
     """
     kinds = [t["kind"] for t in trace]
     failed_anywhere = any(_classify_failed(t) for t in trace)
     if NodeKind.HANDOFF.value not in kinds:
         return CLASSIFY_FAILED_NOTE if failed_anywhere else ""
     at = kinds.index(NodeKind.HANDOFF.value)
-    direct = at >= 2 and kinds[at - 1] == NodeKind.CONDITION.value and _classify_failed(trace[at - 2])
+    direct = (at >= 2 and kinds[at - 1] == NodeKind.CONDITION.value and _classify_failed(trace[at - 2])
+              and _decided_by_classify(trace[at - 1]))
     note = "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
     if direct:
         return f"{note} {CLASSIFY_FAILED_HANDOFF_NOTE}"

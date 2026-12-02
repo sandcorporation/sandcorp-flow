@@ -42,6 +42,10 @@ class WhenExpr:
     def evaluate(self, scope: Mapping[str, object]) -> bool:
         return bool(_eval(self._tree, scope))
 
+    def evaluate_without(self, names: frozenset[str], scope: Mapping[str, object]) -> bool | None:
+        """``names`` 의 값을 모른다고 보고 낸 참·거짓. 그 값에 따라 갈리면 None(``and``·``or``·``not`` 은 아는 쪽만으로 정해지면 정한다)."""
+        return _eval_without(self._tree, names, scope)
+
 
 def compile_when(source: str) -> WhenExpr:
     if len(source) > _MAX_LENGTH:
@@ -117,6 +121,21 @@ def _eval(node: ast.expr, scope: Mapping[str, object]) -> object:
             left = right
         return True
     raise ExprError("계산할 수 없는 식입니다")  # _check가 걸러 이 줄에 오지 않는다
+
+
+def _eval_without(node: ast.expr, names: frozenset[str], scope: Mapping[str, object]) -> bool | None:
+    if isinstance(node, ast.BoolOp):
+        values = [_eval_without(v, names, scope) for v in node.values]
+        decisive = isinstance(node.op, ast.Or)  # or 는 참 하나, and 는 거짓 하나면 정해진다
+        if decisive in values:
+            return decisive
+        return None if None in values else not decisive
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        value = _eval_without(node.operand, names, scope)
+        return None if value is None else not value
+    if any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node)):
+        return None
+    return bool(_eval(node, scope))
 
 
 def _is_number(v: object) -> bool:
