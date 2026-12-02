@@ -8,6 +8,10 @@ describe('visitorLabels — 방문자 이름(#505)', () => {
     const l = visitorLabels([{ key: 's1', visitorId: 'anon-bm7xa6qpaa8-1796215853272', startedAt: at(21, 50) }])
     expect(l.get('s1')).toBe('손님 · 21:50')
   })
+  it('UUID 방문자 id 도 기계 id 라 「손님 · 시각」이다', () => {
+    const l = visitorLabels([{ key: 's1', visitorId: '3f9c2a10-1b2c-4d3e-8f4a-123456789012', startedAt: at(9, 5) }])
+    expect(l.get('s1')).toBe('손님 · 09:05')
+  })
   it('이름 있는 방문자는 「방문자 이름」, id 가 없으면 세션 조각', () => {
     const l = visitorLabels([
       { key: 's1', visitorId: 'visitor-김철수', startedAt: at(9, 5) },

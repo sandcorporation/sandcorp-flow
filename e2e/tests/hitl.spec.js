@@ -205,9 +205,10 @@ test.describe('HITL 대화 끝내기(#471)', () => {
     await page.getByRole('button', { name: '수락하기' }).click()
     expect((await claimed).ok()).toBeTruthy()
 
-    page.once('dialog', (d) => d.accept()) // 끝내기 확인
-    const closed = page.waitForResponse((r) => r.url().includes('/close') && r.request().method() === 'POST')
     await page.getByRole('button', { name: '대화 끝내기' }).click()
+    // 끝내기 확인은 브라우저 창이 아니라 화면 안 대화상자다(#506)
+    const closed = page.waitForResponse((r) => r.url().includes('/close') && r.request().method() === 'POST')
+    await page.getByRole('alertdialog').getByRole('button', { name: '대화 끝내기' }).click()
     expect((await closed).ok()).toBeTruthy()
 
     await visitor.waitEvent('hitl_closed')

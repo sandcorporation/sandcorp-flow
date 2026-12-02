@@ -53,7 +53,7 @@ test('랜딩: 운영자 로그인 링크가 admin 의 Operator 로그인 화면�
   await page.goto(LANDING)
   const op = await page.getByRole('link', { name: /^운영자 로그인/ }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${op}`)
-  await expect(page.getByRole('heading', { name: 'Operator 로그인' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '운영자 로그인' })).toBeVisible()
 })
 
 test('랜딩: 내 조직 로그인 링크가 admin 의 조직 로그인 경로로 이어진다', async ({ page }) => {

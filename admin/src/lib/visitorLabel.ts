@@ -3,7 +3,8 @@
 // 카드와 「다른 대화」 목록이 같은 규칙을 쓰도록 한 곳에서 정한다.
 
 const p2 = (n: number) => String(n).padStart(2, '0')
-const ANON = /^anon-/
+// 위젯이 만든 익명 id: `anon-…`(보안 문맥이 아닐 때) 또는 UUID(randomUUID). 둘 다 기계 id 다.
+const ANON = /^(anon-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)/i
 
 export type VisitorEntry = { key: string; visitorId: string | null | undefined; startedAt: string | null | undefined }
 
