@@ -12,7 +12,7 @@ from apps.tenants.auth import (
     operator_auth, tenant_key_auth, member_auth, member_or_tenant_key_auth,
 )
 from apps.tenants.auth_cookies import (
-    set_refresh_cookie, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
+    set_refresh_cookie, start_session, client_of, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
 )
 from apps.tenants.members import (
     InviteRejected, accept_invite, active_memberships, create_invite, has_suspended_membership, issue_member_ticket,
@@ -30,7 +30,7 @@ from apps.tenants.permissions import (
     AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, SETTINGS_ACCESS, WEBHOOK_MANAGE, has_permission, require_permission,
 )
 from apps.tenants.refresh_tokens import (
-    issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
+    rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
 )
 from apps.tenants.models import Membership, Operator, Tenant, TenantConfig, TenantInvite
 from apps.tenants import authkit
@@ -244,7 +244,7 @@ def member_refresh(request, response: HttpResponse):
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw, check=_member_refusal)
+        subject, new_raw = rotate(raw, client=client_of(request, MEMBER), check=_member_refusal)
     except RefreshRejected:
         return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     except SubjectRefused as refused:
@@ -405,12 +405,12 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
             return _redirect(target, login_error=exc.reason)
         if joined.is_active and joined.tenant.is_active:
             response = _redirect(target, joined="1")  # 화면이 「○○ 조직에 합류했어요」를 한 번 띄운다
-            set_refresh_cookie(response, joined, issue_session(joined))
+            start_session(response, joined)
             return response
     memberships = active_memberships(login.user)
     if len(memberships) == 1:
         response = _redirect(target)
-        set_refresh_cookie(response, memberships[0], issue_session(memberships[0]))
+        start_session(response, memberships[0])
         return response
     if not memberships and has_suspended_membership(login.user):
         # 활성 조직이 없고 정지된 조직의 활성 멤버십만 있다 — 「조직이 없습니다」(온보딩)가 아니라 정지 사유로 보낸다(#527)
@@ -502,7 +502,7 @@ def login_callback(request):
     operator = owner_operator(settings.AUTH_ISSUER, access.sub, identity)
     response = _login_redirect()
     # Refresh 쿠키 경로는 /api/operator/auth(refresh·logout만 받는다). 콜백 응답에서 심어도 된다.
-    set_refresh_cookie(response, operator, issue_session(operator))
+    start_session(response, operator)
     return response
 
 
@@ -559,7 +559,7 @@ def member_select_tenant(request, body: SelectTenantIn, response: HttpResponse):
     membership = next((m for m in active_memberships(user) if str(m.tenant_id) == body.tenant_id), None)
     if membership is None:
         return 403, {"detail": "이 조직의 팀원이 아닙니다."}
-    set_refresh_cookie(response, membership, issue_session(membership))
+    start_session(response, membership)
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 200, {"access_token": create_member_access_token(membership)}
 
@@ -605,7 +605,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
-    set_refresh_cookie(response, membership, issue_session(membership))
+    start_session(response, membership)
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     response.delete_cookie(onboarding.CLAIMABLE_COOKIE, path=onboarding.CLAIMABLE_COOKIE_PATH)
     return 201, {
@@ -621,7 +621,7 @@ def operator_refresh(request, response: HttpResponse):
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw)
+        subject, new_raw = rotate(raw, client=client_of(request, OPERATOR))
     except RefreshRejected:
         return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     if not isinstance(subject, Operator) or subject.user_id is None:
