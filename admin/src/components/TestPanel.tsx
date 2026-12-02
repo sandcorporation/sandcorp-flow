@@ -14,6 +14,7 @@ import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
+import RemainingFree from './RemainingFree'
 import { focusSettled } from '@/lib/focus'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
@@ -123,6 +124,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   restoreError?: string; retryRestore?: () => void
 }) {
   const closed = refusal?.closed === true // 세션 턴을 다 쓴 뒤엔 더 보내지 않는다
+  const { askTrial } = useFlowEditorBackend() // 체험 화면에는 조직 무료 몫이 없다
   const [text, setText] = useState('')
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLElement>(null)
@@ -136,7 +138,8 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   }
   return (
     <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
-      <div className="flex items-center justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {askTrial && <RemainingFree className="mr-auto" />}
         <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}

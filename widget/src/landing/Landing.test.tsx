@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import Landing from './Landing'
-import { PRICING_NOTICE, TRY_TURNS, TRIAL_TURNS } from './pricing'
+import { SERVICE_FEE, TEST_CHAT_DEDUCT_TIP, TRY_TURNS, TRIAL_TURNS } from './pricing'
 import { WIDGET_PREVIEW_ALT } from './WidgetPreview'
 
 describe('Landing (흐름 챗봇 소개)', () => {
@@ -59,15 +60,19 @@ describe('Landing (흐름 챗봇 소개)', () => {
     expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/try')
   })
 
-  it('요금 칸이 체험·무료 대화 수와 키 안내를 값으로 말한다 (#470·#510)', () => {
+  it('요금 칸이 이용료·체험·무료 대화 수와 키 안내를 값으로 말하고 차감 안내를 연다 (#470·#510·#551)', async () => {
     render(<Landing />)
-    const fee = within(screen.getByRole('region', { name: '요금' }))
-    expect(fee.getByText(PRICING_NOTICE)).toBeInTheDocument()
-    expect(PRICING_NOTICE).toContain(`체험 ${TRY_TURNS}번`)
-    expect(PRICING_NOTICE).toContain(`${TRIAL_TURNS}번 무료`)
-    expect(PRICING_NOTICE).toContain('AI 모델 키(OpenAI 등)')
-    expect(PRICING_NOTICE).toContain('사용료는 공급자에 직접')
-    expect(PRICING_NOTICE).not.toMatch(/준비 중/)
+    const region = screen.getByRole('region', { name: '요금' })
+    expect(region).toHaveTextContent(`서비스 이용료${SERVICE_FEE}`)
+    expect(region).toHaveTextContent(`가입 전 체험${TRY_TURNS}번`)
+    expect(region).toHaveTextContent(`무료 AI 대화${TRIAL_TURNS}번(가입 때 한 번)`)
+    expect(region).toHaveTextContent('AI 모델 키(OpenAI 등)')
+    expect(region).toHaveTextContent('사용료는 공급자에 직접')
+    expect(region).not.toHaveTextContent(/준비 중/)
+    const tip = within(region).getByText(TEST_CHAT_DEDUCT_TIP)
+    expect(tip).not.toBeVisible()
+    await userEvent.click(within(region).getByLabelText('무료 AI 대화 차감 안내'))
+    expect(tip).toBeVisible()
   })
 
   it('실제 있는 기능만 쉬운 말로 소개한다 (#510)', () => {

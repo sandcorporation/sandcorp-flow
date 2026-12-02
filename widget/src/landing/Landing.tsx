@@ -1,7 +1,7 @@
 import SiteFooter from './SiteFooter'
 import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
-import { PRICING_NOTICE } from './pricing'
+import PricingRows from './PricingRows'
 import WidgetPreview from './WidgetPreview'
 
 // 랜딩: 흐름 챗봇 소개 + /try 체험 + 로그인. 경로는 같은 호스트의 admin 앱(basename /admin-ui).
@@ -106,7 +106,7 @@ export default function Landing() {
 
         <section className="container section" role="region" aria-label="요금">
           <h2>요금</h2>
-          <p className="sub">{PRICING_NOTICE}</p>
+          <PricingRows />
         </section>
 
         <section className="container section inquiry">

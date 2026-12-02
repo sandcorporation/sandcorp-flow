@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
+vi.mock('../generated/endpoints/tenant/tenant', () => ({
+  appsTenantsApiGetTrial: vi.fn().mockResolvedValue({ data: { state: 'trial', remaining: 180, limit: 200 } }),
+}))
+
 vi.mock('../api', () => ({
   tenantUsage: vi.fn().mockResolvedValue({
     total_tokens: 42, cost_usd: '0.012300', unpriced_models: ['mystery-model'], unpriced_requests: 2,
@@ -17,10 +21,24 @@ vi.mock('../api', () => ({
   }),
 }))
 
+import * as tenantApi from '../generated/endpoints/tenant/tenant'
 import TenantUsageTab from './TenantUsageTab'
 import OperatorUsageTab from './OperatorUsageTab'
 
 describe('TenantUsageTab', () => {
+  it('플랫폼 무료 몫을 쓰는 조직에는 남은 무료 대화 값과 차감 툴팁이 붙는다(#551)', async () => {
+    render(<TenantUsageTab />)
+    expect(await screen.findByTestId('remaining-free')).toHaveTextContent('남은 무료 대화 180번')
+    expect(screen.getByRole('button', { name: '시험 대화 차감 안내' })).toHaveAccessibleDescription('시험 대화도 이 횟수에서 차감됩니다')
+  })
+
+  it('내 AI 모델 키를 쓰는 조직에는 남은 무료 대화 칸이 없다(#551)', async () => {
+    vi.mocked(tenantApi.appsTenantsApiGetTrial).mockResolvedValueOnce({ data: { state: 'byok', remaining: 180, limit: 200 } } as never)
+    render(<TenantUsageTab />)
+    await screen.findByTestId('usage-total')
+    expect(screen.queryByTestId('remaining-free')).toBeNull()
+  })
+
   it('총 토큰과 유형별 행을 렌더한다', async () => {
     render(<TenantUsageTab />)
     expect(await screen.findByTestId('usage-total')).toHaveTextContent('42')

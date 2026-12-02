@@ -1,5 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
-import { PRICING_NOTICE } from '../lib/pricing'
+import { SERVICE_FEE, TEST_CHAT_DEDUCT_TIP, TRIAL_TURNS } from '../lib/pricing'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -487,12 +487,14 @@ describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
     expect(screen.queryByText('API 키 재발급')).toBeNull()
   })
 
-  it('요금 탭은 「준비 중」과 이 조직의 체험 상태를 보여 주고 저장 버튼은 없다 (#41)', async () => {
+  it('요금 탭은 이용료·무료 대화 값과 이 조직의 상태를 보여 주고 저장 버튼은 없다 (#41·#551)', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 12, limit: 200 })
     renderConfig()
     await userEvent.click(await screen.findByRole('tab', { name: '요금' }))
-    expect(screen.getByText(PRICING_NOTICE)).toBeInTheDocument()
-    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 대화 12/200번')
+    expect(screen.getByText(SERVICE_FEE)).toBeInTheDocument()
+    expect(screen.getByText(`${TRIAL_TURNS}번(가입 때 한 번)`, { exact: false })).toBeInTheDocument()
+    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 무료 대화 12/200번')
+    expect(screen.getByRole('button', { name: '남은 무료 대화 차감 안내' })).toHaveAccessibleDescription(TEST_CHAT_DEDUCT_TIP)
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 })
