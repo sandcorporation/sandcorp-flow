@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useState } from 'react'
-import ChatWidget, { CLOSED_NOTICE } from './components/ChatWidget'
+import ChatWidget, { CLOSED_NOTICE, NOT_READY_NOTICE } from './components/ChatWidget'
 import { realTransport, resolveTenant as defaultResolveTenant } from './transport'
 import type { ChatTransport, ResolveResult } from './transport'
 
@@ -67,6 +67,7 @@ function App({
   // 키 주소의 404는 없는 키·임베드 꺼짐·보관·미배포를 구별하지 않는다 — 기본 흐름으로 넘기지 않는다.
   if (state === 'notfound' && flowKey) return notice(CLOSED_NOTICE)
   if (state === 'notfound') return notice('존재하지 않는 챗봇입니다. 주소를 확인해 주세요.', '#e53e3e')
+  if (state === 'notready') return notice(NOT_READY_NOTICE)
   if (state === 'error') return notice('일시적으로 연결할 수 없습니다. 잠시 후 새로고침해 주세요.', '#e53e3e')
 
   return <ChatWidget slug={slug} flowKey={flowKey} visitorId={visitorId} hash={hash} transport={transport} />

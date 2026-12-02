@@ -16,11 +16,14 @@
 - message·typing: claimed 이고 맡은 사람만. 남이 맡음 403, pending·resolved 409.
 - resolve(AI에게 넘기기): claimed 이고 맡은 사람 — 또는 Admin(맡은 사람이 떠나 claimed_by가 비었거나
   자리를 비운 상담을 닫는 길). 남이 맡음 403, pending·resolved 409.
+- close(대화 끝내기, #471): resolve 와 같은 권한(claimed 의 맡은 사람 또는 Admin)에 더해, **pending 도 Admin 만** 수락 없이
+  끝낼 수 있다(방문자가 떠난 대기 카드). 그 밖의 멤버는 pending 에서 403, 남이 맡은 claimed 403, resolved 409.
+  끝난 방식은 ``Escalation.resolution``(handoff|closed) 이고, closed 면 세션도 끝난다.
 """
 from dataclasses import dataclass
 from typing import Literal
 
-Action = Literal["ai_handoff", "takeover", "claim", "message", "typing", "resolve"]
+Action = Literal["ai_handoff", "takeover", "claim", "message", "typing", "resolve", "close"]
 
 PENDING = "pending"
 CLAIMED = "claimed"
@@ -40,6 +43,7 @@ ALREADY_ESCALATED = Denied(409, "Already escalated")
 NOT_CLAIMED = Denied(409, "Not claimed yet")
 NOT_ASSIGNEE = Denied(403, "Not the assigned agent")
 CLAIMED_BY_OTHER = Denied(409, "Already claimed by another agent")
+ADMIN_ONLY = Denied(403, "Only an admin can close a pending escalation")
 
 
 def decide(action: Action, status: str | None, *, is_assignee: bool, is_admin: bool) -> Denied | None:
@@ -59,10 +63,12 @@ def decide(action: Action, status: str | None, *, is_assignee: bool, is_admin: b
         return ALREADY_RESOLVED
     if action == "claim":
         return None if status == PENDING else ALREADY_CLAIMED
+    if action == "close" and status == PENDING:
+        return None if is_admin else ADMIN_ONLY
     if status != CLAIMED:
         return NOT_CLAIMED
     if is_assignee:
         return None
-    if action == "resolve" and is_admin:
+    if action in ("resolve", "close") and is_admin:
         return None
     return NOT_ASSIGNEE

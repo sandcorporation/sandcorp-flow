@@ -44,6 +44,12 @@ def publish_hitl_end(session_id: str) -> None:
     r.publish(f"session:{session_id}", json.dumps({"type": "hitl_end"}))
 
 
+def publish_hitl_closed(session_id: str) -> None:
+    """사람이 대화를 마쳤다(#471) — 위젯은 「대화를 마쳤습니다」를 보이고 입력을 막는다."""
+    r = get_redis_client()
+    r.publish(f"session:{session_id}", json.dumps({"type": "hitl_closed"}))
+
+
 # ── async 포트 (issue 193) — taskiq chat 워커·ASGI SSE가 쓴다. 채널·payload는 sync와 동일. ──
 def get_async_redis_client():
     import redis.asyncio as aioredis

@@ -122,6 +122,10 @@ html, body { margin: 0; background: var(--color-canvas); }
 .row-title { color: var(--color-ink); font-weight: 700; }
 .row-desc { font-size: 14.5px; color: var(--color-muted); }
 .row-go { color: var(--color-accent); }
+.row-main { padding-top: 24px; padding-bottom: 24px; }
+.row-main .row-title { font-size: 20px; }
+.row-main .row-desc { font-size: 15.5px; }
+.login-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 12px 4px 0; font-size: 13px; color: var(--color-muted); }
 .inquiry { font-size: 16px; }
 
 /* 푸터 */

@@ -1,7 +1,7 @@
 import { scrollLogToBottom } from '@/lib/scroll'
-import { useState, useEffect, useRef, ChangeEvent } from 'react'
+import { useState, useEffect, useMemo, useRef, ChangeEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
+import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, closeEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
 import type { StreamHandle } from '../api'
 import type { EscalationOut, SessionListItemOut } from '../generated/model'
 import { Input } from '@/components/ui/input'
@@ -14,13 +14,31 @@ import LoadError from './LoadError'
 import { useLoad } from '@/lib/useLoad'
 import FlowFilter from './FlowFilter'
 import { useRowBusy } from '../lib/useRowBusy'
+import { ACTION_FAILED } from '../lib/failure'
+import { agoLabel } from '../lib/relativeTime'
+import { useIsAdmin } from '../lib/useAgentRole'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
 const ROLE_LABEL: Record<string, string> = { user: 'Visitor', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = { user: 'self-start bg-muted', assistant: 'self-end bg-raised border border-line-soft', human_agent: 'self-end bg-ok/15 border border-ok/50' }
 
-type ChatMsg = { id?: string; role: string; content: string; created_at?: string }
+type ChatMsg = { id?: string; role: string; content: string; created_at?: string; localId?: number }
+
+let nextLocalId = 0
+const newLocalId = () => ++nextLocalId
+
+/** 서버 대화에 화면이 받아 둔 말(SSE 로 온 방문자 말·내가 보낸 말)을 합친다. 서버가 이미 같은 말을 갖고 있으면(role·내용이 같은 것 하나당 하나) 중복으로 보지 않는다. */
+export function mergeMessages(server: ChatMsg[], local: ChatMsg[]): ChatMsg[] {
+  const used = new Set<number>()
+  const extra = local.filter(l => {
+    const i = server.findIndex((s, idx) => !used.has(idx) && s.role === l.role && s.content === l.content)
+    if (i < 0) return true
+    used.add(i)
+    return false
+  })
+  return extra.length ? [...server, ...extra] : server
+}
 
 function ChatHistory({ messages }: { messages: ChatMsg[] }) {
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -41,30 +59,51 @@ function ChatHistory({ messages }: { messages: ChatMsg[] }) {
   )
 }
 
+/** 진행 중 상담에서 이만큼 활동이 없으면 카드를 강조한다(떠난 방문자 카드를 찾기 쉽게, #467). */
+export const STALE_ACTIVITY_MS = 30 * 60 * 1000
+
+const CLAIM_HINT = '대기 중인 요청을 내가 맡습니다'
+const TAKEOVER_HINT = '진행 중인 방문자 대화에 끼어듭니다'
+
 const SEND_FAILED = '보내지 못했습니다. 연결을 확인하고 다시 보내 주세요.'
 
 /** 맡은 사람이 아니거나(403) 상담 상태가 어긋난(409) 거절 — 다시 시도해도 같다. */
 const isStateRefusal = (status: number) => status === 403 || status === 409
 
-/** 상담 동작(메시지·AI에게 넘기기)이 거절됐을 때의 문구(#370). */
+const CLOSE_CONFIRM = '대화를 끝낼까요? 방문자에게 「대화를 마쳤습니다」가 가고 더 보낼 수 없습니다.'
+
+/** 상담 동작(메시지·AI에게 넘기기·끝내기)이 거절됐을 때의 문구(#370). */
 export function escalationActionError(status: number): string {
   if (status === 403) return '다른 상담원이 맡은 상담입니다.'
   if (status === 409) return '이미 끝났거나 아직 수락하지 않은 상담입니다.'
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: EscalationOut; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number }) {
+function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey = 0, wantFocus = false, onFocusWanted, onFocused }: {
+  esc: EscalationOut; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
+  wantFocus?: boolean; onFocusWanted?: () => void; onFocused?: () => void
+}) {
+  const isPending = esc.status === 'pending'
+  const isClaimed = esc.status === 'claimed'
+  const canSend = isClaimed && !!esc.claimed_by_me
+  const isAdmin = useIsAdmin()
+  // 넘기기·끝내기: 맡은 사람, 또는 Admin(서버 규칙, #370·#471). 대기 카드는 Admin 만 수락 없이 끝낸다.
+  const canResolve = canSend || (isClaimed && isAdmin)
   const [msg, setMsg] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
   // 앞 대화를 못 받으면 「대화 내역 없음」이 아니라 오류와 「다시 시도」를 보인다(#412).
   const history = useLoad<ChatMsg[]>(async () => {
     const data = await getEscalationMessages(esc.id)
     return Array.isArray(data) ? data : []
   }, [esc.id])
-  const messages = history.data ?? []
-  const setMessages = (f: (prev: ChatMsg[]) => ChatMsg[]) => history.setData(prev => f(prev ?? []))
+  // 서버에서 받은 대화 + 화면이 따로 받아 둔 말. 재조회 응답이 늦게 와도 받아 둔 말이 사라지지 않는다(#418).
+  const [local, setLocal] = useState<ChatMsg[]>([])
+  const addLocal = (m: ChatMsg) => setLocal(prev => (m.localId !== undefined && prev.some(p => p.localId === m.localId) ? prev : [...prev, m]))
+  const messages = useMemo(() => mergeMessages(history.data ?? [], local), [history.data, local])
   // 재연결·15초 재조회 때 서버의 대화로 다시 채운다(#414). 처음 그릴 때는 위 useLoad 가 받는다.
   const reloadHistory = history.reload
   useEffect(() => { if (syncKey > 0) void reloadHistory() }, [syncKey, reloadHistory])
@@ -73,17 +112,25 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
   useEffect(() => { setTypingDenied(false) }, [esc.status, esc.claimed_by_me])
 
   useEffect(() => {
-    if (incomingMessage) setMessages(prev => [...prev, incomingMessage])
+    if (incomingMessage) addLocal(incomingMessage)
   }, [incomingMessage])
 
+  // 수락·상담 시작 뒤에는 새로 열린 답 입력칸으로 초점을 옮긴다(#401).
+  useEffect(() => {
+    if (wantFocus && canSend && inputRef.current) { inputRef.current.focus(); onFocused?.() }
+  })
+
   const handleClaim = async () => {
-    const res = await claimEscalation(esc.id) // failure-ok: 「수락하기」 실패 처리는 #409(hold) 몫
-    if (res.status === 200 || res.ok) await onUpdate()
+    setActionError('')
+    const res = await claimEscalation(esc.id)
+    if (res.ok) { onFocusWanted?.(); await onUpdate() }
     else if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
+    else setActionError(ACTION_FAILED)
   }
 
   const handleMsgChange = (e: ChangeEvent<HTMLInputElement>) => {
     setMsg(e.target.value)
+    setSendFailed(false)
     clearTimeout(typingDebounceRef.current)
     if (!canSend || typingDenied) return
     typingDebounceRef.current = window.setTimeout(async () => {
@@ -109,7 +156,14 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
       onUpdate()
       return
     }
-    setMessages(prev => [...prev, { role: 'human_agent', content, created_at: new Date().toISOString() }])
+    addLocal({ role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
+  }
+
+  const handleClose = async () => {
+    if (!window.confirm(CLOSE_CONFIRM)) return
+    const res = await closeEscalation(esc.id)
+    if (!res.ok) alert(res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status))
+    await onUpdate()
   }
 
   const handleResolve = async () => {
@@ -118,40 +172,50 @@ function EscalationCard({ esc, onUpdate, incomingMessage, syncKey = 0 }: { esc: 
     await onUpdate()
   }
 
-  const isPending = esc.status === 'pending'
-  const isClaimed = esc.status === 'claimed'
-  const canSend = isClaimed && !!esc.claimed_by_me
+  const idleMs = Date.now() - new Date(lastActivity).getTime()
+  const isStale = isClaimed && idleMs >= STALE_ACTIVITY_MS
 
   return (
-    <Card className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5')}>
+    <Card data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">세션 {esc.session_id.slice(0, 8)}…</span>
+          <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{esc.visitor_id ? `방문자 ${esc.visitor_id}` : `세션 ${esc.session_id.slice(0, 8)}…`}</span>
           <Badge variant={STATUS_VARIANT[esc.status] || 'secondary'}>{STATUS_LABEL[esc.status]}</Badge>
         </div>
+        <p className={cn('text-xs', isStale ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>마지막 활동 {agoLabel(lastActivity)}</p>
+        {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{esc.claimed_by_name}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
         {esc.flow_name && <p className="break-words text-xs text-muted-foreground">흐름 · <span data-testid="flow-name">{esc.flow_name}</span></p>}
         {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
 
         <div data-log-scroll className="max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
-          {history.error
-            ? <LoadError message={history.error} onRetry={history.reload} />
-            : history.loading
-              ? <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>
-              : <ChatHistory messages={messages} />}
+          {history.error && <LoadError className="mb-2" message={history.error} onRetry={history.reload} />}
+          {history.data || (history.error && local.length > 0)
+            ? <ChatHistory messages={messages} />
+            : !history.error && <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>}
         </div>
 
-        {isPending && <Button size="sm" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>}
+        {isPending && <>
+          <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>
+          <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
+        </>}
+        {isPending && isAdmin && <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>}
+        {isPending && actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
 
         {isClaimed && (
           <div className="space-y-2">
             {!canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
             {canSend && <div className="flex gap-2">
-              <Input aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
+              <Input ref={inputRef} aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
                 placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
             </div>}
             {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
-            <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
+            {canResolve && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
+                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>
+              </div>
+            )}
           </div>
         )}
       </CardContent>
@@ -184,6 +248,8 @@ export default function HitlTab() {
   const [flowId, setFlowId] = useState('')
   const [incomingBySession, setIncomingBySession] = useState<Record<string, ChatMsg>>({})
   const [takingOver, setTakingOver] = useState<string | null>(null)
+  const [takeoverError, setTakeoverError] = useState<{ sessionId: string; message: string } | null>(null)
+  const [focusEscId, setFocusEscId] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
   const [streamDown, setStreamDown] = useState(false)
@@ -217,7 +283,7 @@ export default function HitlTab() {
     const reconcile = setInterval(resync, 15000)
     esRef.current = openEscalationStream((event) => {
       if (event.type === 'visitor_message') {
-        const msg: ChatMsg = { role: 'user', content: event.content, created_at: new Date().toISOString() }
+        const msg: ChatMsg = { role: 'user', content: event.content, created_at: new Date().toISOString(), localId: newLocalId() }
         setIncomingBySession(prev => ({ ...prev, [event.session_id]: msg }))
       } else if (event.type === 'session_connected') {
         setActive(event.session_id, true)
@@ -263,7 +329,11 @@ export default function HitlTab() {
   const activeIds = new Set(sessions.filter(s => s.active).map(s => s.session_id))
 
   const escSessionIds = new Set(escalations.map(e => e.session_id))
-  const visibleEsc = escalationId ? escalations.filter(e => e.id === escalationId) : escalations
+  // 카드의 마지막 활동은 그 세션의 last_activity(없으면 상담이 생긴 때). 오래 조용한 카드가 위로 온다(#467).
+  const activityBySession = new Map(sessions.map(s => [s.session_id, s.last_activity]))
+  const lastActivityOf = (e: EscalationOut) => activityBySession.get(e.session_id) ?? e.created_at
+  const visibleEsc = (escalationId ? escalations.filter(e => e.id === escalationId) : [...escalations])
+    .sort((a, b) => Date.parse(lastActivityOf(a)) - Date.parse(lastActivityOf(b)))
   // 다른 세션 = 진행 중 상담이 없는 세션. 활성(SSE) 먼저, 그다음 최근순.
   const otherSessions = escalationId ? [] : sessions
     .filter(s => !escSessionIds.has(s.session_id))
@@ -273,10 +343,14 @@ export default function HitlTab() {
 
   const handleTakeover = async (sessionId: string) => {
     setTakingOver(sessionId)
-    const r = await takeoverSession(sessionId) // failure-ok: 「상담 시작」 실패 처리는 #409(hold) 몫
+    setTakeoverError(null)
+    const r = await takeoverSession(sessionId)
     setTakingOver(null)
     if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); return }
-    if (r.ok) refresh()
+    if (r.status === 410) { alert('이미 끝난 대화입니다.'); await refresh(); return }
+    if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); return }
+    if (r.escalation_id) setFocusEscId(r.escalation_id)
+    await refresh()
   }
 
   return (
@@ -296,7 +370,8 @@ export default function HitlTab() {
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>🔗 단독 보기</Button>
               </div>
             )}
-            <EscalationCard esc={esc} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null} />
+            <EscalationCard esc={esc} lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
+              wantFocus={focusEscId === esc.id} onFocusWanted={() => setFocusEscId(esc.id)} onFocused={() => setFocusEscId(null)} />
           </div>
         ))
       )}
@@ -323,11 +398,13 @@ export default function HitlTab() {
                       <Button size="sm" variant="ghost" onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
                       </Button>
-                      <Button size="sm" variant="outline" disabled={takingOver === s.session_id}
+                      <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-describedby={`takeover-hint-${s.session_id}`} disabled={takingOver === s.session_id}
                         onClick={() => handleTakeover(s.session_id)}>
                         {takingOver === s.session_id ? '연결 중…' : '상담 시작'}
                       </Button>
+                      <span id={`takeover-hint-${s.session_id}`} hidden>{TAKEOVER_HINT}</span>
                     </div>
+                    {takeoverError?.sessionId === s.session_id && <p role="alert" className="mt-1 text-sm text-destructive">{takeoverError.message}</p>}
                     {open && <SessionHistoryInline sessionId={s.session_id} />}
                   </li>
                 )
