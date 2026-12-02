@@ -23,6 +23,8 @@ cat > "$tmp/bin/docker" <<'EOF'
 echo "${COMPOSE_PROJECT_NAME:-}|${E2E_BACKEND_IMAGE:-}|$*" >> "$DOCKER_LOG"
 case "$*" in *export_openapi*) echo '{}' > backend/openapi.json ;; esac
 # 공용 store 의 의존성 설치(#520): `-v <폴더>:/w` 에 node_modules 를 만든다 — 실제 npm ci 를 흉내
+# 떠 있는 컨테이너의 마운트(#582): FAKE_DOCKER_MOUNTS 가 있으면 컨테이너 하나가 그 경로들을 마운트한 것처럼 답한다
+case "$1" in ps) [ -n "${FAKE_DOCKER_MOUNTS:-}" ] && echo c1 ;; inspect) [ -n "${FAKE_DOCKER_MOUNTS:-}" ] && printf '%s\n' "$FAKE_DOCKER_MOUNTS" ;; esac
 case "$*" in "run --rm -u "*) for a in "$@"; do case "$a" in *:/w) mkdir -p "${a%:/w}/node_modules/.vite"; touch "${a%:/w}/node_modules/.flow-ready" ;; esac; done ;; esac
 EOF
 chmod +x "$tmp/bin/docker"
@@ -79,8 +81,21 @@ echo '{"lock":"changed"}' > "$tmp/b/flow/admin/package-lock.json"
 : > "$tmp/log"; nb2="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"
 check 'store: 잠금 파일이 바뀌면 새 트리를 한 번 설치' '1' "$(installs)"
 check 'store: 바뀐 잠금 파일은 다른 트리' different "$([ "$nb2" != "$na" ] && echo different || echo same)"
-(cd "$tmp/a/flow" && git init -q . && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t commit -qm x >/dev/null 2>&1; bash scripts/dep-store.sh prune >/dev/null 2>&1)
-check 'store prune: 쓰이는 트리(a)는 남고 안 쓰이는 트리(b 의 옛 잠금)는 없다' "$(basename "$(dirname "$na")")" "$(ls "$tmp/store/flow" | grep '^admin-' | head -n1)"
+(cd "$tmp/a/flow" && git init -q . && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t commit -qm x >/dev/null 2>&1)
+prune_a() { (cd "$tmp/a/flow" && PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" bash scripts/dep-store.sh prune 2>&1); }
+trees() { ls "$tmp/store/flow" | grep '^admin-' | wc -l | tr -d ' '; }
+# 날짜 보호(기본 3일)가 있으면 방금 만든 안 쓰는 트리는 남는다
+check 'store prune: 안 쓰이는 트리라도 최근에 만들었으면(기본 3일) 남는다' 2 "$( prune_a >/dev/null; trees)"
+FLOW_DEP_PRUNE_DAYS=0 prune_a >/dev/null
+check 'store prune: 쓰이는 트리(a)는 남고 안 쓰이는 트리(b 의 옛 잠금)는 없다(날짜 0)' "$(basename "$(dirname "$na")")" "$(ls "$tmp/store/flow" | grep '^admin-' | head -n1)"
+# 떠 있는 스택이 마운트한 트리는 날짜와 상관없이 남는다 — 잠금 파일이 바뀐 브랜치로 옮겼거나 다른 클론이 쓰는 트리
+echo '{"lock":"mounted"}' > "$tmp/b/flow/admin/package-lock.json"
+nb3="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"
+out="$(FLOW_DEP_PRUNE_DAYS=0 FAKE_DOCKER_MOUNTS="$nb3" prune_a)"
+check 'store prune: 떠 있는 컨테이너가 마운트 중인 트리는 남긴다' 2 "$(trees)"
+match 'store prune: 마운트 중이라 남겼다고 알린다' '남김\(마운트 중\): admin-' "$out"
+FLOW_DEP_PRUNE_DAYS=0 prune_a >/dev/null
+check 'store prune: 마운트가 사라지면 그 트리도 지운다' 1 "$(trees)"
 
 gen="$(run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | tr '\n' ' ')"
 match 'gen-admin-api.sh: 두 단계가 이 체크아웃의 test·dev 프로젝트' "^sandcorp-flow-dev-[0-9]+ ${a%%|*} $" "$gen"
