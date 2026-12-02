@@ -91,7 +91,7 @@ export default function FlowEditorPage() {
   }
 
   const load = useCallback(async (stale?: () => boolean) => {
-    const d = await backend.loadFlow(id)
+    const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
     if (stale?.()) return // 더 새 불러오기가 있다 — 늦은 응답이 그 사이 편집을 덮지 않게 버린다(#167)
     setName(d.flow.name)
     setFlowInfo(d.flow)
@@ -105,7 +105,7 @@ export default function FlowEditorPage() {
 
   /** 버전·배포 상태만 다시 받는다(초안 그래프는 건드리지 않는다 — 줄 선 저장과 부딪히지 않게). */
   const reloadMeta = useCallback(async () => {
-    const d = await backend.loadFlow(id)
+    const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
     setVersions(d.versions)
     setDeployedVersion(d.flow.deployed_version ?? null)
     setPendingRequest(d.pending_request ?? null)

@@ -60,7 +60,23 @@ function unnamedInSource(fileName: string, code: string): string[] {
     .map((el) => `${fileName}:${file.getLineAndCharacterOfPosition(el.getStart()).line + 1} <${el.tagName.getText()}>`)
 }
 
-const isErrorValue = (n: ts.Expression) => (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) && /[eE]rror$/.test(n.getText())
+/** 오류를 가리키는 이름: xError·error·err·sendFailed·failed·fooFailed (#479). */
+const ERROR_NAME = /([eE]rror|Failed|failed)$|(^|\.)err$/
+const ERROR_KINDS = new Set(["'error'", '"error"', "'failed'", '"failed"'])
+/**
+ * 조건이 오류를 가리키는가. 식별자·속성뿐 아니라 `!!error`, `a && xError`, `state.kind === 'error'` 도 본다(#479).
+ */
+const isErrorValue = (n: ts.Expression): boolean => {
+  if (ts.isParenthesizedExpression(n)) return isErrorValue(n.expression)
+  if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) return ts.isPrefixUnaryExpression(n.operand) && n.operand.operator === ts.SyntaxKind.ExclamationToken ? isErrorValue(n.operand.operand) : false // `!error` 는 오류가 없을 때 그리는 쪽이다
+  if (ts.isBinaryExpression(n)) {
+    const k = n.operatorToken.kind
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken) return isErrorValue(n.left) || isErrorValue(n.right)
+    if (k === ts.SyntaxKind.EqualsEqualsEqualsToken || k === ts.SyntaxKind.EqualsEqualsToken) return ERROR_KINDS.has(n.right.getText()) || ERROR_KINDS.has(n.left.getText())
+    return false
+  }
+  return (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) && ERROR_NAME.test(n.getText())
+}
 const jsxOpening = (n: ts.Expression): ts.JsxOpeningLikeElement | null => {
   const x = ts.isParenthesizedExpression(n) ? n.expression : n
   if (ts.isJsxElement(x)) return x.openingElement
@@ -76,7 +92,9 @@ export function silentErrorsInSource(fileName: string, code: string): string[] {
     const el = jsxOpening(branch)
     if (!isErrorValue(cond) || !el || !/^[a-z]/.test(el.tagName.getText())) return
     const role = el.attributes.properties.filter(ts.isJsxAttribute).find((a) => a.name.getText() === 'role')?.initializer?.getText()
-    if (role !== '"alert"' && role !== '"status"') found.push(`${fileName}:${file.getLineAndCharacterOfPosition(el.getStart()).line + 1} ${cond.getText()}`)
+    // 안에 스스로 role="alert" 를 가진 부품(CopyFailed·LoadError)을 담은 감싸개는 따로 role 이 필요 없다.
+    const holdsAlertPart = /<(CopyFailed|LoadError)\b/.test(branch.getText())
+    if (role !== '"alert"' && role !== '"status"' && !holdsAlertPart) found.push(`${fileName}:${file.getLineAndCharacterOfPosition(el.getStart()).line + 1} ${cond.getText()}`)
   }
   const visit = (node: ts.Node) => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) check(node.left, node.right)
@@ -115,6 +133,15 @@ describe('오류 문구 낭독·iframe 이름(소스)', () => {
     ].join('\n')
     expect(silentErrorsInSource('a.tsx', code)).toEqual(['a.tsx:1 saveError', 'a.tsx:1 list.error'])
     expect(untitledIframesInSource('a.tsx', code)).toEqual(['a.tsx:3 <iframe>'])
+  })
+
+  it('검사는 조합된 조건(`a && xError`·`!!error`)과 다른 이름(err·sendFailed·state.kind === \'error\')도 잡는다 (#479)', () => {
+    const code = [
+      'const A = () => <div>{ok && saveError && <p>{saveError}</p>}{!!error && <p>x</p>}{sendFailed && <p>x</p>}{err && <p>x</p>}',
+      "{state.kind === 'error' && <p>x</p>}{state.kind === 'error' ? <span>x</span> : null}{!error && <p>정상</p>}{ok && <p>x</p>}",
+      '{loadFailed && <p role="alert">x</p>}{state.kind === \'failed\' && <LoadError message="x" />}</div>',
+    ].join('\n')
+    expect(silentErrorsInSource('b.tsx', code)).toEqual(['b.tsx:1 ok && saveError', 'b.tsx:1 !!error', 'b.tsx:1 sendFailed', 'b.tsx:1 err', "b.tsx:2 state.kind === 'error'", "b.tsx:2 state.kind === 'error'"])
   })
 
   it('admin 의 오류 문구는 모두 낭독된다', () => {

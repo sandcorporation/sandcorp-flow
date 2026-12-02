@@ -57,16 +57,16 @@ export interface FlowEditorBackend {
 }
 
 const tenantBackend: FlowEditorBackend = {
-  loadFlow: async (id) => (await appsFlowsApiFlowsGet(id)).data as unknown as FlowDetailOut,
-  loadVersion: async (id, n) => (await appsFlowsApiFlowsGetVersion(id, n)).data as unknown as { graph: Partial<FlowGraph> },
+  loadFlow: async (id) => (await appsFlowsApiFlowsGet(id)).data as unknown as FlowDetailOut, // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
+  loadVersion: async (id, n) => (await appsFlowsApiFlowsGetVersion(id, n)).data as unknown as { graph: Partial<FlowGraph> }, // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
   patchDraft: async (id, ops) => {
-    const r = await appsFlowsApiFlowsPatchDraft(id, { ops } as unknown as DraftPatchIn)
+    const r = await appsFlowsApiFlowsPatchDraft(id, { ops } as unknown as DraftPatchIn) // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
     return { errors: r.data.errors as FlowError[] }
   },
-  nodeSchemas: async () => ((await appsFlowsApiFlowsNodeSchema()).data as unknown as { kinds?: NodeSchemas }).kinds ?? {},
+  nodeSchemas: async () => ((await appsFlowsApiFlowsNodeSchema()).data as unknown as { kinds?: NodeSchemas }).kinds ?? {}, // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
   streamTest: (flowId, message, sessionId, onEvent) => streamTestTurn(flowId, message, sessionId, onEvent),
   loadAccount: async () => {
-    const [me, cfg] = await Promise.all([
+    const [me, cfg] = await Promise.all([ // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
       appsTenantsApiMemberMe().then((r) => ({ user_id: r.data.user_id })).catch(() => null), // failure-ok: 본인 요청 표시만 빠진다 — 승인 권한은 서버가 판정한다
       appsTenantsApiGetConfig().then((r): boolean | null => !!(r.data as unknown as { deploy_requires_approval?: boolean }).deploy_requires_approval).catch((): boolean | null => null), // failure-ok: 못 읽으면 null — 화면이 배포·요청 표시를 단정하지 않는다
     ])
@@ -86,12 +86,12 @@ const tenantBackend: FlowEditorBackend = {
 
 /** 체험(/try): 쿠키 세션, 같은 모양의 응답. 버전·배포는 없고 판단 기록은 SSE trace 로만 그린다. */
 export const tryBackend: FlowEditorBackend = {
-  loadFlow: async (id) => (await appsTenantsTryApiTryFlowGet(id)).data as unknown as FlowDetailOut,
+  loadFlow: async (id) => (await appsTenantsTryApiTryFlowGet(id)).data as unknown as FlowDetailOut, // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
   patchDraft: async (id, ops) => {
-    const r = await appsTenantsTryApiTryPatchDraft(id, { ops } as unknown as DraftPatchIn)
+    const r = await appsTenantsTryApiTryPatchDraft(id, { ops } as unknown as DraftPatchIn) // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
     return { errors: r.data.errors as FlowError[] }
   },
-  nodeSchemas: async () => ((await appsTenantsTryApiTryNodeSchema()).data as unknown as { kinds?: NodeSchemas }).kinds ?? {},
+  nodeSchemas: async () => ((await appsTenantsTryApiTryNodeSchema()).data as unknown as { kinds?: NodeSchemas }).kinds ?? {}, // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
   streamTest: (flowId, message, sessionId, onEvent) => streamTestTurn(flowId, message, sessionId, onEvent, undefined, '/api/try'),
   useCanEdit: () => true,
   versionsPanel: false,
@@ -119,7 +119,7 @@ function templateFlow(t: TryTemplateDetailOut, graph: FlowGraph): FlowDetailOut 
 export const tryViewBackend: FlowEditorBackend = {
   ...tryBackend,
   loadFlow: async (templateId) => {
-    const t = (await appsTenantsTryApiTryTemplateDetail(templateId)).data
+    const t = (await appsTenantsTryApiTryTemplateDetail(templateId)).data // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
     return templateFlow(t, t.graph as unknown as FlowGraph)
   },
   patchDraft: async () => ({ errors: [] }),
@@ -189,7 +189,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
 
   const setLocal = (g: FlowGraph) => { local = g; if (!flowId) writeDraft(template, g) }
   const patch = async (id: string, ops: PatchOp[]) => {
-    const r = await appsTenantsTryApiTryPatchDraft(id, { ops } as unknown as DraftPatchIn)
+    const r = await appsTenantsTryApiTryPatchDraft(id, { ops } as unknown as DraftPatchIn) // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
     return { errors: r.data.errors as FlowError[] }
   }
   const create = (): Promise<string> => (creating ??= (async () => {
@@ -197,7 +197,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
     const existing = (await appsTenantsTryApiTrySessionGet().catch(() => null))?.data // failure-ok: 못 읽으면 새 체험을 시작한다
     if (existing && existing.template === template) {
       // 다른 탭이 먼저 만들었다 — 새로 만들지 않고(IP 한도 낭비·두 사본 방지) 그 사본을 내 지역 그래프로 덮는다.
-      const r = await appsTenantsTryApiTryPutDraft(existing.flow_id, { graph: local as unknown as DraftPutInGraph })
+      const r = await appsTenantsTryApiTryPutDraft(existing.flow_id, { graph: local as unknown as DraftPutInGraph }) // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
       flowId = existing.flow_id
       lastErrors = (r.data.errors ?? []) as FlowError[]
       pending.splice(0, sent)
@@ -205,7 +205,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
       hooks.onSession?.(existing)
       return existing.flow_id
     }
-    const s = (await appsTenantsTryApiTryStart({ template, graph: local as unknown as TryStartInGraph })).data
+    const s = (await appsTenantsTryApiTryStart({ template, graph: local as unknown as TryStartInGraph })).data // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
     flowId = s.flow_id
     pending.splice(0, sent)
     lastErrors = (s.draft?.errors ?? []) as FlowError[]
@@ -222,7 +222,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
   }
   const loadLocal = async (): Promise<FlowGraph> => {
     if (!local) {
-      const tpl = (await appsTenantsTryApiTryTemplateDetail(template)).data
+      const tpl = (await appsTenantsTryApiTryTemplateDetail(template)).data // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
       name = tpl.name
       local = readDraft(template) ?? (tpl.graph as unknown as FlowGraph) // 새로고침 전에 고치던 그래프가 있으면 그것으로
     }
@@ -244,7 +244,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
       if (!flowId) {
         // 새로고침: 같은 템플릿의 세션이 살아 있고 보관된 지역 편집이 없으면 서버 사본이 원본이다. 보관본이 있으면 그것이 이기고(첫 쓰기가 사본을 덮는다)
         // 없거나 다른 템플릿이면 템플릿을 연다(세션 없음은 200 null). 다른 템플릿의 진행 중 체험은 알린다.
-        const s = (await appsTenantsTryApiTrySessionGet()).data
+        const s = (await appsTenantsTryApiTrySessionGet()).data // failure-ok: 백엔드 래퍼 — 부르는 쪽이 받는다(failureSource 가 호출처를 본다)
         if (s && s.template === template) { if (!readDraft(template) && !flowId) { flowId = s.flow_id; hooks.onSession?.(s) } }
         else if (s) hooks.onOtherSession?.(s.template)
       }
