@@ -414,7 +414,7 @@ export default function HitlTab() {
   const header = (
     <div className="mb-4">
     <div className="flex items-center justify-between">
-      <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold focus:outline-none">상담 콘솔</h3>
+      <h1 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">상담 콘솔</h1>
       <div className="flex gap-2">
         {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
         <FlowFilter value={flowId} onChange={changeFlow} />

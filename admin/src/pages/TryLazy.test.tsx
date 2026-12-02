@@ -252,3 +252,35 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
     expect(link.getAttribute('rel')).toBe('noopener nofollow')
   })
 })
+
+describe('방문 즉시 편집기 — 「이 흐름으로 가입」은 눌린 자리에서 세션을 만든다(#544)', () => {
+  it('열기만 한 템플릿도: 누르면 세션을 만든 뒤 옮기기 로그인으로 간다(중간 페이지를 거치지 않는다)', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
+    renderAt('/try?template=home')
+    const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    expect(posts(fake)).toHaveLength(0)
+    await userEvent.click(link)
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+    expect(posts(fake)).toHaveLength(1)
+    expect(String(assign.mock.calls[0][0])).toContain('then=try_claim')
+    expect(screen.getByTestId('where')).toHaveTextContent('/try?template=home') // 편집기 화면을 떠나지 않고 로그인으로 직접 이동
+  })
+
+  it('세션을 만들지 못하면(IP 한도) 이동하지 않고 이유를 알린다', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, startStatus: 429 } })
+    renderAt('/try?template=home')
+    await userEvent.click(await screen.findByRole('link', { name: '이 흐름으로 가입' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('체험을 모두 만들었어요')
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('체험 편집기 머리에 「24시간 뒤 사라짐」 값이 있다', async () => {
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
+    renderAt('/try?template=home')
+    expect(await screen.findByText('24시간 뒤 사라짐')).toBeInTheDocument()
+  })
+})

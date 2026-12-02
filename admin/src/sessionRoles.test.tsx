@@ -83,6 +83,7 @@ describe('App — 정지·초대(#477)', () => {
 
   it('초대로 합류한 직후(?joined=1) 한 번 「○○ 조직에 관리자로 합류했어요」를 보이고 닫을 수 있다', async () => {
     window.history.replaceState({}, '', '/tenant?joined=1')
+    vi.stubGlobal('EventSource', class { onmessage = null; onopen = null; onerror = null; addEventListener() {}; close() {} }) // 팀원의 첫 화면은 사람 상담(#544)
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/api/operator/auth/refresh')) return json({}, 401)
@@ -136,6 +137,7 @@ describe('부팅 refresh 거절 사유(#496)', () => {
   })
 
   it('합류 안내의 조사가 맞다 — 관리자로 / 팀원으로', async () => {
+    vi.stubGlobal('EventSource', class { onmessage = null; onopen = null; onerror = null; addEventListener() {}; close() {} }) // 팀원의 첫 화면은 사람 상담(#544)
     for (const [role, text] of [['admin', '관리자로 합류했어요'], ['member', '팀원으로 합류했어요']] as const) {
       vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)

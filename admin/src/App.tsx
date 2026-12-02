@@ -1,4 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
+import CreatedNotice from './components/CreatedNotice'
+import { useAgentRole } from './lib/useAgentRole'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
@@ -54,6 +56,13 @@ const tenantNav: NavItem[] = [
   { to: '/tenant/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
 ]
 
+/** 고객 화면의 첫 화면: 관리자는 흐름, 팀원은 사람 상담(대기 상담이 있어도 문서가 아니다, #544). 역할을 읽는 동안은 비워 둔다. */
+function TenantHome() {
+  const role = useAgentRole()
+  if (!role) return <div aria-busy="true" />
+  return <Navigate to={role === 'admin' ? 'flows' : 'hitl'} replace />
+}
+
 export default function App() {
   // Operator: access는 sessionStorage, refresh는 httpOnly 쿠키(ADR-0013).
   const [operatorAuthed, setOperatorAuthed] = useState(() => !!getAccess('operator'))
@@ -105,6 +114,7 @@ export default function App() {
   // 초대로 합류한 직후(콜백이 ?joined=1 을 붙인다)에만 한 번 「○○ 조직에 합류했어요」를 보인다. 인증 게이트가 쿼리를 지우기 전에 읽는다.
   // 조직 구분 표식(#e8fd0ec4)은 고를 조직이 둘 이상일 때만 머리띠에 보인다 — 조직이 하나면 뜻 모를 표식일 뿐이다(#545).
   const [manyTenants, setManyTenants] = useState(false)
+  const [justCreated, setJustCreated] = useState(false) // 조직을 막 만들었다 — 첫 화면에서 한 번 알린다(#544)
   const [joined, setJoined] = useState(() => new URLSearchParams(window.location.search).get('joined') === '1')
 
   // 콜백으로 바로 들어오면 이름을 모른다 — 세션이 열리면 /me 로 조직 이름과 내 이름을 채운다.
@@ -147,8 +157,9 @@ export default function App() {
     setOperatorAuthed(false)
   }
 
-  const handleTenantLogin = (username: string) => {
+  const handleTenantLogin = (username: string, opts?: { created?: boolean }) => {
     setSessionEnded(null)
+    if (opts?.created) setJustCreated(true)
     localStorage.setItem('agent_username', username)
     setAgentUsername(username)
     setAgentAuthed(true)
@@ -202,7 +213,7 @@ export default function App() {
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId && manyTenants ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId && manyTenants ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{justCreated && <CreatedNotice onClose={() => setJustCreated(false)} />}{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
       : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice reason={endedReason} />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
@@ -228,7 +239,7 @@ export default function App() {
       </Route>
 
       <Route path="/tenant" element={tenantEl}>
-        <Route index element={<Navigate to="documents" replace />} />
+        <Route index element={<TenantHome />} />
         <Route path="documents" element={<DocumentsTab />} />
         <Route path="graph" element={<KnowledgeGraphTab />} />
         <Route path="visitors" element={<VisitorsTab />} />

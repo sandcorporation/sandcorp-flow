@@ -16,6 +16,7 @@ import NodeConfigForm from './NodeConfigForm'
 import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
 import { DecisionLog, TestChat, useTestSession } from './TestPanel'
+import InfoTip from './InfoTip'
 import { useIsNarrow } from '@/lib/useIsNarrow'
 import { useEmbed } from '@/lib/embed'
 import { turnPath, type TestTurn } from '@/lib/testTrace'
@@ -200,7 +201,7 @@ export default function FlowEditorPage() {
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
   ) : (
-    <p className="text-xs text-muted-foreground">{backend.versionsNote}</p>
+    <div className="flex items-center gap-1"><span className="hmi-label">버전 이력</span><InfoTip label="버전 안내">{backend.versionsNote}</InfoTip></div>
   )
   const panelBody = (
     <>

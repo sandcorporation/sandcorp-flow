@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { memberLoginUrl, memberTenants, selectTenant } from '../api'
+import { HttpError } from '../mutator'
+import InfoTip from '../components/InfoTip'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import TenantOnboarding from './TenantOnboarding'
@@ -19,6 +21,9 @@ const LOGIN_ERRORS: Record<string, string> = {
   exchange: 'sandcorp 계정 응답을 확인하지 못했습니다. 다시 로그인하세요.',
   token: 'sandcorp 계정 응답을 확인하지 못했습니다. 다시 로그인하세요.',
   config: 'Flow가 아직 sandcorp 계정 로그인으로 설정되지 않았습니다. 관리자에게 알려 주세요.',
+  // 조직이 정지되면 콜백이 사유를 준다(#527). 읽는 사람은 정지된 조직의 관리자 본인이다 — 「대표」는 서비스 운영자를 부르는 안쪽 말이라 쓰지 않는다.
+  tenant_suspended: '조직이 정지되어 로그인할 수 없습니다. 서비스 운영팀에 문의하세요.',
+  membership_inactive: '이 조직에서의 팀원 자격이 중지되어 로그인할 수 없습니다. 조직 관리자에게 문의하세요.',
 }
 const UNKNOWN_ERROR = '로그인하지 못했습니다. 다시 시도하세요.'
 
@@ -26,7 +31,7 @@ const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원
 
 type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 
-export default function TenantLogin({ onLogin }: { onLogin: (name: string) => void }) {
+export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?: { created?: boolean }) => void }) {
   const params = new URLSearchParams(window.location.search)
   const loginError = params.get('login_error')
   const selecting = params.get('select_tenant') === '1'
@@ -47,8 +52,10 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string) => vo
     try {
       await selectTenant(t.tenant_id)
       onLogin(who)
-    } catch {
-      setError('이 조직에 들어갈 수 없습니다.')
+    } catch (e) {
+      // 일시 오류(서버 5xx·연결 끊김)를 권한 거절처럼 말하지 않는다(#544)
+      const transient = e instanceof TypeError || (e instanceof HttpError && e.status >= 500)
+      setError(transient ? '지금 조직에 들어가지 못했습니다. 잠시 뒤 다시 시도하세요.' : '이 조직에 들어갈 수 없습니다.')
     }
   }
 
@@ -60,7 +67,7 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string) => vo
       <Card className="w-full max-w-sm">
         <CardHeader>
           <FlowMark className="mb-2 h-10 w-10" />
-          <CardTitle className="text-xl">{title}</CardTitle>
+          <CardTitle as="h1" className="text-xl">{title}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 break-keep">
           {loginError && (
@@ -86,22 +93,18 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string) => vo
               ))}
             </div>
           ) : onboarding ? (
-            <TenantOnboarding onCreated={onLogin} />
+            <TenantOnboarding onCreated={(who) => onLogin(who, { created: true })} />
           ) : (
             <>
-              {!loginError && (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  sandcorp 계정으로 로그인합니다. 팀 초대 링크를 받았다면 그 링크를 열어 로그인하세요.
-                </p>
-              )}
               <Button asChild className="w-full">
                 <a href={memberLoginUrl()}>{loginError ? '다시 로그인' : 'sandcorp 계정으로 로그인'}</a>
               </Button>
+              {!loginError && <InfoTip label="초대 링크를 받았다면">팀 초대 링크를 받았다면 그 링크를 열어 로그인하세요.</InfoTip>}
             </>
           )}
 
           <p className="text-xs text-muted-foreground">
-            관리 화면 운영자라면 <a className="underline underline-offset-4" href="/admin-ui/operator">여기</a>
+            <a className="underline underline-offset-4" href="/admin-ui/operator">운영자 로그인</a>
           </p>
         </CardContent>
       </Card>

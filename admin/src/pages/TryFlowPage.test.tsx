@@ -88,10 +88,10 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
     await findCard('ai1')
-    expect(screen.queryByText('버전 이력')).toBeNull()
+    expect(screen.queryByRole('region', { name: '버전 이력' })).toBeNull()
     expect(screen.queryByRole('button', { name: /배포/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /되돌리기/ })).toBeNull()
-    expect(screen.getByText(/배포·버전 저장은 가입한 뒤/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '버전 안내' })).toHaveAccessibleDescription(/배포·버전 저장은 가입한 뒤/)
   })
 
   it('남은 턴을 보이고 「이 흐름으로 가입」은 옮기기 로그인으로 보낸다(#42)', async () => {
