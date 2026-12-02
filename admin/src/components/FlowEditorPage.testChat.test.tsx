@@ -371,7 +371,7 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     await openTab('판단 기록')
     const log = await screen.findByRole('region', { name: '판단 기록' })
     const evidence = log.querySelector('details[data-evidence]') as HTMLElement
-    expect(within(evidence).getByText('찾은 지식 2건 보기')).toBeInTheDocument()
+    expect(within(evidence).getByText('근거 문서 보기 — 근거 조각 3개 · 지식 2건 · 관계 1건')).toBeInTheDocument() // 요약 값은 서버가 센 수(#577)
     expect(within(evidence).getByText('배송 안내.txt')).toBeInTheDocument()
     expect(within(evidence).getByText(/배송비는 3천원이며/)).toBeInTheDocument()
     expect(evidence).not.toHaveAttribute('open') // 접혀 있다
@@ -379,8 +379,24 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     expect(log.textContent).not.toMatch(/\b0\.90\b/)
     expect(within(log).getAllByText('다음').length).toBeGreaterThan(0) // next → 다음
     expect(log.textContent).not.toMatch(/\bnext\b/)
-    const io = within(log).getByText('입력·출력 보기').closest('details') as HTMLElement
+    const io = within(log).getByText('원본 보기').closest('details') as HTMLElement
     expect(io).not.toHaveAttribute('open')
+  })
+
+  it('확신도 뒤 조사는 「%」에 맞게 「로」다(0%으로 아님, #577)', async () => {
+    const lowTurn = [
+      { event: 'start', data: { flow_id: 'f1' } },
+      { event: 'trace', data: ent({ node_id: 'ai1', kind: 'ai_answer', handle: 'next', duration_ms: 3, record: { reason: '분류 호출 실패 — 확신도 0.00으로 이어 감' } }) },
+      { event: 'done', data: { ran: true, handoff: false, note: '', errors: [], session_id: 's3' } },
+    ]
+    fakeFlowsApi({ graph: GRAPH, testTurns: [lowTurn] })
+    renderEditor()
+    await openTab('시험 대화')
+    await say('배송비')
+    await openTab('판단 기록')
+    const log = await screen.findByRole('region', { name: '판단 기록' })
+    expect(log.textContent).toContain('확신도 0%로 이어 감')
+    expect(log.textContent).not.toContain('0%으로')
   })
 
   it('판단 기록 머리 「대화 N」은 줄어들지 않는다(꺾임 없음)', async () => {

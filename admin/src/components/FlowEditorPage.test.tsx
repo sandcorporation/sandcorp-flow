@@ -204,6 +204,12 @@ describe('FlowEditorPage — 체험에서 옮긴 흐름(?claimed=1, #42)', () =>
     await waitFor(() => expect(note).toHaveFocus())
   })
 
+  it('옮긴 흐름은 오른쪽 패널이 「시험 대화」 탭으로 시작한다(#577)', async () => {
+    fakeFlowsApi({ graph: CLAIMED })
+    renderAt('/tenant/flows/f1?claimed=1')
+    expect(await screen.findByRole('tab', { name: /시험 대화/, selected: true })).toBeInTheDocument()
+  })
+
   it('지식 단계·가짜 API가 없으면 그 줄은 빼고, 쿼리가 없으면 안내하지 않는다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     const { unmount } = renderAt('/tenant/flows/f1?claimed=1')

@@ -50,7 +50,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         </div>
       )}
       {node.kind !== 'start' && <Handle type="target" position={Position.Left} isConnectable={!readOnly} />}
-      <div className={`flex items-center gap-1.5 px-2 py-1 text-[0.7rem] font-medium ${bar}`}>
+      <div className={`flex items-center gap-1.5 px-2 py-1 text-[0.78rem] font-medium ${bar}`}>
         <span className={style === 'guard' ? 'flex items-center gap-1.5 bg-hazard px-1' : 'flex items-center gap-1.5'}>
           <span className={`lamp ${active || live === 'running' ? 'lamp-run' : errors.length || live === 'error' ? 'lamp-alarm' : 'lamp-ok'}`} />
           <span>{kindLabel(node.kind)}</span>
@@ -58,7 +58,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         {live && (
           <span
             role="img" aria-label={`${title} ${LIVE_LABEL[live]}`} data-live-mark={live}
-            className={`ml-auto px-1 font-mono text-[0.66rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
+            className={`ml-auto px-1 font-mono text-[0.75rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
           >
             {live === 'done' ? '✓' : live === 'error' ? '✕' : '…'}
           </span>
@@ -68,7 +68,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
             role="img"
             aria-label={`${title} 오류 ${errors.length}건`}
             title={errors.map((e) => e.message).join('\n')}
-            className="ml-auto bg-alarm px-1 font-mono text-[0.66rem] text-white"
+            className="ml-auto bg-alarm px-1 font-mono text-[0.75rem] text-white"
           >
             ! {errors.length}
           </span>
@@ -98,6 +98,8 @@ const nodeTypes = { flow: FlowNodeCard }
 export const nodeDomId = (id: string) => `flow-node-${id}`
 /** 맞춤 보기가 내려가는 가장 작은 배율. 노드 카드 글자(13.5px 안팎)가 10px 아래로 줄지 않게 한다. */
 const FIT_MIN_ZOOM = 0.75
+/** 처음 열 때만은 단계가 다 보이도록 더 줄여 맞춘다(#577) — 오른쪽이 잘린 채 시작하지 않게. 「전체 보기」 단추는 읽히는 배율(FIT_MIN_ZOOM)을 지킨다. */
+const OPEN_MIN_ZOOM = 0.5
 
 export type FlowCanvasProps = {
   graph: FlowGraph
@@ -245,12 +247,12 @@ function Inner(p: FlowCanvasProps) {
   )
 
   /** 맞춤 보기. 노드 글자가 읽히는 배율(FIT_MIN_ZOOM) 아래로는 줄이지 않고, 넘치면 끌어서 본다. */
-  const fit = () => {
+  const fit = (minZoom = FIT_MIN_ZOOM) => {
     const el = wrap.current
     const nodes = rf.getNodes()
     if (!el || nodes.length === 0) return
     const b = rf.getNodesBounds(nodes)
-    void rf.setViewport(fitViewport(b, { width: el.clientWidth, height: el.clientHeight }, { minZoom: FIT_MIN_ZOOM, maxZoom: 1, padding: 24 }))
+    void rf.setViewport(fitViewport(b, { width: el.clientWidth, height: el.clientHeight }, { minZoom, maxZoom: 1, padding: 24 }))
   }
 
   // 처음 열 때: 카드 크기를 다 잰 뒤 한 번 맞춘다 — 재기 전(고정 대기)에 맞추면 오른쪽 카드가 잘린 채 시작한다(#538).
@@ -258,7 +260,7 @@ function Inner(p: FlowCanvasProps) {
   useEffect(() => {
     if (!measured || !fitOnMount.current) return
     fitOnMount.current = false
-    fit()
+    fit(OPEN_MIN_ZOOM)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measured])
 
