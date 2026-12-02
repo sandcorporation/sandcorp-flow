@@ -584,16 +584,21 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")}
     try:
-        # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
+        # 「이 흐름으로 가입」 표로 만들면서 옮길 체험이 실제로 살아 있는 조직만 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이
+        # 된다(#494). 옮길 체험이 없으면(#598) 다른 조직처럼 기본 흐름을 심는다.
         membership = onboarding.create_tenant_for(
             user, body.name, body.slug,
-            seed_default_flow=not member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+            seed_default_flow=onboarding.seeds_default_flow(
+                claim_ticket=member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+                claimable_session=request.COOKIES.get(onboarding.CLAIMABLE_COOKIE) == "1",
+            ),
         )
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
+    response.delete_cookie(onboarding.CLAIMABLE_COOKIE, path=onboarding.CLAIMABLE_COOKIE_PATH)
     return 201, {
         "tenant_id": str(membership.tenant_id),
         "tenant_name": membership.tenant.name,
