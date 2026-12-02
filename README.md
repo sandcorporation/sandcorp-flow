@@ -329,6 +329,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 
 ### sandcorp-kit (#428)
 - **범위**: 사람 로그인·세션·refresh·쿠키는 그대로다(IdP sandcorp-auth + `sandcorp-authkit`, 재로그인 없음). 키트(`sandcorp-kit[auth,mcp]`, 공개 저장소 git+https, `backend/requirements.txt`의 커밋 SHA 고정)는 `INSTALLED_APPS`에 `sandcorp_kit.core`·`audit`·`perm`·`auth`(kit_auth가 perm 모델을 쓴다)로 올라가고, 설정 뼈대는 `config/settings/base.py`의 `SANDCORP_KIT`이다 — `AUTH.MODES=["resource_server"]`(키트 세션 로그인·인가 서버 끔)·`TRUSTED_ISSUERS`는 `AUTH_*`와 같은 값(EdDSA, `typ` `jwt`)·`MCP.RESOURCE=AUTH_MCP_RESOURCE`·메일 가드(`MAILERS`, `kit_core.E141`). flow의 Tenant·Membership·사용자는 키트 표로 옮기지 않는다 — 키트 표는 flow 요청이 행을 만들지 않는다(`tests/test_kit_setup.py`가 로그인·MCP 호출 전후 스냅샷으로 고정). 마이그레이션이 만드는 `OpsSettings *` 기준 행 하나는 지우지 않는다.
+- **MCP `Origin` 허용 목록(F02, 의도된 동작 변경 D1)**: POST `/mcp`는 인증보다 먼저 `Origin` 헤더를 본다 — 헤더가 없으면(서버 커넥터) 통과, 있는데 `FLOW_MCP_ALLOWED_ORIGINS`(기본 `https://claude.ai`)에 **정확히 같은 문자열**이 없으면(scheme·포트·끝 `/`·대소문자까지) 403 `{"error":"origin_forbidden","message":…,"fields":{}}`. `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE` 값과 무관하게 늘 켜 있고 끄는 스위치가 없다 — 정당한 브라우저 클라이언트가 막히면 허용 목록 값을 고쳐 재배포한다. 시험: `backend/tests/test_mcp_origin.py`.
 - **환경변수**: `FLOW_MCP_ALLOWED_ORIGINS`(MCP `Origin` 허용 목록, 쉼표 구분), `FLOW_MCP_TOKEN`(`authkit`|`kit` — MCP Bearer 검증기), `FLOW_MCP_ENGINE`(`legacy`|`kit` — 단계 B 자리, 지금은 `legacy`만).
 
 ### MCP — claude.ai에서 흐름 다루기 (#74)
