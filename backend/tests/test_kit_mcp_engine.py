@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from pathlib import Path
 
@@ -57,7 +56,7 @@ from sandcorp_kit.mcp.registry import all_tools as kit_all_tools
 pytestmark = pytest.mark.django_db
 
 GOLDEN = Path(__file__).parent / "mcp_golden"
-RECORD = (GOLDEN / ".record").exists()  # 골든 다시 기록 표식 — .gitignore에 있고, CI에서 켜져 있으면 아래에서 실패한다(단언 없이 통과하는 것을 막는다)
+RECORD = (GOLDEN / ".record").exists()  # 골든 다시 기록 표식 — .gitignore에 있고, 파일이 있으면 scripts/ci/check.sh 가 실패한다
 TOOL_COUNT = 43
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -111,12 +110,6 @@ def _send(name: str, token: str):
     body, headers = CASES[name]
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
     return post(None, token, raw=raw, headers=headers)
-
-
-@pytest.fixture(autouse=True)
-def _golden_record_never_in_ci() -> None:
-    if RECORD and (os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI")):
-        pytest.fail("mcp_golden/.record 가 켜져 있다 — 골든을 다시 쓰기만 하고 단언하지 않는다. 표식 파일을 지운다.")
 
 
 def _golden(engine_name: str) -> dict[str, object]:

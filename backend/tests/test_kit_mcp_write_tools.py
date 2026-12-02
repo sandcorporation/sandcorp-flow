@@ -618,5 +618,5 @@ def test_every_write_tool_reaches_its_handler_on_the_kit_engine(settings, signer
         if error and error.get("code") == -32602:
             refused.append((tool.name, error["data"]["fields"]))
         assert "internal_error" not in str(body.get("result", {}).get("structuredContent", "")), (tool.name, body)
-        assert body.get("result") is not None or (error and error["code"] in (-32003, -32602)), (tool.name, body)
+        assert body.get("result") is not None or (error and error["code"] == -32602), (tool.name, body)
     assert refused == []
