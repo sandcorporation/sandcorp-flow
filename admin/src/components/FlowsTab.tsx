@@ -82,7 +82,7 @@ export default function FlowsTab() {
     <div className="space-y-4">
       <div>
         <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">흐름</h1>
-        <p className="text-sm text-muted-foreground">방문자 대화가 지나가는 길. 노드를 이어 만들고, 시험한 뒤 배포합니다.</p>
+        <p className="text-sm text-muted-foreground">방문자 대화가 지나가는 길. 단계를 이어 만들고, 시험한 뒤 배포합니다.</p>
       </div>
       {canEdit && (
         <Card>
@@ -112,7 +112,7 @@ export default function FlowsTab() {
       <Card>
         <CardContent className="p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">임베드</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">사이트에 붙이기</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
             <TableBody>
               {flows?.map((f) => (
                 <Fragment key={f.id}>
@@ -125,9 +125,9 @@ export default function FlowsTab() {
                   <TableCell className="hmi-code text-muted-foreground">{fmt(f.updated_at)}</TableCell>
                   <TableCell className="whitespace-nowrap text-right">
                     {f.is_public && <Badge variant="secondary" className="mr-1">기본 흐름</Badge>}
-                    {f.embed_enabled && !f.is_public && <Badge variant="default" className="mr-1">임베드 켬</Badge>}
-                    <Button type="button" size="sm" variant="outline" aria-expanded={embedId === f.id} aria-label={`${f.name} 임베드`}
-                      onClick={() => setEmbedId(embedId === f.id ? null : f.id)}><Code2 className="h-4 w-4" />임베드</Button>
+                    {f.embed_enabled && !f.is_public && <Badge variant="default" className="mr-1">사이트에 붙이기 켬</Badge>}
+                    <Button type="button" size="sm" variant="outline" aria-expanded={embedId === f.id} aria-label={`${f.name} 사이트에 붙이기`}
+                      onClick={() => setEmbedId(embedId === f.id ? null : f.id)}><Code2 className="h-4 w-4" />사이트에 붙이기</Button>
                   </TableCell>
                   {canEdit && (
                     <TableCell className="text-right">
@@ -135,7 +135,7 @@ export default function FlowsTab() {
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           <span className="text-xs text-muted-foreground">
                             {f.embed_enabled
-                              ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 임베드가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
+                              ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 사이트에 붙이기가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
                               : '보관하면 목록에서 사라집니다. 대화 기록은 남습니다.'}
                           </span>
                           <Button type="button" size="sm" variant="destructive" disabled={busy} aria-label="보관 확인" onClick={() => archive(f.id)}>보관</Button>

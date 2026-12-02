@@ -63,7 +63,7 @@ describe('ConfigTab — 세부 탭', () => {
     renderConfig('general')
     await userEvent.type(await screen.findByLabelText('브랜드 텍스트'), 'ATOM샵')
     await userEvent.click(screen.getByRole('tab', { name: '상담 전환' }))
-    await userEvent.click(await screen.findByLabelText('HITL 사용'))  // 끄기
+    await userEvent.click(await screen.findByLabelText('사람 상담 사용'))  // 끄기
     await save()
     await waitFor(() => expect(api.updateTenantConfig).toHaveBeenCalledWith(
       expect.objectContaining({ brand_name: 'ATOM샵', hitl_enabled: false }),
@@ -80,10 +80,10 @@ describe('ConfigTab — 친절 설명', () => {
   })
 })
 
-describe('ConfigTab — HITL 토글', () => {
+describe('ConfigTab — 사람 상담 토글', () => {
   it('hitl_enabled 토글을 끄고 저장하면 hitl_enabled=false를 보낸다', async () => {
     renderConfig('handoff')
-    const toggle = await screen.findByLabelText('HITL 사용')
+    const toggle = await screen.findByLabelText('사람 상담 사용')
     expect(toggle).toBeChecked()
     await userEvent.click(toggle)
     await save()
@@ -96,7 +96,7 @@ describe('ConfigTab — HITL 토글', () => {
 describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
   it('handoff 탭에서 타임존·요일별 시간을 편집하면 hitl_timezone/hitl_schedule을 저장 payload에 담는다', async () => {
     renderConfig('handoff')
-    await screen.findByLabelText('HITL 사용')
+    await screen.findByLabelText('사람 상담 사용')
 
     await userEvent.type(screen.getByLabelText('타임존'), 'Asia/Seoul')
     await userEvent.click(screen.getByLabelText('월 영업'))            // 월요일 켜기 → 시간 입력 활성화
@@ -119,15 +119,15 @@ describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
       new HttpError(400, '/api/tenant/config/', { detail: "hitl_timezone 'Mars/Base'은(는) 알 수 없는 시간대입니다" }),
     )
     renderConfig('handoff')
-    await screen.findByLabelText('HITL 사용')
+    await screen.findByLabelText('사람 상담 사용')
     await userEvent.type(screen.getByLabelText('타임존'), 'Mars/Base')
     await save()
     expect(await screen.findByText(/저장 실패 — hitl_timezone 'Mars\/Base'/)).toBeInTheDocument()
   })
 
-  it('휴일을 추가하면 hitl_holidays에 담기고, HITL을 끄면 영업시간 편집기가 사라진다', async () => {
+  it('휴일을 추가하면 hitl_holidays에 담기고, 사람 상담을 끄면 영업시간 편집기가 사라진다', async () => {
     renderConfig('handoff')
-    const toggle = await screen.findByLabelText('HITL 사용')
+    const toggle = await screen.findByLabelText('사람 상담 사용')
 
     fireEvent.change(screen.getByLabelText('휴일 추가'), { target: { value: '2026-01-01' } })
     await userEvent.click(screen.getByRole('button', { name: '추가' }))
@@ -309,7 +309,7 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     renderConfig('ai')
     await screen.findByLabelText('LLM Provider 타입')
     expect(screen.queryByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeNull()
-    expect(screen.getByText(/체험 한도\(대화 턴\) 안에서 플랫폼 키로 답합니다/)).toBeInTheDocument()
+    expect(screen.getByText(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)).toBeInTheDocument()
   })
 
   it('dev(platform_default_providers_enabled=true)면 OpenRouter 폴백 문구를 보인다', async () => {
@@ -399,11 +399,11 @@ describe('ConfigTab — OpenAI 한방 설정', () => {
   })
 })
 
-describe('ConfigTab — Tenant Slug', () => {
+describe('ConfigTab — 조직 Slug', () => {
   it('slug 입력 후 Slug 저장을 누르면 updateTenantSlug를 호출한다', async () => {
     vi.mocked(api.updateTenantSlug).mockResolvedValue({ slug: 'abc-shop' } as any)
     renderConfig('security')
-    await userEvent.type(await screen.findByLabelText('Tenant Slug'), 'abc-shop')
+    await userEvent.type(await screen.findByLabelText('조직 Slug'), 'abc-shop')
     await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
     await waitFor(() => expect(api.updateTenantSlug).toHaveBeenCalledWith('abc-shop'))
   })
@@ -420,27 +420,27 @@ describe('ConfigTab — 공개 URL(slug) 복원·복사', () => {
   it('config의 slug가 입력 필드에 복원된다(새로고침)', async () => {
     mockConfig({ slug: '우리가게' })
     renderConfig('security')
-    expect(await screen.findByLabelText('Tenant Slug')).toHaveValue('우리가게')
+    expect(await screen.findByLabelText('조직 Slug')).toHaveValue('우리가게')
   })
 
-  it('URL·임베드 코드 복사 버튼이 clipboard에 쓴다', async () => {
+  it('URL·사이트에 붙이기 코드 복사 버튼이 clipboard에 쓴다', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText } })
     mockConfig({ slug: 'myshop' })
     renderConfig('security')
-    await screen.findByLabelText('Tenant Slug')
+    await screen.findByLabelText('조직 Slug')
 
     await userEvent.click(screen.getByRole('button', { name: /URL 복사/ }))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/chatbot/myshop/'))
 
-    await userEvent.click(screen.getByRole('button', { name: /임베드 코드 복사/ }))
+    await userEvent.click(screen.getByRole('button', { name: /사이트에 붙이기 코드 복사/ }))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('<iframe'))
   })
 
   it('slug가 없으면 복사 버튼이 보이지 않는다', async () => {
     mockConfig({ slug: '' })
     renderConfig('security')
-    await screen.findByLabelText('Tenant Slug')
+    await screen.findByLabelText('조직 Slug')
     expect(screen.queryByRole('button', { name: /URL 복사/ })).toBeNull()
   })
 })
@@ -489,7 +489,7 @@ describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
     renderConfig()
     await userEvent.click(await screen.findByRole('tab', { name: '요금' }))
     expect(screen.getByText(PRICING_NOTICE)).toBeInTheDocument()
-    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 대화 12/200턴')
+    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 대화 12/200번')
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 })
@@ -545,7 +545,7 @@ describe('ConfigTab — 공개 흐름 보기(#39)', () => {
   })
 })
 
-describe('ConfigTab — Provider·웹훅 입력은 Admin 전용(#162)', () => {
+describe('ConfigTab — Provider·알림 주소 입력은 Admin 전용(#162)', () => {
   beforeEach(() => { vi.mocked(api.currentAgentRole).mockReturnValue('member') })
 
   it('Member: AI 탭의 Provider 타입·Base URL·API Key·모델 입력이 비활성이고 안내가 보인다', async () => {
@@ -560,10 +560,10 @@ describe('ConfigTab — Provider·웹훅 입력은 Admin 전용(#162)', () => {
     expect(screen.getByText(/관리자만 바꿀 수 있습니다/)).toBeInTheDocument()
   })
 
-  it('Member: 상담 전환 탭의 웹훅 유형·URL이 비활성이다', async () => {
+  it('Member: 상담 전환 탭의 알림 주소 유형·URL이 비활성이다', async () => {
     mockConfig({ webhook_type: 'slack', webhook_url: 'https://hooks.example.com/a' })
     renderConfig('handoff')
-    expect(await screen.findByLabelText('웹훅 유형 선택')).toBeDisabled()
+    expect(await screen.findByLabelText('알림 주소 유형 선택')).toBeDisabled()
     expect(screen.getByDisplayValue('https://hooks.example.com/a')).toBeDisabled()
   })
 
@@ -572,7 +572,7 @@ describe('ConfigTab — Provider·웹훅 입력은 Admin 전용(#162)', () => {
     expect(await screen.findByTestId('system-prompt-input')).toBeEnabled()
   })
 
-  it('Admin: Provider·웹훅 입력이 활성이다', async () => {
+  it('Admin: Provider·알림 주소 입력이 활성이다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     mockConfig({ llm_provider_type: 'custom', webhook_type: 'slack' })
     renderConfig('ai')
@@ -607,10 +607,10 @@ describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
     }
   })
 
-  it('넘김 설정의 웹훅 URL 칸에 이름이 있다', async () => {
+  it('넘김 설정의 알림 주소 URL 칸에 이름이 있다', async () => {
     mockConfig({ webhook_type: 'slack' })
     renderConfig('handoff')
-    expect(await screen.findByRole('textbox', { name: '웹훅 URL' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: '알림 주소 URL' })).toBeInTheDocument()
   })
 
   it('저장 결과를 role=status 로 알린다', async () => {

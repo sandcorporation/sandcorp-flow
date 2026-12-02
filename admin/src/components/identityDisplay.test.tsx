@@ -61,7 +61,7 @@ describe('같은 이름 조직 구분(#478)', () => {
   })
 })
 
-describe('Operator 사용량 표(#478)', () => {
+describe('운영자 사용량 표(#478)', () => {
   it('이름이 같은 조직 둘이 서로 다른 표시로 구분된다', async () => {
     vi.resetModules()
     vi.doMock('../api', () => ({

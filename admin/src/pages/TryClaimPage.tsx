@@ -66,7 +66,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
     if (loaded.state === 'login') {
       return (
         <div className="space-y-3 text-sm leading-relaxed">
-          <p className="text-muted-foreground">sandcorp 계정으로 로그인하면 체험한 흐름을 내 테넌트로 옮겨요.</p>
+          <p className="text-muted-foreground">sandcorp 계정으로 로그인하면 체험한 흐름을 내 조직으로 옮겨요.</p>
           <Button asChild className="w-full"><a href={claimLoginUrl()}>sandcorp 계정으로 로그인</a></Button>
         </div>
       )
@@ -92,8 +92,8 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
       return (
         <div className="space-y-3 text-sm leading-relaxed">
           <p role="alert" className="text-destructive">{error}</p>
-          <p className="text-muted-foreground">테넌트는 만들어졌어요. 흐름은 비어 있는 기본 흐름부터 시작할 수 있어요.</p>
-          <Button className="w-full" onClick={() => { onLogin(orphan); nav('/tenant/flows', { replace: true }) }}>내 테넌트로 가기</Button>
+          <p className="text-muted-foreground">조직은 만들어졌어요. 흐름은 비어 있는 기본 흐름부터 시작할 수 있어요.</p>
+          <Button className="w-full" onClick={() => { onLogin(orphan); nav('/tenant/flows', { replace: true }) }}>내 조직으로 가기</Button>
         </div>
       )
     }
@@ -105,7 +105,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
         {admins.length > 0 && (
           <fieldset className="space-y-2">
             <legend className="sr-only">옮길 곳</legend>
-            {([['new', '새 테넌트 만들기'], ['existing', '기존 테넌트에 추가']] as const).map(([value, label]) => (
+            {([['new', '새 조직 만들기'], ['existing', '기존 조직에 추가']] as const).map(([value, label]) => (
               <label key={value} className="flex cursor-pointer items-center gap-2 border border-line-soft px-3 py-2">
                 <input type="radio" name="claim-mode" value={value} checked={mode === value} onChange={() => { setMode(value); setError('') }} />
                 {label}
@@ -116,7 +116,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
         {mode === 'existing' && admins.length > 0 ? (
           <div className="space-y-3">
             <fieldset className="space-y-1">
-              <legend className="mb-1 text-xs text-muted-foreground">관리자로 있는 테넌트</legend>
+              <legend className="mb-1 text-xs text-muted-foreground">관리자로 있는 조직</legend>
               {admins.map((t) => (
                 <label key={t.tenant_id} className="flex min-w-0 cursor-pointer items-center gap-2 px-1 py-1">
                   <input type="radio" name="claim-tenant" value={t.tenant_id} checked={picked === t.tenant_id} onChange={() => setPicked(t.tenant_id)} />
@@ -127,7 +127,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
             </fieldset>
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <Button className="w-full" disabled={busy || !picked} onClick={() => addToExisting(who)}>
-              {busy ? '옮기는 중…' : '이 테넌트로 옮기기'}
+              {busy ? '옮기는 중…' : '이 조직으로 옮기기'}
             </Button>
           </div>
         ) : (

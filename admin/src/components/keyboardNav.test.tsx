@@ -96,7 +96,7 @@ describe('편집기 폰 시트(#476)', () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: '노드 설정' }))
+    await user.click(await screen.findByRole('button', { name: '단계 설정' }))
     await user.click(await screen.findByRole('button', { name: '시트 닫기' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).not.toBe(document.body)
@@ -117,7 +117,7 @@ describe('편집기 폰 시트(#476)', () => {
 })
 
 describe('편집기 캔버스·Tab 순서(#476)', () => {
-  it('캔버스 안 tab stop 은 노드 수와 무관하게 적다(노드·선은 tab stop 이 아니다)', async () => {
+  it('캔버스 안 tab stop 은 단계 수와 무관하게 적다(단계·선은 tab stop 이 아니다)', async () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
@@ -129,7 +129,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     expect(stops.length).toBeLessThanOrEqual(6) // 캔버스 1 + 확대·축소·맞춤 3 + 출처 표기 1
   })
 
-  it('캔버스에 초점을 두고 방향키로 노드를 옮겨 Enter 로 고르면 그 노드의 설정이 열린다', async () => {
+  it('캔버스에 초점을 두고 방향키로 단계를 옮겨 Enter 로 고르면 그 단계의 설정이 열린다', async () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
@@ -158,7 +158,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     const skip = screen.getByRole('link', { name: '패널로 건너뛰기' })
     expect(skip).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('complementary', { name: '노드 설정' })).toHaveFocus()
+    expect(screen.getByRole('complementary', { name: '단계 설정' })).toHaveFocus()
   })
 
   it('오른쪽 패널 탭이 화살표로 움직이고 tabpanel 이 있다(시험 대화 포함)', async () => {
@@ -166,8 +166,8 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     const user = userEvent.setup()
-    const aside = await screen.findByRole('complementary', { name: '노드 설정' })
-    const config = await within(aside).findByRole('tab', { name: '노드 설정' })
+    const aside = await screen.findByRole('complementary', { name: '단계 설정' })
+    const config = await within(aside).findByRole('tab', { name: '단계 설정' })
     expect(config).toHaveAttribute('tabindex', '0')
     config.focus()
     await user.keyboard('{ArrowLeft}{ArrowLeft}')
@@ -180,7 +180,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [[{ event: 'start', data: { flow_id: 'f1' } }, { event: 'reply', data: { text: '안녕하세요' } }, { event: 'done', data: { ran: true, handoff: false, note: '', errors: [], session_id: 's1' } }]] })
     renderEditor()
     const user = userEvent.setup()
-    const aside = await screen.findByRole('complementary', { name: '노드 설정' })
+    const aside = await screen.findByRole('complementary', { name: '단계 설정' })
     await user.click(await within(aside).findByRole('tab', { name: '시험 대화' }))
     await user.type(await screen.findByLabelText('시험 메시지'), '안녕')
     await user.click(screen.getByRole('button', { name: '보내기' }))

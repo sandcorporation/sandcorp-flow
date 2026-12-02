@@ -7,7 +7,7 @@ const API_URL = process.env.API_URL || 'http://localhost:8000'
 // 키보드만 쓰는 사람이 편집기에서 「버전 저장」까지 Tab 몇 번에 닿는지(#476). 캔버스 노드·선이 각각 tab stop 이던 때는 노드를 다 지나느라 70번 넘게 걸렸다.
 const MAX_TABS_TO_SAVE_VERSION = 30
 
-test('편집기: 노드가 많아도 Tab 몇 번으로 「버전 저장」에 닿는다', async ({ page }) => {
+test('편집기: 단계가 많아도 Tab 몇 번으로 「버전 저장」에 닿는다', async ({ page }) => {
   const tenant = await provisionTenant(`Flow Keyboard ${Date.now()}`)
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
   // 노드는 화면이 아니라 API 로 만든다(3초 한도) — 시작 → 답변 열두 개가 이어진 흐름.

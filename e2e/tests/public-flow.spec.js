@@ -46,7 +46,7 @@ async function publicTenant(request, { publicView }) {
 }
 
 test.describe('공개 흐름 보기 — 실제 스택', () => {
-  test('익명으로 읽기 전용 보기 → 노드 설정 → 「고쳐 보기」가 체험 템플릿으로 간다', async ({ page, request }) => {
+  test('익명으로 읽기 전용 보기 → 단계 설정 → 「고쳐 보기」가 체험 템플릿으로 간다', async ({ page, request }) => {
     const { slug, flowName } = await publicTenant(request, { publicView: true })
 
     // 데스크톱: 끌기·선 잇기·저장·시험 대화 없음
@@ -61,7 +61,7 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await expect(page.getByRole('tab', { name: '시험 대화' })).toHaveCount(0)
     expect(await page.evaluate(() => sessionStorage.getItem('agent_access'))).toBeNull() // 로그인 없이
     await page.locator('.react-flow__node', { hasText: 'N-02' }).first().click()
-    const aside = page.getByRole('complementary', { name: '노드 설정' })
+    const aside = page.getByRole('complementary', { name: '단계 설정' })
     await expect(aside.getByLabel('이름', { exact: true })).toHaveAttribute('readonly', '')
     await shot(page, 'public-desktop')
     expect(await overflow(page)).toEqual([])
@@ -70,11 +70,11 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.reload()
     await expect(page.getByRole('heading', { name: flowName })).toBeVisible({ timeout: 15000 })
-    await expect(page.getByRole('navigation', { name: '하단 탭' }).getByRole('button')).toHaveText(['노드 설정'])
+    await expect(page.getByRole('navigation', { name: '하단 탭' }).getByRole('button')).toHaveText(['단계 설정'])
     expect(await overflow(page)).toEqual([])
     await shot(page, 'public-390-light')
     await page.locator('.react-flow__node', { hasText: 'N-02' }).first().click()
-    const sheet = page.getByRole('dialog', { name: '노드 설정' })
+    const sheet = page.getByRole('dialog', { name: '단계 설정' })
     await expect(sheet.getByLabel('이름', { exact: true })).toHaveAttribute('readonly', '')
     expect(await overflow(page)).toEqual([])
     await shot(page, 'public-390-sheet')

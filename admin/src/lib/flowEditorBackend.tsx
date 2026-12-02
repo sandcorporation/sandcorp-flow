@@ -95,7 +95,7 @@ export const tryBackend: FlowEditorBackend = {
   streamTest: (flowId, message, sessionId, onEvent) => streamTestTurn(flowId, message, sessionId, onEvent, undefined, '/api/try'),
   useCanEdit: () => true,
   versionsPanel: false,
-  versionsNote: '체험에서는 저장된 버전·배포가 없습니다. 배포·버전 저장은 가입한 뒤 내 테넌트에서 할 수 있어요.',
+  versionsNote: '체험에서는 저장된 버전·배포가 없습니다. 배포·버전 저장은 가입한 뒤 내 조직에서 할 수 있어요.',
   testChat: true,
   restoreTraces: false,
   askTrial: false,

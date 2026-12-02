@@ -316,7 +316,7 @@ export default function ConfigTab() {
           <div className="space-y-4">
             <div>
               <h3 className="text-sm font-semibold">LLM Provider (비용 부담)</h3>
-              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 턴) 안에서 플랫폼 키로 답합니다.'}</p>
+              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</p>
             </div>
             <div className="space-y-2">
               <Label>LLM Provider 타입</Label>
@@ -480,14 +480,14 @@ export default function ConfigTab() {
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4 rounded border-input" checked={!!config.hitl_enabled}
                 onChange={e => setConfig(c => ({ ...c, hitl_enabled: e.target.checked }))} />
-              HITL 사용
+              사람 상담 사용
             </label>
             <p className={hint}>끄면 AI 전용으로 운영되며 상담원 전환(escalation)이 발생하지 않습니다.</p>
           </div>
           <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-6 border-0 p-0" data-testid="webhook-fieldset">
           <div className="space-y-2">
-            <Label>웹훅 유형</Label>
-            <Select aria-label="웹훅 유형 선택" value={config.webhook_type}
+            <Label>알림 주소(웹훅) 유형</Label>
+            <Select aria-label="알림 주소 유형 선택" value={config.webhook_type}
               onChange={e => setConfig(c => ({ ...c, webhook_type: e.target.value }))}>
               {WEBHOOK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </Select>
@@ -495,12 +495,12 @@ export default function ConfigTab() {
           </div>
           {config.webhook_type && (
             <div className="space-y-2">
-              <Label htmlFor="webhook-url">웹훅 URL</Label>
+              <Label htmlFor="webhook-url">알림 주소 URL</Label>
               <Input id="webhook-url" value={config.webhook_url} onChange={e => setConfig(c => ({ ...c, webhook_url: e.target.value }))}
                 placeholder="https://hooks.slack.com/..." />
             </div>
           )}
-          {!isAdmin && <p className={hint}>웹훅 주소는 관리자만 바꿀 수 있습니다.</p>}
+          {!isAdmin && <p className={hint}>알림 주소는 관리자만 바꿀 수 있습니다.</p>}
           </fieldset>
 
           {/* ── 상담 가능 시간(영업시간) ─ HITL 켜진 경우에만 ── */}
@@ -583,17 +583,17 @@ export default function ConfigTab() {
       {section === 'security' && (
         <div className="space-y-6">
           <div className="space-y-2">
-            <Label>Tenant Slug (공개 챗봇 URL)</Label>
+            <Label>조직 Slug (공개 챗봇 URL)</Label>
             {isAdmin ? (
               <>
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">/chatbot/</span>
-                  <Input aria-label="Tenant Slug" className="w-64 min-w-0" value={slug} onChange={e => setSlug(e.target.value)}
+                  <Input aria-label="조직 Slug" className="w-64 min-w-0" value={slug} onChange={e => setSlug(e.target.value)}
                     placeholder="우리가게 · abc-shop" />
                   <span className="shrink-0 text-sm text-muted-foreground">/</span>
                   <Button size="sm" variant="outline" className="shrink-0" onClick={handleSaveSlug}>{slugSaved ? '✓ 저장됨' : 'Slug 저장'}</Button>
                 </div>
-                <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 기존 임베드 URL이 끊깁니다.</p>
+                <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 기존 사이트에 붙이기 URL이 끊깁니다.</p>
               </>
             ) : (
               <p className={hint}>Slug 변경은 Admin만 할 수 있습니다.</p>

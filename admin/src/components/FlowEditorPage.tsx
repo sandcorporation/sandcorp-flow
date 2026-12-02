@@ -265,8 +265,8 @@ export default function FlowEditorPage() {
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.embedMenu && flowInfo && (
-          <Button type="button" size="sm" variant="outline" className="h-7" aria-expanded={embedOpen} aria-label="임베드 메뉴" onClick={() => setEmbedOpen((o) => !o)}>
-            <Code2 className="h-4 w-4" />임베드{flowInfo.is_public ? ' · 기본 흐름' : flowInfo.embed_enabled ? ' · 켬' : ''}
+          <Button type="button" size="sm" variant="outline" className="h-7" aria-expanded={embedOpen} aria-label="사이트에 붙이기 메뉴" onClick={() => setEmbedOpen((o) => !o)}>
+            <Code2 className="h-4 w-4" />사이트에 붙이기{flowInfo.is_public ? ' · 기본 흐름' : flowInfo.embed_enabled ? ' · 켬' : ''}
           </Button>
         )}
       </div>
@@ -297,7 +297,7 @@ export default function FlowEditorPage() {
             </section>
           )}
           <nav aria-label="하단 탭" className="fixed inset-x-0 bottom-0 z-50 flex h-12 border-t-2 border-ink bg-head text-head-foreground">
-            {([['config', '노드 설정'], ['test', '시험 대화'], ['log', '판단 기록'], ['versions', '버전']] as const)
+            {([['config', '단계 설정'], ['test', '시험 대화'], ['log', '판단 기록'], ['versions', '버전']] as const)
               .filter(([k]) => (k === 'config') || (k === 'versions' ? backend.versionsPanel : backend.testChat))
               .map(([k, label]) => (
                 <button
@@ -310,8 +310,8 @@ export default function FlowEditorPage() {
       ) : (
       <div data-embed-grid={embed || undefined} className={`grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_300px] ${embed ? 'lg:h-[640px]' : 'lg:min-h-[480px] lg:flex-1'}`}>
         <aside className="min-w-0 space-y-4 border border-line-soft bg-surface p-3 lg:flex lg:min-h-0 lg:flex-col lg:space-y-0 lg:gap-3 lg:overflow-hidden">
-          <section aria-label="노드 목록" className="space-y-2 lg:max-h-[38%] lg:shrink-0 lg:overflow-y-auto">
-          <h2 className="hmi-label">노드 목록</h2>
+          <section aria-label="단계 목록" className="space-y-2 lg:max-h-[38%] lg:shrink-0 lg:overflow-y-auto">
+          <h2 className="hmi-label">단계 목록</h2>
           {readOnly ? (
             <ul className="space-y-1 text-sm">
               {shownGraph.nodes.map((n) => (
@@ -350,7 +350,7 @@ export default function FlowEditorPage() {
           {canvas}
         </div>
 
-        <aside id="editor-panel" tabIndex={-1} className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 outline-none lg:min-h-0 lg:overflow-y-auto" aria-label="노드 설정">
+        <aside id="editor-panel" tabIndex={-1} className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 outline-none lg:min-h-0 lg:overflow-y-auto" aria-label="단계 설정">
           <div role="tablist" aria-label="편집 패널" className="flex border-b border-line-soft">
             {RIGHT_TABS.filter(([k]) => k === 'config' || backend.testChat).map(([k, label], _i, shown) => (
               <button
@@ -368,15 +368,15 @@ export default function FlowEditorPage() {
   )
 }
 
-const RIGHT_TABS = [['test', '시험 대화'], ['log', '판단 기록'], ['config', '노드 설정']] as const
-const SHEET_LABEL = { config: '노드 설정', test: '시험 대화', log: '판단 기록', versions: '버전' } as const
+const RIGHT_TABS = [['test', '시험 대화'], ['log', '판단 기록'], ['config', '단계 설정']] as const
+const SHEET_LABEL = { config: '단계 설정', test: '시험 대화', log: '판단 기록', versions: '버전' } as const
 
 function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowGraph; onPick: (id: string) => void }) {
   return (
     <div className="space-y-2">
       <h2 className="hmi-label">검증</h2>
       {errors.length === 0 ? (
-        <p className="text-sm text-muted-foreground">오류가 없습니다. 노드를 눌러 설정을 봅니다.</p>
+        <p className="text-sm text-muted-foreground">오류가 없습니다. 단계를 눌러 설정을 봅니다.</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {errors.map((e, i) => {
@@ -468,7 +468,7 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
       </div>
       {!readOnly && canDelete && (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => { commit([{ op: 'delete_node', id: node.id }]); onDeleted() }}><Trash2 className="h-4 w-4" />노드 삭제</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => { commit([{ op: 'delete_node', id: node.id }]); onDeleted() }}><Trash2 className="h-4 w-4" />단계 삭제</Button>
         </div>
       )}
     </div>

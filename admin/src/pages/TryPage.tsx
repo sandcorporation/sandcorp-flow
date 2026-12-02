@@ -37,7 +37,7 @@ function TryPicker({ missing }: { missing: boolean }) {
         <div className="space-y-1">
           <h1 className="font-cond text-xl font-semibold tracking-wide text-ink">흐름을 직접 고쳐 보세요</h1>
           <p className="text-sm text-muted-foreground break-keep">
-            가입 없이 예제 상담 흐름의 사본을 열어 노드를 바꾸고, 시험 대화로 바로 확인합니다. 24시간 뒤 사라지고, 배포는 가입한 뒤에 할 수 있어요.
+            가입 없이 예제 상담 흐름의 사본을 열어 단계를 바꾸고, 시험 대화로 바로 확인합니다. 24시간 뒤 사라지고, 배포는 가입한 뒤에 할 수 있어요.
           </p>
         </div>
 
@@ -45,7 +45,7 @@ function TryPicker({ missing }: { missing: boolean }) {
         {params.get('expired') && <p role="status" className="border-l-2 border-line-soft pl-2 text-sm">체험이 끝났거나 만료됐어요. 템플릿을 골라 새로 시작하세요.</p>}
         {session && (
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-ink bg-raised px-3 py-2 text-sm">
-            <span>진행 중인 체험이 있어요 — 남은 대화 {session.turns_remaining}턴.</span>
+            <span>진행 중인 체험이 있어요 — 남은 대화 {session.turns_remaining}번.</span>
             <Link to={`/try/flow/${session.flow_id}`} className={buttonVariants({ size: 'sm' }) + ' ml-auto'}>이어서 고쳐 보기</Link>
           </div>
         )}

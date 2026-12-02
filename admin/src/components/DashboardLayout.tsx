@@ -58,7 +58,7 @@ export default function DashboardLayout({
       <aside className="flex flex-shrink-0 flex-col md:overflow-y-auto border-b border-border bg-surface md:w-60 md:border-b-0 md:border-r">
         <div className="flex min-h-12 items-center gap-2 border-b-2 border-ink bg-head px-5 font-cond text-base font-semibold tracking-[0.02em] text-head-foreground">
           <FlowMark />
-          <span className="min-w-0 flex-1 truncate">{brand}</span>
+          <span className="min-w-0 flex-1 break-words leading-tight [overflow-wrap:anywhere]">{brand}</span>
           {brandMark && <span className="shrink-0 font-mono text-xs font-normal opacity-70">{brandMark}</span>}
           <button type="button" aria-label="메뉴" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}
             className="flex h-8 w-8 flex-none items-center justify-center border border-head-foreground/40 md:hidden">

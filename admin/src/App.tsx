@@ -40,7 +40,7 @@ const LOGOUT_FAILED_LEFT = `${LOGOUT_FAILED} 이 기기의 로그인 정보는 �
 const logoutAllFailed = (error: unknown) =>
   `모든 기기에서 로그아웃하지 못했습니다. 다른 기기의 로그인이 남아 있을 수 있습니다. ${failureMessage(error, '연결을 확인하고 다시 시도하세요.')}`
 const operatorNav: NavItem[] = [
-  { to: '/operator/tenants', label: 'Tenants', icon: <Building2 className={ICON} /> },
+  { to: '/operator/tenants', label: '조직', icon: <Building2 className={ICON} /> },
   { to: '/operator/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
 ]
 const tenantNav: NavItem[] = [
@@ -50,7 +50,7 @@ const tenantNav: NavItem[] = [
   { to: '/tenant/config', label: '설정', icon: <Settings className={ICON} /> },
   { to: '/tenant/agents', label: '팀원', icon: <UserCog className={ICON} /> },
   { to: '/tenant/flows', label: '흐름', icon: <Workflow className={ICON} /> },
-  { to: '/tenant/hitl', label: 'HITL 상담', icon: <Headphones className={ICON} /> },
+  { to: '/tenant/hitl', label: '사람 상담', icon: <Headphones className={ICON} /> },
   { to: '/tenant/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
 ]
 
@@ -184,7 +184,7 @@ export default function App() {
   const operatorEl = operatorBooting
     ? <div aria-busy="true" />
     : operatorAuthed
-      ? <DashboardLayout brand="Operator" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
+      ? <DashboardLayout brand="운영자" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
       : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}{sessionEnded === 'operator' && <SessionEndedNotice />}<OperatorLogin /></>
 
   const tenantEl = agentBooting

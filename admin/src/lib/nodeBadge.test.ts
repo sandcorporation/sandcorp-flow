@@ -19,12 +19,12 @@ describe('formatDuration', () => {
 })
 
 describe('nodeBadge', () => {
-  it('끝나지 않았거나 오류거나 없는 노드는 배지가 없다', () => {
+  it('끝나지 않았거나 오류거나 없는 단계는 배지가 없다', () => {
     expect(nodeBadge(undefined)).toBeNull()
     expect(nodeBadge(node({ status: 'running' }, null))).toBeNull()
     expect(nodeBadge(node({ status: 'error', message: '실패' }))).toBeNull()
   })
-  it('토큰이 없는 노드는 시간과 summary 만 보인다', () => {
+  it('토큰이 없는 단계는 시간과 summary 만 보인다', () => {
     const b = nodeBadge(node({}, { summary: '갈래 \'환불\'' }))!
     expect(b).toMatchObject({ time: '800ms', tokens: null, cost: null, summary: "갈래 '환불'", times: null })
     expect(b.text).toBe("800ms · 갈래 '환불'")
@@ -46,7 +46,7 @@ describe('nodeBadge', () => {
   it('토큰도 비용도 없으면(0 원 포함) 비용 칸을 비운다', () => {
     expect(nodeBadge(node({}, { cost_usd: '0.000000' }))!.cost).toBeNull()
   })
-  it('같은 노드를 여러 번 지났으면 ×N 을 앞에 붙인다', () => {
+  it('같은 단계를 여러 번 지났으면 ×N 을 앞에 붙인다', () => {
     const b = nodeBadge(node({ count: 3 }))!
     expect(b.times).toBe('×3')
     expect(b.text).toBe('×3 · 800ms')

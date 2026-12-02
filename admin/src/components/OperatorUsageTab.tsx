@@ -42,19 +42,19 @@ export default function OperatorUsageTab() {
         <>
           <Card>
             <CardContent className="pt-6">
-              <div className="text-xs text-muted-foreground">전체 테넌트 총 토큰</div>
+              <div className="text-xs text-muted-foreground">전체 조직 총 토큰</div>
               <div data-testid="usage-total" className="text-3xl font-bold">{data.total_tokens.toLocaleString()}</div>
             </CardContent>
           </Card>
 
-          <CostTotal label="전체 테넌트 총 비용(달러)" cost={data.cost_usd} unpriced={data.unpriced_models} requests={data.unpriced_requests} />
+          <CostTotal label="전체 조직 총 비용(달러)" cost={data.cost_usd} unpriced={data.unpriced_models} requests={data.unpriced_requests} />
 
           <Card>
             <CardContent className="space-y-4 pt-6">
-              <div className="text-sm font-semibold">테넌트별</div>
+              <div className="text-sm font-semibold">조직별</div>
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead>테넌트</TableHead><TableHead>토큰</TableHead><TableHead>호출</TableHead><TableHead>비용</TableHead></TableRow>
+                  <TableRow><TableHead>조직</TableHead><TableHead>토큰</TableHead><TableHead>호출</TableHead><TableHead>비용</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.by_tenant.map(t => (

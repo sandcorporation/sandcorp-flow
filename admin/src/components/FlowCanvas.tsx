@@ -308,7 +308,7 @@ function Inner(p: FlowCanvasProps) {
       className="h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       tabIndex={0}
       role="group"
-      aria-label="흐름 캔버스 (방향키로 노드 이동, Enter 로 선택)"
+      aria-label="흐름 캔버스 (방향키로 단계 이동, Enter 로 선택)"
       aria-activedescendant={cursorId ? nodeDomId(cursorId) : undefined}
       onFocus={(e) => { if (e.target === e.currentTarget) setFocused(true) }}
       onBlur={(e) => { if (e.target === e.currentTarget) setFocused(false) }}

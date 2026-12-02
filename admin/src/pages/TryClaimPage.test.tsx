@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
-  it('Admin 테넌트가 없으면 이름만 받아 새 테넌트를 만들고 옮긴 뒤 그 편집기로 간다', async () => {
+  it('Admin 조직이 없으면 이름만 받아 새 조직을 만들고 옮긴 뒤 그 편집기로 간다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [{ tenant_id: 't1', tenant_name: '남의 가게', role: 'member' }] })
     vi.mocked(api.createOrganization).mockResolvedValue({ tenant_id: 't9', tenant_name: '모래 상회', access_token: 'a' })
     const onLogin = renderClaim()
@@ -55,7 +55,7 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(onLogin).toHaveBeenCalledWith('김모래')
   })
 
-  it('Admin 테넌트가 있으면 「기존 테넌트에 추가」를 골라 그 테넌트로 옮긴다(Member 테넌트는 고를 수 없다)', async () => {
+  it('Admin 조직이 있으면 「기존 조직에 추가」를 골라 그 조직으로 옮긴다(Member 조직은 고를 수 없다)', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({
       name: null, email: 'me@x.kr',
       tenants: [{ tenant_id: 't1', tenant_name: '내 가게', role: 'admin' }, { tenant_id: 't2', tenant_name: '남의 가게', role: 'member' }],
@@ -63,18 +63,18 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })
     renderClaim()
 
-    await userEvent.click(await screen.findByRole('radio', { name: '기존 테넌트에 추가' }))
+    await userEvent.click(await screen.findByRole('radio', { name: '기존 조직에 추가' }))
     expect(screen.getByRole('radio', { name: /내 가게/ })).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: /남의 가게/ })).toBeNull()
     await userEvent.click(screen.getByRole('radio', { name: /내 가게/ }))
-    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    await userEvent.click(screen.getByRole('button', { name: '이 조직으로 옮기기' }))
 
     expect(api.selectTenant).toHaveBeenCalledWith('t1')
     expect(api.createOrganization).not.toHaveBeenCalled()
     expect(await screen.findByText('편집기')).toBeInTheDocument()
   })
 
-  it('slug 없는 같은 이름 테넌트는 짧은 식별자로 구분해 고른다(#402)', async () => {
+  it('slug 없는 같은 이름 조직은 짧은 식별자로 구분해 고른다(#402)', async () => {
     const row = (tenant_id: string) => ({ tenant_id, tenant_name: '내 가게', tenant_slug: null, role: 'admin' })
     vi.mocked(api.memberTenants).mockResolvedValue({
       name: null, email: null,
@@ -83,10 +83,10 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })
     renderClaim()
 
-    await userEvent.click(await screen.findByRole('radio', { name: '기존 테넌트에 추가' }))
+    await userEvent.click(await screen.findByRole('radio', { name: '기존 조직에 추가' }))
     expect(screen.getByRole('radio', { name: /#1a2b3c4d/ })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('radio', { name: /#9f8e7d6c/ }))
-    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    await userEvent.click(screen.getByRole('button', { name: '이 조직으로 옮기기' }))
 
     expect(api.selectTenant).toHaveBeenCalledWith('9f8e7d6c-0000-4000-8000-000000000002')
   })
@@ -97,7 +97,7 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(await screen.findByRole('link', { name: 'sandcorp 계정으로 로그인' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
   })
 
-  it('체험 세션이 없으면(만료·이미 옮김) 테넌트를 만들기 전에 알리고 체험으로 돌려보낸다', async () => {
+  it('체험 세션이 없으면(만료·이미 옮김) 조직을 만들기 전에 알리고 체험으로 돌려보낸다', async () => {
     vi.mocked(api.trySessionTemplate).mockResolvedValue(null)
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
     renderClaim()
@@ -121,10 +121,10 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [{ tenant_id: 't1', tenant_name: '내 가게', role: 'admin' }] })
     vi.mocked(api.selectTenant).mockRejectedValueOnce(new HttpError(403, '/x')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     renderClaim()
-    await userEvent.click(await screen.findByLabelText('기존 테넌트에 추가'))
-    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    await userEvent.click(await screen.findByLabelText('기존 조직에 추가'))
+    await userEvent.click(screen.getByRole('button', { name: '이 조직으로 옮기기' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('권한이 없습니다.')
-    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    await userEvent.click(screen.getByRole('button', { name: '이 조직으로 옮기기' }))
     const alert = await screen.findByText(/연결을 확인하고 다시 시도하세요/)
     expect(alert.textContent).not.toMatch(/Failed to fetch|HTTP \d{3}/)
   })
@@ -135,7 +135,7 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
       { tenant_id: 'bbbbbbbb-2222', tenant_name: '모래상회', tenant_slug: null, role: 'admin' },
     ] })
     renderClaim()
-    await userEvent.click(await screen.findByLabelText('기존 테넌트에 추가'))
+    await userEvent.click(await screen.findByLabelText('기존 조직에 추가'))
     expect(screen.getByText('/sand-a')).toBeInTheDocument()
     expect(screen.getByText('#bbbbbbbb')).toBeInTheDocument()
   })
@@ -145,8 +145,8 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })
     vi.mocked(api.claimTryFlow).mockRejectedValue(new api.ClaimError('체험 세션이 없거나 만료됐어요.', 'try_no_session'))
     renderClaim()
-    await userEvent.click(await screen.findByRole('radio', { name: '기존 테넌트에 추가' }))
-    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    await userEvent.click(await screen.findByRole('radio', { name: '기존 조직에 추가' }))
+    await userEvent.click(screen.getByRole('button', { name: '이 조직으로 옮기기' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('체험 세션이 없거나 만료됐어요.')
   })
 })

@@ -9,7 +9,7 @@ const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
 for (const width of [390, 768, 1200]) {
-  test(`임베드 /try?embed=1&template=home @${width}: 머리줄 없음·곧바로 홈 편집기·가로 넘침 없음`, async ({ page }) => {
+  test(`사이트에 붙이기 /try?embed=1&template=home @${width}: 머리줄 없음·곧바로 홈 편집기·가로 넘침 없음`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto(`${ADMIN_URL}/admin-ui/try?embed=1&template=home`)
     await expect(page.locator('.react-flow__node').first()).toBeVisible() // 방문 즉시 편집기(#195) — 버튼 없음
@@ -20,7 +20,7 @@ for (const width of [390, 768, 1200]) {
   })
 }
 
-test('임베드 편집기: SPA 이동·새로고침에도 유지, 가입 링크는 새 탭, 높이는 뷰포트와 무관, hello→height', async ({ page }) => {
+test('사이트에 붙이기 편집기: SPA 이동·새로고침에도 유지, 가입 링크는 새 탭, 높이는 뷰포트와 무관, hello→height', async ({ page }) => {
   await page.setViewportSize({ width: 929, height: 700 })
   await page.goto(`${ADMIN_URL}/admin-ui/try?embed=1&template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
@@ -30,8 +30,8 @@ test('임베드 편집기: SPA 이동·새로고침에도 유지, 가입 링크�
   await expect(pre).toHaveAttribute('href', '/admin-ui/try/signup?template=home')
   await expect(pre).toHaveAttribute('target', '_blank')
   await page.locator('[data-node-id="general"]').click()
-  await page.locator('aside[aria-label="노드 설정"]').getByLabel('이름').fill('임베드에서 고친 이름')
-  await page.locator('aside[aria-label="노드 설정"]').getByLabel('이름').blur() // 이름은 포커스를 잃을 때 저장된다
+  await page.locator('aside[aria-label="단계 설정"]').getByLabel('이름').fill('사이트에 붙이기에서 고친 이름')
+  await page.locator('aside[aria-label="단계 설정"]').getByLabel('이름').blur() // 이름은 포커스를 잃을 때 저장된다
   await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/try/session/')).json())?.template)).toBe('sandcorp_home')
   await page.reload()
   await expect(page).toHaveURL(/\/try\?embed=1&template=home$/)
@@ -64,7 +64,7 @@ test('임베드 편집기: SPA 이동·새로고침에도 유지, 가입 링크�
 // 노드 목록 8칸이 캔버스를 아래로 밀던 폭(대장 운영 관찰)이라 캔버스가 먼저 와야 한다.
 const SHOTS = process.env.SHOTS_DIR
 for (const width of [929, 1200, 390]) {
-  test(`임베드 첫 화면 @${width}: 위쪽 640px 안에 캔버스와 노드가 보인다`, async ({ page }) => {
+  test(`사이트에 붙이기 첫 화면 @${width}: 위쪽 640px 안에 캔버스와 단계가 보인다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
     await page.goto(`${ADMIN_URL}/admin-ui/try?embed=1&template=home`)
     const canvas = page.getByTestId('flow-canvas')

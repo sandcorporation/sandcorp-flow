@@ -79,7 +79,7 @@ describe('설정 저장 실패(#474)', () => {
 
 describe('slug 저장 실패(#474)', () => {
   const saveSlug = async () => {
-    await userEvent.type(await screen.findByLabelText('Tenant Slug'), 'x')
+    await userEvent.type(await screen.findByLabelText('조직 Slug'), 'x')
     await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
   }
 

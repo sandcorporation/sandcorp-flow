@@ -5,8 +5,8 @@ import FlowMark from '../components/FlowMark'
 
 // 백엔드 콜백(/api/auth/callback)이 거절하면 ?login_error=<사유>로 돌려보낸다(#21).
 const REJECTION: Record<string, string> = {
-  member: 'Operator 화면은 대표 계정만 들어올 수 있습니다. 고객은 고객 로그인 화면(/admin-ui/tenant)으로 들어가세요.',
-  social: '소셜 로그인으로 들어온 대표 세션은 Operator 화면을 열 수 없습니다. 비밀번호와 TOTP로 다시 로그인하세요.',
+  member: '운영자 화면은 대표 계정만 들어올 수 있습니다. 고객은 고객 로그인 화면(/admin-ui/tenant)으로 들어가세요.',
+  social: '소셜 로그인으로 들어온 대표 세션은 운영자 화면을 열 수 없습니다. 비밀번호와 TOTP로 다시 로그인하세요.',
   admin: '이 계정에는 Flow 관리(admin) 권한이 없습니다. sandcorp-auth에서 Flow 리소스의 admin 스코프를 확인하세요.',
   // sandcorp-auth 는 취소와 거절(대표 계정이 아닌 사람)에 같은 신호(access_denied)를 준다 — 둘 다 맞게 말한다(#477).
   denied: '로그인이 끝나지 않았습니다. sandcorp-auth에서 로그인이나 동의를 취소했거나, 이 계정이 대표 계정이 아니라 거절됐을 수 있습니다. 고객(팀원) 계정이면 고객 로그인 화면으로 들어가세요.',
@@ -36,7 +36,7 @@ export default function OperatorLogin() {
           </>
         ) : (
           <>
-            <h2 style={s.title}>Operator 로그인</h2>
+            <h2 style={s.title}>운영자 로그인</h2>
             <p style={{ fontSize: 14, color: 'hsl(var(--flow-muted))', lineHeight: 1.6, marginBottom: 20 }}>
               sandcorp 대표 계정으로 로그인합니다.
             </p>

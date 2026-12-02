@@ -78,7 +78,7 @@ describe('TryPage — 템플릿 고르기', () => {
     renderPage()
     const link = await screen.findByRole('link', { name: /이어서 고쳐 보기/ })
     expect(link).toHaveAttribute('href', '/try/flow/f7')
-    expect(screen.getByText(/남은 대화 12턴/)).toBeInTheDocument()
+    expect(screen.getByText(/남은 대화 12번/)).toBeInTheDocument()
   })
 
   it('세션이 만료돼 돌아왔으면(?expired=1) 안내한다', async () => {

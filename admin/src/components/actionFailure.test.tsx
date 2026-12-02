@@ -57,7 +57,7 @@ describe('로그아웃 — 서버가 거절해도 이 기기 로그인을 지운
     expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
   })
 
-  it('Operator 로그아웃이 네트워크 거절이어도 로그인 화면으로 간다', async () => {
+  it('운영자 로그아웃이 네트워크 거절이어도 로그인 화면으로 간다', async () => {
     serve((url) => {
       if (url.includes('/api/operator/auth/refresh')) return json({ access_token: 'op-tok' })
       if (url.includes('/auth/refresh')) return json({}, 401)
@@ -120,7 +120,7 @@ describe('버튼 동작 실패 — 문구', () => {
     expect(screen.getByText('홍길동')).toBeInTheDocument()
   })
 
-  describe('Operator 조직 관리', () => {
+  describe('운영자 조직 관리', () => {
     const rows = [{ id: 't1', name: '모래상회', slug: 'morae', is_active: true, created_at: null, active_admin_count: 1 }]
     const opServer = (failMethod: string, failPath: string): Handler => (url, method) => {
       if (method === failMethod && url.includes(failPath)) return json({ detail: 'boom' }, 500)

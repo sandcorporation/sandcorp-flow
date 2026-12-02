@@ -58,7 +58,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     await shot(page, `signup-head-${label}`, { x: 0, y: 0, width, height: 120 })
   })
 
-  test(`새 가입자: 편집 없이 가입(세션 없음 → /try/signup 이 세션을 만든다) → 새 테넌트 → 옮긴 흐름이 초안으로(${label})`, async ({ page, context }) => {
+  test(`새 가입자: 편집 없이 가입(세션 없음 → /try/signup 이 세션을 만든다) → 새 조직 → 옮긴 흐름이 초안으로(${label})`, async ({ page, context }) => {
     await page.addInitScript((th) => localStorage.setItem('admin_theme', th), scheme)
     await startTry(page, width)
     await expect(signupControl(page)).toBeVisible()
@@ -100,8 +100,8 @@ test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이�
   await startTry(page, 1600)
   const second = page.locator('.react-flow__node').nth(1)
   await second.click()
-  const name = page.locator('aside[aria-label="노드 설정"] #node-name')
-  await name.fill('E2E 고친 노드')
+  const name = page.locator('aside[aria-label="단계 설정"] #node-name')
+  await name.fill('E2E 고친 단계')
   await name.blur()
   await expect(page.getByText('초안 저장됨')).toBeVisible()
   await expect(signupControl(page)).toHaveAttribute('href', /\/api\/auth\/authorize\/member\?then=try_claim$/)
@@ -112,10 +112,10 @@ test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이�
   await page.getByLabel('조직 이름').fill(`E2E 고친뒤 ${Date.now().toString(36)}`)
   await page.getByRole('button', { name: '만들고 흐름 옮기기' }).click()
   await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
-  await expect(page.getByText('E2E 고친 노드').first()).toBeVisible()
+  await expect(page.getByText('E2E 고친 단계').first()).toBeVisible()
 })
 
-test('기존 Admin 테넌트에 추가: 「기존 테넌트에 추가」를 골라 그 테넌트 편집기로', async ({ page }) => {
+test('기존 Admin 조직에 추가: 「기존 조직에 추가」를 골라 그 조직 편집기로', async ({ page }) => {
   const { name, token } = await provisionTenant(`E2E 기존 ${Date.now().toString(36)}`)
   await startTry(page, 1600)
   // 콜백 표의 테넌트 목록·선택은 대역(이 사용자는 시드 조직의 Admin) — 선택이 그 조직의 실제 세션 토큰을 준다.
@@ -128,10 +128,10 @@ test('기존 Admin 테넌트에 추가: 「기존 테넌트에 추가」를 골�
       status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: token }),
     }))
   })
-  await page.getByRole('radio', { name: '기존 테넌트에 추가' }).check()
+  await page.getByRole('radio', { name: '기존 조직에 추가' }).check()
   await expect(page.getByRole('radio', { name: '남의 가게' })).toHaveCount(0) // Member 테넌트는 고를 수 없다
   await shot(page, 'claim-existing-1600-light')
-  await page.getByRole('button', { name: '이 테넌트로 옮기기' }).click()
+  await page.getByRole('button', { name: '이 조직으로 옮기기' }).click()
 
   await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
   await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()

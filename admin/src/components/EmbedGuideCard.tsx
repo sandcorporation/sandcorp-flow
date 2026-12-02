@@ -84,7 +84,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
             className="max-w-full overflow-x-auto rounded bg-muted p-3 text-xs leading-relaxed">{code}</pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="button" onClick={() => copy(code, 'iframe')}>
-              {copied === 'iframe' ? '✓ 복사됨' : '임베드 코드 복사'}
+              {copied === 'iframe' ? '✓ 복사됨' : '사이트에 붙이기 코드 복사'}
             </Button>
             <Button size="sm" variant="outline" type="button" onClick={() => copy(publicUrl, 'url')}>
               {copied === 'url' ? '✓ 복사됨' : 'URL 복사'}
@@ -106,9 +106,9 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
       )}
       {flows && (
         <div className="space-y-2 border-t border-border pt-3">
-          <h4 className="text-sm font-semibold">임베드를 켠 흐름</h4>
+          <h4 className="text-sm font-semibold">사이트에 붙이기를 켠 흐름</h4>
           {embedded.length === 0 ? (
-            <p className={hint}>임베드를 켠 흐름이 없습니다. 흐름마다 다른 상담을 붙이려면 「흐름」 화면에서 임베드를 켜세요.</p>
+            <p className={hint}>사이트에 붙이기를 켠 흐름이 없습니다. 흐름마다 다른 상담을 붙이려면 「흐름」 화면에서 사이트에 붙이기를 켜세요.</p>
           ) : (
             <ul className="space-y-2">
               {embedded.map((f) => (

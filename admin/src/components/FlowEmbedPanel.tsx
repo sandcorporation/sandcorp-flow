@@ -75,14 +75,14 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
   }
 
   return (
-    <section ref={panelRef} aria-label={`${flow.name} 임베드`} className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3 text-left">
+    <section ref={panelRef} aria-label={`${flow.name} 사이트에 붙이기`} className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-3 text-left">
       <label className={`flex items-center gap-2 text-sm ${toggleDisabled ? 'opacity-60' : 'cursor-pointer'}`}>
-        <input ref={toggleRef} type="checkbox" className="h-4 w-4 rounded border-input" aria-label="임베드 켜기" checked={flow.embed_enabled} disabled={toggleDisabled}
-          onChange={(e) => run(() => appsFlowsApiFlowsSetEmbed(flow.id, { enabled: e.target.checked }), '임베드를 바꾸지 못했습니다.', (next) => (next.embed_enabled ? '임베드를 켰습니다. 아래 코드를 복사해 붙이세요.' : '임베드를 껐습니다.'), 'toggle')} />
-        임베드 켜기
+        <input ref={toggleRef} type="checkbox" className="h-4 w-4 rounded border-input" aria-label="사이트에 붙이기 켜기" checked={flow.embed_enabled} disabled={toggleDisabled}
+          onChange={(e) => run(() => appsFlowsApiFlowsSetEmbed(flow.id, { enabled: e.target.checked }), '사이트에 붙이기를 바꾸지 못했습니다.', (next) => (next.embed_enabled ? '사이트에 붙이기를 켰습니다. 아래 코드를 복사해 붙이세요.' : '사이트에 붙이기를 껐습니다.'), 'toggle')} />
+        사이트에 붙이기 켜기
       </label>
       {!deployed && !flow.embed_enabled && <p className={hint}>아직 배포한 버전이 없어 켤 수 없습니다. 먼저 배포하세요.</p>}
-      {flow.is_public && <p className={hint}>기본 흐름은 임베드를 꺼도 열려 있습니다(기본 주소와 이 키 주소 모두).</p>}
+      {flow.is_public && <p className={hint}>기본 흐름은 사이트에 붙이기를 꺼도 열려 있습니다(기본 주소와 이 키 주소 모두).</p>}
       {open && code ? (
         <>
           <pre ref={codeRef} data-testid="flow-embed-code" tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-2 text-xs leading-relaxed">{code}</pre>
@@ -94,9 +94,9 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
           {copyFailed && <CopyFailed />}
         </>
       ) : (
-        <p className={hint}>임베드를 켜면 붙일 코드가 나타납니다.</p>
+        <p className={hint}>사이트에 붙이기를 켜면 붙일 코드가 나타납니다.</p>
       )}
-      <EmbedOriginsField origins={flow.embed_origins ?? []} canManage={canManage} emptyHint="비어 있음 — 테넌트 목록을 따름(설정 > 보안)."
+      <EmbedOriginsField origins={flow.embed_origins ?? []} canManage={canManage} emptyHint="비어 있음 — 조직 목록을 따름(설정 > 보안)."
         onSave={async (origins) => {
           const next = (await appsFlowsApiFlowsSetEmbedOrigins(flow.id, { origins })).data as FlowOut // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
           onChange(next)

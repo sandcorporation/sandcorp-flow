@@ -42,7 +42,7 @@ test.describe('흐름 편집기 증거 사진', () => {
     await settled(page)
     await shot(page, 'fit-1600x900')
 
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside[aria-label="단계 설정"]')
     const kinds = [['start', 'start'], ['classify', 'ai_classify'], ['route', 'condition'], ['ask', 'ai_answer'], ['cases', 'knowledge_search'], ['handoff', 'handoff'], ['guard', 'guardrail'], ['submit', 'http_tool']]
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => localStorage.setItem('admin_theme', t), theme)

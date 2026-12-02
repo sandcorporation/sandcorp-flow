@@ -11,7 +11,7 @@ type Trial = { state: TrialState; remaining: number; limit: number }
 export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string } | null {
   switch (t.state) {
     case 'trial':
-      return { tone: 'info', text: `플랫폼 체험 중 — 남은 대화 ${t.remaining}/${t.limit}턴. LLM 키를 넣으면 한도 없이 씁니다.` }
+      return { tone: 'info', text: `플랫폼 체험 중 — 남은 대화 ${t.remaining}/${t.limit}번. LLM 키를 넣으면 한도 없이 씁니다.` }
     case 'exhausted':
       return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 LLM 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
     case 'unavailable':
