@@ -12,9 +12,10 @@ import { Button } from './ui/button'
 import { Input } from './ui/input'
 import LoadError from './LoadError'
 import { koreanDetail } from '@/lib/failure'
+import { iga } from '@/lib/josa'
 
 /** 왼쪽 아래 「버전 이력」: 저장(note) · 보기 · 배포(또는 배포 요청) · 되돌리기 · 이 흐름의 승인 대기 요청. */
-export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged, deployRequest, onDeployRequest, flush, deployOpener }: {
+export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged, deployRequest, onDeployRequest, flush, deployOpener, onBusy }: {
   flowId: string
   versions: VersionOut[]
   deployedVersion: number | null
@@ -33,6 +34,8 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   /** 편집 중인 초안 저장이 끝나길 기다린다. */
   flush?: () => Promise<void>
   deployOpener?: { current: HTMLElement | null }
+  /** 처리 중(저장·배포·되돌리기)인지 알린다 — 머리 「배포」 단추가 같이 잠긴다(#602). */
+  onBusy?: (busy: boolean) => void
 }) {
   const [note, setNote] = useState('')
   // 배포 확인창: 시험 대화가 없었거나(untested) 예제용 가짜 API 를 부르는 단계(demo)가 있으면 눌러서 한 번 더 확인한다(#502).
@@ -40,6 +43,10 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   const openerRef = useRef<HTMLElement | null>(null) // 확인창을 연 단추 — 취소·Esc 뒤 초점이 돌아갈 곳(#537)
   const requestInfo = useRef(false) // 지금 안내가 「배포를 요청했습니다」인가 — 요청이 닫히면 그 안내만 거둔다
   const [busy, setBusy] = useState(false)
+  // 진행 중 표시 — 렌더된 busy state 는 같은 렌더 안의 두 번째 이벤트(연타·Enter 연타)가 못 본다. ref 는 바로 보인다(#602).
+  const inFlight = useRef(false)
+  useEffect(() => { onBusy?.(busy) }, [busy]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onBusy?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const rootRef = useRef<HTMLElement>(null)
@@ -63,6 +70,8 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   useEffect(() => { if (finished > 0) focusSettled(error ? errorRef.current : infoRef.current, rootRef.current) }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (job: () => Promise<string | void>, fail: string) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setError('')
     setInfo('')
@@ -73,10 +82,11 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(koreanDetail(body?.detail, fail))
       setBusy(false)
+      inFlight.current = false
       setFinished((n) => n + 1)
       return
     }
-    try { await refresh() } finally { setBusy(false); setFinished((n) => n + 1) }
+    try { await refresh() } finally { setBusy(false); inFlight.current = false; setFinished((n) => n + 1) }
   }
 
   const saveVersion = () => run(async () => {
@@ -96,7 +106,11 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     }, '배포하지 못했습니다.')
   }
   // 배포할 버전에서 예제용 가짜 API 를 부르는 HTTP 도구 단계의 이름을 모은다. 서버도 막지 않으니(#131) 확인창이 알린다.
-  const askDeploy = async (version: number, opener: HTMLElement) => {
+  const askDeploy = async (version: number, opener: HTMLElement, held = false) => {
+    if (!held) {
+      if (inFlight.current) return
+      inFlight.current = true
+    }
     openerRef.current = opener
     setBusy(true)
     setError('')
@@ -107,10 +121,12 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     } catch {
       setError('배포 전에 확인할 버전 내용을 불러오지 못했습니다. 다시 시도하세요.')
       setBusy(false)
+      inFlight.current = false
       setFinished((n) => n + 1)
       return
     }
     setBusy(false)
+    inFlight.current = false // 확인창을 열거나 deploy 가 다시 잡는다 — 같은 틱 안이라 사이에 낄 이벤트가 없다
     const untested = needsTestConfirm(testedTurns)
     if (untested || demo.length > 0) setConfirming({ version, untested, demo })
     else void deploy(version)
@@ -119,6 +135,8 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   useEffect(() => {
     if (!deployRequest) return
     onDeployRequest?.()
+    if (inFlight.current) return // 처리 중에 다시 누른 「배포」는 무시한다(#602)
+    inFlight.current = true
     void (async () => {
       const opener = deployOpener?.current ?? null
       setBusy(true); setError(''); setInfo('')
@@ -128,12 +146,13 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
         const version = (r.data as unknown as { version: { number: number } }).version.number
         await refresh()
         setBusy(false)
-        if (version === deployedVersion) { setInfo(`v${version} 이 이미 배포 중입니다. 고친 내용이 없습니다.`); setFinished((n) => n + 1); return }
-        await askDeploy(version, opener ?? document.body)
+        if (version === deployedVersion) { inFlight.current = false; setInfo(`v${version}${iga(`v${version}`)} 이미 배포 중입니다. 고친 내용이 없습니다.`); setFinished((n) => n + 1); return }
+        await askDeploy(version, opener ?? document.body, true)
       } catch (err) {
         const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
         setError(koreanDetail(body?.detail, '배포하지 못했습니다.'))
         setBusy(false)
+        inFlight.current = false
         setFinished((n) => n + 1)
       }
     })()

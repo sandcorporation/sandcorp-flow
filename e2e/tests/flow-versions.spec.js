@@ -106,6 +106,49 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     expect(await visitorSays(browser, ctx.slug, 'v-one')).toContain('답변-ONE')
   })
 
+  // 응답을 붙잡은 채 빠르게 두 번 누른다 — 렌더된 state 가드는 같은 렌더의 두 번째 이벤트를 못 막는다(#602).
+  async function holdVersionPosts(page) {
+    const seen = { posts: 0 }
+    let release
+    const gate = new Promise((r) => { release = r })
+    await page.route(/\/api\/tenant\/flows\/[^/]+\/versions\/$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      seen.posts += 1
+      await gate
+      return route.continue()
+    })
+    return { seen, release }
+  }
+
+  test('버전 저장을 빠르게 두 번 누르고 Enter 를 쳐도 POST 는 하나다(#602)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Twice')
+    await ctx.setDraft('답변-ONE')
+    const versions = await openFlow(page, ctx)
+    const held = await holdVersionPosts(page)
+    const save = versions.getByRole('button', { name: '버전 저장' })
+    await save.dblclick()
+    await versions.getByLabel('버전 메모').press('Enter')
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+    held.release()
+    await expect(versions.getByRole('status')).toContainText('버전을 저장했습니다')
+    expect(held.seen.posts).toBe(1)
+  })
+
+  test('머리 「배포」를 Enter 로 두 번 눌러도 저장은 한 번이다(#602)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Head Twice')
+    await ctx.setDraft('답변-ONE')
+    const versions = await openFlow(page, ctx)
+    const held = await holdVersionPosts(page)
+    const head = page.getByRole('button', { name: '배포', exact: true })
+    await head.focus()
+    await page.keyboard.press('Enter')
+    await expect(head).toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Enter')
+    held.release()
+    await expect(versions.getByRole('group', { name: '배포 확인' })).toBeVisible()
+    expect(held.seen.posts).toBe(1)
+  })
+
   test('두 번째 버전을 배포하면 이전 버전의 배포 중이 사라지고 위젯이 따른다', async ({ page, browser }) => {
     const ctx = await prepare('Flow Versions Second')
     await ctx.setDraft('답변-ONE')

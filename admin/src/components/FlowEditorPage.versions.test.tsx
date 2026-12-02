@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, within, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -6,6 +6,7 @@ import * as api from '../api'
 import FlowEditorPage from './FlowEditorPage'
 import { fakeFlowsApi, type FakeRequest, type FakeVersion } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { deferred } from '../deferred'
 
 vi.mock('../api', () => ({ currentAgentRole: vi.fn() }))
 
@@ -218,6 +219,61 @@ describe('배포·되돌리기', () => {
     await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
     await userEvent.click(await p.findByRole('button', { name: 'v1 배포' }))
     expect(await p.findByText(/이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
+  })
+
+  it('버전 저장: 응답을 붙잡은 채 같은 렌더 안에서 두 번 눌러도 Enter 를 쳐도 요청은 1건이고 처리 중엔 aria-disabled 다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { versions: gate.promise } })
+    renderEditor()
+    const p = await panel()
+    const btn = await p.findByRole('button', { name: '버전 저장' })
+    act(() => { btn.click(); btn.click() }) // 렌더가 끝나기 전의 두 이벤트 — state 가드는 둘 다 통과시킨다
+    await waitFor(() => expect(posts(fake, '/versions/')).toHaveLength(1))
+    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    await userEvent.type(p.getByLabelText('버전 메모'), '메모{Enter}')
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    gate.resolve()
+    await waitFor(() => expect(btn.getAttribute('aria-disabled')).toBeNull())
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+  })
+
+  it('머리 「배포」: 처리 중에 다시 눌러도 저장·확인은 한 번이고 단추는 aria-disabled 다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { versions: gate.promise } })
+    renderEditor()
+    const head = await screen.findByRole('button', { name: '배포' })
+    await userEvent.click(head)
+    await waitFor(() => expect(posts(fake, '/versions/')).toHaveLength(1))
+    await waitFor(() => expect(head.getAttribute('aria-disabled')).toBe('true'))
+    await userEvent.click(head)
+    await userEvent.click(head)
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    gate.resolve()
+    const p = await panel()
+    expect(await p.findByRole('group', { name: '배포 확인' })).toBeTruthy()
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    expect(posts(fake, '/deploy/')).toHaveLength(0)
+  })
+
+  it('배포 확인에서 「그래도 배포」를 같은 렌더 안에서 두 번 눌러도 배포는 1건이다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { deploy: gate.promise } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const go = p.getByRole('button', { name: '그래도 배포' })
+    act(() => { go.click(); go.click() })
+    await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
+    gate.resolve()
+    await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
+    expect(posts(fake, '/deploy/')).toHaveLength(1)
+  })
+
+  it('이미 배포 중인 버전 안내의 조사는 받침을 따른다 — 「v2가」·「v3이」(#602)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 2, duplicateVersion: true })
+    renderEditor()
+    await userEvent.click(await screen.findByRole('button', { name: '배포' }))
+    expect(await (await panel()).findByText('v2가 이미 배포 중입니다. 고친 내용이 없습니다.')).toBeTruthy()
   })
 
   it('확인에서 취소하면 배포하지 않는다', async () => {
