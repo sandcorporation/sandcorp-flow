@@ -13,7 +13,8 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import PricingSection from './PricingSection'
 import SecretsSection from './SecretsSection'
-import { SettingsFormsContext } from '../lib/settingsForms'
+import { SettingsFormsContext, useSettingsForms } from '../lib/settingsForms'
+import { changedFields, mergeSaved } from '../lib/changedFields'
 import AuditSection from './AuditSection'
 import InfoTip from './InfoTip'
 import EmbedGuideCard from './EmbedGuideCard'
@@ -115,14 +116,16 @@ export default function ConfigTab() {
   // 늦게 온 409 가 사람이 그 사이 옮긴 초점을 빼앗지 않는다 — 초점이 누른 「저장」에 있거나 빠졌을 때만 옮긴다(#633).
   const saveButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (approvalError) focusSettled(approvalErrorRef.current, saveButtonRef.current) }, [approvalError])
-  // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·전체 저장·키 재발급, #606)
-  const [forms, setForms] = useState({ last: '', tick: 0 })
-  const announceForm = (form: string) => {
-    setForms((x) => ({ last: form, tick: x.tick + 1 }))
+  // 마지막으로 서버에서 받은 값 — 전체 저장은 이것과 달라진 필드만 보낸다(#634): 같은 값까지 되돌려 보내면 그 사이 다른 관리자가 바꾼 칸이 옛 값이 된다.
+  const savedConfig = useRef<Partial<TenantConfigOut>>({})
+  const receive = (next: TenantConfigOut) => { savedConfig.current = next; setConfig(next) }
+  // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·비밀·도메인·전체 저장·키 재발급, #606)
+  const forms = useSettingsForms((form) => {
     if (form !== 'slug') setSlugError('')
     if (form !== 'save') { setSaveError(''); setScopeError('') }
     if (form !== 'reset') setResetError('')
-  }
+  })
+  const announceForm = forms.announce
   const [holidayInput, setHolidayInput] = useState('')
 
   const schedule = ((config as TenantConfigOut).hitl_schedule || {}) as Record<string, DaySchedule>
@@ -162,7 +165,7 @@ export default function ConfigTab() {
     setOneShotError(''); setOneShotBusy(true)
     try {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
-      setConfig(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
+      receive(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
       setOneShotKey('')
     } catch (e) {
       // 키를 서버가 거절(400)했을 때만 「키를 확인하세요」 — 응답 없음·5xx 는 일반 문구(#474).
@@ -185,7 +188,7 @@ export default function ConfigTab() {
     setLoadError('')
     const r = await settle(getTenantConfig)
     if (!r.ok) { setLoadError(failureMessage(r.error, LOAD_FAILED)); return }
-    setConfig(r.value)
+    receive(r.value)
     setSlug(r.value.slug || '')   // 새로고침 시 저장된 공개 주소를 입력에 복원
     setLoading(false)
   }
@@ -203,8 +206,13 @@ export default function ConfigTab() {
       setScopeError('주제 범위 제어를 켜려면 응대 범위를 입력하세요.')
       return
     }
+    const sent = changedFields(savedConfig.current, config)
     try {
-      await updateTenantConfig(config)
+      const response = (await updateTenantConfig(sent)) as Partial<TenantConfigOut> | undefined
+      // 응답은 서버의 지금 값이다 — 저장 사이에 내가 고치지 않은 칸은 다른 관리자가 바꾼 값까지 화면에 받는다.
+      const before = savedConfig.current
+      savedConfig.current = { ...before, ...sent, ...response }
+      setConfig(now => mergeSaved(now, { ...before, ...sent }, savedConfig.current))
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
@@ -252,7 +260,7 @@ export default function ConfigTab() {
   const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
-    <SettingsFormsContext.Provider value={{ ...forms, announce: announceForm }}>
+    <SettingsFormsContext.Provider value={forms}>
       <ScreenTitle>{SCREEN.config}</ScreenTitle>
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
@@ -662,8 +670,9 @@ export default function ConfigTab() {
             <EmbedGuideCard origin={window.location.origin} slug={slug} isAdmin={isAdmin} flows={flows}
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {
-                // 허용 사이트만 따로 저장한다(#248) — 검증 거절은 칸 안에 그대로 보인다. 아래 전체 저장도 같은 값을 되돌려 보낸다.
+                // 허용 사이트만 따로 저장한다(#248) — 검증 거절은 칸 안에 그대로 보인다.
                 const saved = ((await updateTenantConfig({ embed_origins: origins })) as TenantConfigOut).embed_origins ?? [] // failure-ok: EmbedOriginsField 의 save 가 catch 해 칸 안에 보인다
+                savedConfig.current = { ...savedConfig.current, embed_origins: saved }
                 setConfig(c => ({ ...c, embed_origins: saved }))
                 return saved
               }} />

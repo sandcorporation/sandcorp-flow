@@ -130,3 +130,66 @@ test.describe('도착 초점(#633)', () => {
     await expect(other).toBeFocused()
   })
 })
+
+test.describe('설정 폼의 오류 신호와 부분 저장(#634)', () => {
+  /** 공개 주소 저장을 거절당한 뒤 비밀 탭에서 비밀을 저장하고 돌아온다. `act` 가 누르는 길(키보드·터치)이다. */
+  async function slugErrorThenSecret(page, act) {
+    const tenant = await provisionTenant(`Loop11 Settings ${Date.now()}`)
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/config?section=security')
+    const slug = page.getByLabel('조직 공개 주소')
+    await slug.fill('Bad Slug!')
+    await act(page.getByRole('button', { name: '공개 주소 저장' }))
+    const panel = page.getByRole('tabpanel')
+    await expect(panel.getByRole('alert')).toBeVisible()
+    await act(page.getByRole('tab', { name: '비밀·허용 도메인' }))
+    await page.getByLabel('비밀 이름').fill('CRM_TOKEN')
+    await page.getByLabel('비밀 값').fill('12345678')
+    await act(page.getByRole('button', { name: '비밀 저장' }))
+    await expect(page.getByRole('region', { name: '비밀' }).getByText('CRM_TOKEN', { exact: true })).toBeVisible()
+    await act(page.getByRole('tab', { name: '공개 주소·보안' }))
+    await expect(slug).toBeVisible()
+    await expect(slug).not.toHaveAttribute('aria-invalid')
+    expect(await panel.ariaSnapshot()).not.toContain('alert')
+  }
+
+  test('키보드: 비밀을 저장하면 공개 주소의 앞 오류가 낭독 트리에서도 사라진다', async ({ page }) => {
+    await slugErrorThenSecret(page, (target) => target.press('Enter'))
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+    test('터치: 비밀을 저장하면 공개 주소의 앞 오류가 사라진다', async ({ page }) => {
+      await slugErrorThenSecret(page, (target) => target.tap())
+    })
+  })
+
+  test('두 관리자가 서로 다른 필드를 저장하면 함께 남고, 같은 필드는 나중 저장이 남는다', async ({ page, browser }) => {
+    const { tenant, api } = await prepare('Loop11 Two Admins')
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await Promise.all([
+      openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/config'),
+      openMemberSession(other, ADMIN_URL, tenant.secondToken, 'tenant/config'),
+    ])
+    const brand = (p) => p.getByLabel('브랜드 텍스트')
+    const save = async (p) => {
+      await p.getByRole('button', { name: '저장', exact: true }).press('Enter')
+      await expect(p.getByRole('button', { name: '✓ 저장됨' })).toBeVisible()
+    }
+    await expect(brand(other)).toBeVisible()
+    await brand(page).fill('첫째의 상호')
+    await save(page)
+    await other.getByLabel('환영 메시지').fill('둘째의 인사')
+    await save(other)
+
+    const config = async () => (await api.get('/api/tenant/config/')).json()
+    expect(await config()).toMatchObject({ brand_name: '첫째의 상호', welcome_message: '둘째의 인사' })
+    await expect(brand(other)).toHaveValue('첫째의 상호')
+
+    await brand(other).fill('둘째의 상호')
+    await other.getByLabel('환영 메시지').fill('둘째의 새 인사')
+    await other.getByRole('button', { name: /^(저장|✓ 저장됨)$/ }).press('Enter')
+    await expect.poll(async () => (await config()).brand_name).toBe('둘째의 상호')
+    await context.close()
+  })
+})
