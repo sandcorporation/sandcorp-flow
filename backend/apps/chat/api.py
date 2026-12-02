@@ -115,7 +115,7 @@ def resolve_widget(request, slug: str, flow: str = ""):
     """
     resolved = _widget_flow(slug, flow)
     if not resolved:
-        return 404, {"detail": "Not found"}
+        return 404, {"detail": "열려 있지 않은 상담 주소입니다.", "code": "widget_not_found"}
     tenant, chat_flow = resolved
     config = getattr(tenant, "config", None)
     return 200, {
@@ -166,11 +166,13 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
         # 시험 한 턴(is_test)은 이 공개 경로로 받지 않는다 — 체험 하루 비용 누적을 비켜 가지 못하게. 세션 없음과 같은 응답(#460).
         session = await ChatSession.objects.aget(id=body.session_id, ended_at=None, is_test=False)
     except (ChatSession.DoesNotExist, DjangoValidationError, ValueError):  # 비었거나 UUID 모양이 아닌 id 도 「세션 없음」(#459)
-        return 404, {"detail": "Session not found"}
+        return 404, {"detail": "상담 세션을 찾을 수 없습니다. 새로고침한 뒤 다시 시도해 주세요.", "code": "session_not_found"}
     if await sync_to_async(_flow_closed)(session):
-        return 403, {"detail": "Flow not open"}  # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다
+        # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다. 사유 코드는 문구와 따로 굳는다(#491).
+        return 403, {"detail": "지금 열려 있지 않은 상담입니다.", "code": "flow_not_open"}
     if await sync_to_async(_flow_not_ready)(session):
-        return 403, {"detail": "Flow not ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
+        # detail 은 위젯(transport.ts)이 이 글자로 「준비 중」을 가른다 — 위젯이 code 를 읽게 되면 한국어로 바꾼다(#491 메모).
+        return 403, {"detail": "Flow not ready", "code": "flow_not_ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
 
     if not await sync_to_async(allow_message)(
         str(session.tenant_id),

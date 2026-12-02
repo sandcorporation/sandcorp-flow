@@ -51,6 +51,7 @@ export * from './appsTenantsApiOperatorLogoutAll200';
 export * from './appsTenantsApiOperatorRefresh401';
 export * from './appsTenantsApiProviderModels400';
 export * from './appsTenantsApiProviderQuickSetup400';
+export * from './appsTenantsApiProviderQuickSetup502';
 export * from './appsTenantsApiUpdateConfig400';
 export * from './appsTenantsApiUpdateSlug409';
 export * from './appsTenantsTryApiTryDeploy403';

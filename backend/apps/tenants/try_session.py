@@ -29,6 +29,7 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.retry import format_wait_approx
 from apps.flows import services
 from apps.flows.schema import JSON
 from apps.flows.services import DraftResult, FlowServiceError
@@ -130,8 +131,12 @@ def start(template: str, ip: str, *, graph: JSON | None = None, now: dt.datetime
     raw = secrets.token_urlsafe(32)
     with transaction.atomic():
         if not admit_ip(ip, now=now):
-            refused = TryRefused("오늘 이 네트워크에서 만들 수 있는 체험을 모두 만들었어요. 내일 다시 찾아 주세요.", code=IP_LIMIT)
-            refused.retry_after = seconds_until_next_quota_day(now)  # 하루 한도라 다음 하루가 시작될 때까지(#460)
+            wait = seconds_until_next_quota_day(now)  # 하루 한도라 다음 하루가 시작될 때까지(#460)
+            refused = TryRefused(
+                f"오늘 이 네트워크에서 만들 수 있는 체험을 모두 만들었어요. {format_wait_approx(wait)} 뒤에 다시 시도해 주세요.",
+                code=IP_LIMIT,
+            )
+            refused.retry_after = wait
             raise refused
         created = try_tenant.create_try_tenant(template, now=now)
         turns = settings.TRY_SESSION_TURNS

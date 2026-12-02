@@ -64,7 +64,7 @@ def test_message_to_undeployed_default_flow_is_403_not_ready_and_saves_nothing(c
     resp = _post(client, sid)
 
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "Flow not ready"}
+    assert resp.json() == {"detail": "Flow not ready", "code": "flow_not_ready"}
     assert not ChatMessage.objects.filter(session_id=sid).exists()
 
 

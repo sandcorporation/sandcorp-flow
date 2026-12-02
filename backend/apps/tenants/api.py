@@ -975,21 +975,24 @@ class QuickSetupIn(Schema):
     api_key: str
 
 
-@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict})
+@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict, 502: dict})
 def provider_quick_setup(request, body: QuickSetupIn):
     """OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).
 
-    키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
+    키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
     (신규 테넌트엔 no-op).
     """
     from apps.tenants.quick_setup import openai_quick_setup
-    from apps.agent.provider_models import ProviderError
+    from apps.agent.provider_models import ProviderError, ProviderUnreachable
 
     require_permission(request.auth, PROVIDERS_MANAGE)
     config = request.auth.tenant.config
     _old_embed = _embed_signature(config)
     try:
         openai_quick_setup(config, body.api_key)
+    except ProviderUnreachable:
+        # 공급자·망 문제 — 키는 멀쩡할 수 있다. 화면이 「키를 확인」으로 안내하지 않게 400 과 가른다(#491).
+        return 502, {"detail": "OpenAI 에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요."}
     except ProviderError as e:
         return 400, {"detail": str(e)}
 
