@@ -1,20 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import Terms from './Terms'
-import { PRICING_NOTICE } from './pricing'
+import { PRICING_ROWS, SERVICE_FEE, TEST_CHAT_DEDUCT_TIP } from './pricing'
 
 describe('Terms (이용약관) — 요금 조항 (#470)', () => {
   it('「요금」 조항이 공유 문구 그대로 있고, 분쟁 해결 조항이 그 뒤에 온다', () => {
     render(<Terms />)
     const fee = screen.getByRole('heading', { name: '제9조 (요금)' })
-    expect(fee.nextElementSibling).toHaveTextContent(PRICING_NOTICE)
+    for (const row of PRICING_ROWS) expect(fee.nextElementSibling).toHaveTextContent(`${row.label}: ${row.value}`)
+    expect(fee.nextElementSibling).toHaveTextContent(`서비스 이용료: ${SERVICE_FEE}`)
+    expect(fee.nextElementSibling).toHaveTextContent(TEST_CHAT_DEDUCT_TIP)
     const dispute = screen.getByRole('heading', { name: /^제10조 \(분쟁 해결/ })
     expect(fee.compareDocumentPosition(dispute) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('제9조에 체험·무료 대화 수와 키 안내가 있고, 제1조 조사는 「가」다 (#510)', () => {
+  it('제1조 조사는 「가」다 (#510)', () => {
     render(<Terms />)
-    expect(PRICING_NOTICE).toContain('AI 모델 키(OpenAI 등)')
     const main = screen.getByRole('main')
     expect(main).toHaveTextContent('(이하 ‘회사’)가 제공하는')
     expect(main).not.toHaveTextContent('(이하 ‘회사’)이 제공하는')
