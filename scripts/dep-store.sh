@@ -32,7 +32,7 @@ flow_dep_ensure() {
   dest="$root/flow/$app-$key"; cache="$root/npm-cache"
   mkdir -p "$root/flow" "$cache"
   if [ ! -e "$dest/node_modules/.flow-ready" ]; then
-    tmp="$(mktemp -d "$root/flow/.tmp-$app-$key.XXXXXX")"
+    tmp="$(mktemp -d "$root/flow/.tmp-$app-$key.XXXXXX")"; chmod 755 "$tmp"
     cp "$top/$app/package.json" "$top/$app/package-lock.json" "$tmp/"
     echo "의존성 설치: $app ($key) — 이 잠금 파일로는 처음이다" >&2
     if ! MSYS_NO_PATHCONV=1 docker run --rm -u "${UID:-$(id -u)}:${GID:-$(id -g)}" \
