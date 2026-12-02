@@ -18,7 +18,8 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'dest
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
 }
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing: '처리 중', ready: '사용 가능', failed: '실패' }
-const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '재구축 필요', rebuilding: '재구축 중…' }
+// 지식그래프 상태: 정리 중(저절로 도는 동안)에는 단추가 없다. 이 코드에는 문서를 올린 뒤 저절로 다시 정리하는 길이 없어, 「정리 필요」일 때만 손으로 누른다.
+const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '정리 필요', rebuilding: '정리 중…' }
 const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = { fresh: 'success', stale: 'secondary', rebuilding: 'default' }
 
 type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
@@ -42,6 +43,25 @@ export default function DocumentsTab() {
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
   const [graphFreshness, setGraphFreshness] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
+  // 상태 칸 변화(업로드 중… → 사용 가능)를 한 번씩 낭독한다(#500). 주기 재조회에서 값이 같으면 문장을 바꾸지 않아 다시 읽지 않는다.
+  const [announce, setAnnounce] = useState('')
+  const seenStatus = useRef<Map<string, string> | null>(null)
+  const seenGraph = useRef<string | null>(null)
+  useEffect(() => {
+    const list = docList.data
+    if (!list) return
+    const prev = seenStatus.current
+    seenStatus.current = new Map(list.map(d => [d.id, d.status]))
+    if (!prev) return // 처음 불러온 목록은 알리지 않는다
+    const changed = list.filter(d => prev.get(d.id) !== d.status).map(d => `${d.name} ${STATUS_LABEL[d.status] || d.status}`)
+    if (changed.length) setAnnounce(changed.join(', '))
+  }, [docList.data])
+  useEffect(() => {
+    if (!graphFreshness) return
+    const prev = seenGraph.current
+    seenGraph.current = graphFreshness
+    if (prev !== null && prev !== graphFreshness) setAnnounce(`지식그래프 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
+  }, [graphFreshness])
 
   // 동작 뒤 초점(#475): 파일을 고르면 레이블 칸으로, 업로드가 실패하면 그 문구로, 끝나거나 취소하면 「문서 업로드」 단추로.
   // 업로드 중에는 확인 단추가 비활성이 되고 끝나면 카드가 사라져 초점이 body 로 빠진다.
@@ -57,7 +77,7 @@ export default function DocumentsTab() {
   }
 
   const handleRebuildGraph = async () => {
-    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식그래프 재구축을 시작하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식그래프를 다시 정리하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setGraphFreshness('rebuilding')
     setTimeout(loadGraphStatus, 1500)
@@ -112,7 +132,7 @@ export default function DocumentsTab() {
     const name = editLabel.trim()
     if (!name) return
     // 실패하면 편집칸을 열어 둔 채 문구를 보인다(#413).
-    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '레이블을 저장하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '제품명 표시를 저장하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setEditingId(null)
     setEditLabel('')
@@ -153,15 +173,19 @@ export default function DocumentsTab() {
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
             <span className="text-xs text-muted-foreground">지식그래프</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
-            <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph} disabled={graphFreshness === 'rebuilding'}>재구축</Button>
+            {graphFreshness === 'stale' && (
+              <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph}>다시 정리</Button>
+            )}
           </span>
         )}
       </div>
 
+      <p role="status" className="sr-only">{announce}</p>
+
       {pendingFile && (
         <Card className="border-primary/30" data-testid="upload-modal">
           <CardContent className="space-y-2 pt-5">
-            <Label htmlFor="upload-label">문서 레이블 (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
+            <Label htmlFor="upload-label" title="제품명·모델명으로 지정하면 검색이 정확해집니다">제품명 표시</Label>
             <div className="flex items-center gap-2">
               <Input ref={labelRef} id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
                 onChange={e => setUploadLabel(e.target.value)}
@@ -197,7 +221,7 @@ export default function DocumentsTab() {
                   <TableCell>
                     {editingId === d.id ? (
                       <span className="flex items-center gap-2">
-                        <Input aria-label="문서 레이블 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
+                        <Input aria-label="제품명 표시 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
                           onKeyDown={e => e.key === 'Enter' && runRow(d.id, () => saveEdit(d.id))} autoFocus />
                         <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => saveEdit(d.id))}>저장</Button>
@@ -206,8 +230,8 @@ export default function DocumentsTab() {
                     ) : (
                       <span className="flex items-center gap-2">
                         {d.name}
-                        <button data-testid="edit-label" title="레이블 수정" disabled={isRowBusy(d.id)}
-                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 레이블 수정</button>
+                        <button data-testid="edit-label" title="제품명 표시 수정" disabled={isRowBusy(d.id)}
+                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 제품명 표시 수정</button>
                       </span>
                     )}
                   </TableCell>
@@ -217,7 +241,7 @@ export default function DocumentsTab() {
                   </TableCell>
                   <TableCell>
                     <Button size="sm" variant="secondary" className="mr-2" disabled={isRowBusy(d.id)} onClick={() => toggleChunks(d.id)} data-testid={`chunks-toggle-${d.id}`}>
-                      {chunkState !== undefined ? '청크 닫기' : '청크 보기'}
+                      {chunkState !== undefined ? '나눈 조각 닫기' : '나눈 조각 보기'}
                     </Button>
                     <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => handleDelete(d.id))}>삭제</Button>
                   </TableCell>
@@ -226,9 +250,9 @@ export default function DocumentsTab() {
                   <TableRow>
                     <TableCell colSpan={3} className="bg-muted/40 p-0">
                       <div className="p-3" data-testid={`chunks-panel-${d.id}`}>
-                        {chunkState === 'loading' && <div className="text-sm text-muted-foreground">청크 로딩 중...</div>}
+                        {chunkState === 'loading' && <div className="text-sm text-muted-foreground">나눈 조각 불러오는 중...</div>}
                         {typeof chunkState === 'object' && !Array.isArray(chunkState) && <LoadError message={chunkState.error} onRetry={() => void loadChunks(d.id)} />}
-                        {Array.isArray(chunkState) && chunkState.length === 0 && <div className="text-sm text-muted-foreground">청크 없음</div>}
+                        {Array.isArray(chunkState) && chunkState.length === 0 && <div className="text-sm text-muted-foreground">나눈 조각 없음</div>}
                         {Array.isArray(chunkState) && chunkState.map(c => (
                           <div key={c.chunk_index} data-testid="chunk-item" className="mb-2 border-b border-border pb-2 text-xs">
                             <span className="mr-2 font-bold font-mono text-ink">#{c.chunk_index}</span>

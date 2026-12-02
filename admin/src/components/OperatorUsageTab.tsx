@@ -42,7 +42,7 @@ export default function OperatorUsageTab() {
         <>
           <Card>
             <CardContent className="pt-6">
-              <div className="text-xs text-muted-foreground">전체 조직 총 토큰</div>
+              <div className="text-xs text-muted-foreground">전체 조직 총 사용량</div>
               <div data-testid="usage-total" className="text-3xl font-bold">{data.total_tokens.toLocaleString()}</div>
             </CardContent>
           </Card>

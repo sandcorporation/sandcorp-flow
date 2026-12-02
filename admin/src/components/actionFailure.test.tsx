@@ -89,12 +89,12 @@ describe('버튼 동작 실패 — 문구', () => {
     expect(screen.getByText('안내.txt')).toBeInTheDocument()
   })
 
-  it('레이블 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
+  it('제품명 표시 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
     serve(docServer('PATCH'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
     await userEvent.click(screen.getByTestId('save-label'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('레이블을 저장하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('제품명 표시를 저장하지 못했습니다')
     expect(screen.getByTestId('edit-label-input')).toBeInTheDocument()
   })
 
@@ -102,8 +102,8 @@ describe('버튼 동작 실패 — 문구', () => {
     serve(docServer('POST'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('rebuild-graph'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('재구축을 시작하지 못했습니다')
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('재구축 필요')
+    expect(await screen.findByRole('alert')).toHaveTextContent('다시 정리하지 못했습니다')
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
   })
 
   it('Memory 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
@@ -130,7 +130,7 @@ describe('버튼 동작 실패 — 문구', () => {
 
     it.each([
       ['추가', 'POST', '/api/operator/tenants/', '조직을 만들지 못했습니다'],
-      ['Admin 초대 링크 만들기', 'POST', '/admin-invite', '초대 링크를 만들지 못했습니다'],
+      ['관리자 초대 링크 만들기', 'POST', '/admin-invite', '초대 링크를 만들지 못했습니다'],
       ['정지', 'PATCH', '/suspend', '정지하지 못했습니다'],
       ['삭제', 'DELETE', '/t1', '삭제하지 못했습니다'],
     ])('「%s」가 실패하면 문구를 보인다', async (button, method, path, text) => {

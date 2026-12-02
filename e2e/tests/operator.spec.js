@@ -55,7 +55,7 @@ test.describe('운영자 플로우', () => {
     const row = page.locator('tr', { hasText: name })
     await expect(row.getByText('주인 없음')).toBeVisible({ timeout: 5000 })
 
-    await row.getByRole('button', { name: 'Admin 초대 링크 만들기' }).click()
+    await row.getByRole('button', { name: '관리자 초대 링크 만들기' }).click()
     const url = await page.locator('code', { hasText: 'invite=' }).last().innerText()
     const raw = new URL(url).searchParams.get('invite')
     dropOwnerInvite(raw)

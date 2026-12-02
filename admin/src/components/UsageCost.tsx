@@ -23,7 +23,7 @@ export function CostTotal({ cost, unpriced, requests, label }: { cost: string; u
         <div data-testid="usage-cost" className="text-3xl font-bold">{fmtUsd(cost)}</div>
         {unpriced.length > 0 && (
           <p data-testid="usage-cost-unknown" className="mt-1 break-words text-xs text-alarm">
-            일부 미포함 — 단가 모름 모델({unpriced.join(', ')}){requests > 0 ? ` 호출 ${requests.toLocaleString()}건` : ''}은 합계에 없습니다. 실제 비용은 이보다 큽니다.
+            일부 미포함 — 단가를 모르는 모델({unpriced.join(', ')}){requests > 0 ? ` 호출 ${requests.toLocaleString()}건` : ''}은 합계에 없습니다. 실제 비용은 이보다 큽니다.
           </p>
         )}
       </CardContent>

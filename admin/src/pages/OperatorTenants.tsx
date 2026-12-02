@@ -69,7 +69,7 @@ export default function OperatorTenants() {
           <CardContent className="space-y-1 pt-5 text-sm">
             <p><strong>{createdKey.name}</strong> 생성 완료. (1회만 표시됩니다)</p>
             <p>TENANT_KEY: <code className="rounded bg-muted px-1 py-0.5 text-xs">{createdKey.key}</code></p>
-            <p>첫 Admin 초대 링크(7일·1회용 — 고객에게 직접 전달): <code className="break-all rounded bg-muted px-1 py-0.5 text-xs">{createdKey.inviteUrl}</code></p>
+            <p>첫 관리자 초대 링크(7일·1회용 — 고객에게 직접 전달): <code className="break-all rounded bg-muted px-1 py-0.5 text-xs">{createdKey.inviteUrl}</code></p>
             <Button size="sm" variant="ghost" className="mt-1" onClick={() => setCreatedKey(null)}>✕ 닫기</Button>
           </CardContent>
         </Card>
@@ -78,7 +78,7 @@ export default function OperatorTenants() {
       {invite && (
         <Card className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">
-            <p><strong>{invite.name}</strong> Admin 초대 링크(7일·1회용 — 고객에게 직접 전달, 1회만 표시됩니다)</p>
+            <p><strong>{invite.name}</strong> 관리자 초대 링크(7일·1회용 — 고객에게 직접 전달, 1회만 표시됩니다)</p>
             <p><code className="break-all rounded bg-muted px-1 py-0.5 text-xs">{invite.url}</code></p>
             <Button size="sm" variant="ghost" className="mt-1" onClick={() => setInvite(null)}>✕ 닫기</Button>
           </CardContent>
@@ -117,7 +117,7 @@ export default function OperatorTenants() {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{formatDate(t.created_at) || '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
-                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>Admin 초대 링크 만들기</Button>}
+                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>관리자 초대 링크 만들기</Button>}
                   {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}
                   <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleDelete(t))}>삭제</Button>
                 </TableCell>
