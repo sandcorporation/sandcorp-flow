@@ -431,7 +431,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 | `POST /api/operator/tenants/` | Operator | Tenant 생성(+ 첫 Admin 초대 링크). 이름은 겹쳐도 된다(#402) — 목록(`GET`)의 `slug`로 구분 |
 | `GET /api/operator/tenants/` · `PATCH …/{id}/suspend` · `PATCH …/{id}/reactivate` · `POST …/{id}/admin-invite` · `DELETE …/{id}` | Operator | 목록·정지·되살리기(본문 `{reason}`, 정지 안 된 조직은 409 `tenant_not_suspended`, 되살린 사람·시각·사유는 `event_store` 의 `tenant.reactivated` 로 남는다, #554)·Admin 초대·삭제. 다 같은 조회(`try_tenant.operator_tenants`)라 체험·도서관 테넌트는 404. 삭제는 체험 정리와 같은 `tenants/purge.purge_tenant` — 대화·흐름·기억·문서·지식 그래프·사용량까지 지우고 감사용 event_store만 남긴다(#369) |
 | `GET /.well-known/oauth-protected-resource` | 없음 | 보호 리소스 메타데이터(RFC 9728) |
-| `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기 |
+| `POST /api/tenant/members/auth/refresh` · `logout` · `logout-all` | Refresh 쿠키 / 멤버 | 테넌트 세션 회전·폐기(회전·폐기는 행 잠금으로 직렬화 — 같은 refresh 의 겹친 요청 중 둘째는 재사용으로 보고 family 를 폐기, #569) |
 | `GET /api/tenant/members/` · `PATCH …/{id}/role` · `PATCH …/{id}/deactivate` · `GET …/me` | 멤버(관리는 Admin) / TENANT_KEY | 팀원 목록·역할·비활성화(마지막 Admin 보호) |
 | `GET·POST /api/tenant/invites/` · `DELETE …/{id}` | 멤버 Admin / TENANT_KEY | 팀원 초대 링크(7일·1회용). TENANT_KEY는 break-glass Admin 초대 |
 | `POST /api/chat/identity` | TENANT_KEY | visitor_id 신원검증 HMAC 해시 발급 |
