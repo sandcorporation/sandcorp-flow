@@ -137,9 +137,10 @@ describe('버튼 동작 실패 — 문구', () => {
       serve(opServer(method, path))
       render(<OperatorTenants />)
       await screen.findByText('모래상회')
-      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '고객사 이름' }), '새 조직')
+      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '조직 이름' }), '새 조직')
       const row = button === '추가' ? document.body : screen.getByText('모래상회').closest('tr')!
-      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button }))
+      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button === '추가' ? button : new RegExp(`${button}$`) }))
+      if (button === '정지' || button === '삭제') await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: button }))
       expect(await screen.findByRole('alert')).toHaveTextContent(text)
       expect(screen.getByRole('button', { name: '추가' })).toBeEnabled()
     })

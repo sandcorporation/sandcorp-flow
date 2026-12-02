@@ -30,7 +30,7 @@ describe('OperatorTenants — 같은 이름 허용(#402)', () => {
     render(<OperatorTenants />)
     expect(await screen.findByText('/morae-a')).toBeInTheDocument()
 
-    await userEvent.type(screen.getByPlaceholderText('고객사 이름'), '모래상회')
+    await userEvent.type(screen.getByPlaceholderText('조직 이름'), '모래상회')
     await userEvent.click(screen.getByRole('button', { name: '추가' }))
 
     expect(await screen.findByText(/생성 완료/)).toBeInTheDocument()
@@ -66,13 +66,18 @@ describe('OperatorTenants — slug 없는 같은 이름 조직(#402)', () => {
 
   it.each(['삭제', '정지'])('%s 확인에 조직 이름과 구분 표시가 나오고, 취소하면 아무것도 보내지 않는다', async (action) => {
     const calls = serve()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<OperatorTenants />)
     await screen.findByText('#9f8e7d6c')
 
-    await userEvent.click(rowOf('#9f8e7d6c').getByRole('button', { name: action }))
+    const opener = rowOf('#9f8e7d6c').getByRole('button', { name: `모래상회 ${action}` })
+    await userEvent.click(opener)
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`「모래상회」(#9f8e7d6c) 조직을 ${action}`))
+    const dialog = await screen.findByRole('alertdialog', { name: `모래상회 ${action}` })
+    expect(dialog).toHaveTextContent(`「모래상회」(#9f8e7d6c) 조직을 ${action}`)
+    expect(within(dialog).getByRole('button', { name: '취소' })).toHaveFocus()
+    await userEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(opener).toHaveFocus()
     expect(calls).toEqual([])
   })
 
@@ -81,11 +86,11 @@ describe('OperatorTenants — slug 없는 같은 이름 조직(#402)', () => {
     ['정지', 'PATCH', `/api/operator/tenants/${B}/suspend`],
   ])('%s 확인을 수락하면 고른 조직에만 보낸다', async (action, method, path) => {
     const calls = serve()
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<OperatorTenants />)
     await screen.findByText('#9f8e7d6c')
 
-    await userEvent.click(rowOf('#9f8e7d6c').getByRole('button', { name: action }))
+    await userEvent.click(rowOf('#9f8e7d6c').getByRole('button', { name: `모래상회 ${action}` }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: action }))
 
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0]).toMatch(new RegExp(`^${method} .*${path}$`))
@@ -100,11 +105,11 @@ describe('OperatorTenants — 행 요청 중에는 그 행의 버튼이 막힌�
     ]
     globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
       init?.method && init.method !== 'GET' ? new Promise(() => {}) : Promise.resolve(reply(200, rows))) as unknown as typeof fetch
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<OperatorTenants />)
     const row = (await screen.findByText('첫째')).closest('tr')!
 
-    await userEvent.click(within(row).getByRole('button', { name }))
+    await userEvent.click(within(row).getByRole('button', { name: new RegExp(`${name}$`) }))
+    if (name !== '관리자 초대 링크 만들기') await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name }))
 
     within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
     within(screen.getByText('둘째').closest('tr')!).getAllByRole('button').forEach((b) => expect(b).toBeEnabled())

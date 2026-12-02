@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react'
+import { useRef, useState, FormEvent } from 'react'
 import { formatDate } from '@/lib/dateFormat'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
@@ -12,6 +12,8 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { useRowBusy } from '../lib/useRowBusy'
+import { useConfirm } from '@/components/ConfirmDialog'
+import { focusSettled } from '@/lib/focus'
 
 type AdminInvite = { name: string; url: string }
 type CreatedKey = { name: string; key: string; inviteUrl: string }
@@ -28,6 +30,8 @@ export default function OperatorTenants() {
   const [invite, setInvite] = useState<AdminInvite | null>(null)
   const [error, setError] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
+  const { confirm, dialog } = useConfirm()
+  const listHeadRef = useRef<HTMLHeadingElement>(null)
 
   const load = list.reload
 
@@ -50,19 +54,23 @@ export default function OperatorTenants() {
   const shown = ownerlessOnly ? tenants.filter(ownerless) : tenants
 
   const label = (t: TenantOut) => `「${t.name}」(${tenantMark(t.id, t.slug)}) 조직`
+  // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴(disabled) 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542).
   const handleSuspend = async (t: TenantOut) => {
-    if (!confirm(`${label(t)}을 정지할까요?`)) return
     const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) await load()
+    if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
   }
   const handleDelete = async (t: TenantOut) => {
-    if (!confirm(`${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`)) return
     const r = await runAction(() => deleteTenant(t.id), setError, { fallback: `${label(t)}을 삭제하지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) await load()
+    if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
+  }
+  const askThen = (t: TenantOut, spec: { title: string; message: string; confirmLabel: string }, act: () => Promise<void>) => async (e: { currentTarget: HTMLElement }) => {
+    if (!(await confirm(e.currentTarget, spec))) return
+    void runRow(t.id, act)
   }
 
   return (
     <div className="max-w-4xl space-y-6">
+      <h1 className="text-lg font-semibold">조직</h1>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {createdKey && (
         <Card className="border-primary bg-primary/15">
@@ -88,14 +96,14 @@ export default function OperatorTenants() {
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">새 조직 추가</h2>
         <form onSubmit={handleCreate} className="flex gap-2">
-          <Input aria-label="고객사 이름" className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
+          <Input aria-label="조직 이름" className="flex-1" placeholder="조직 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
         </form>
       </div>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">조직 목록</h2>
+          <h2 ref={listHeadRef} tabIndex={-1} className="text-sm font-semibold outline-none">조직 목록</h2>
           <Button size="sm" variant={ownerlessOnly ? 'default' : 'outline'} onClick={() => setOwnerlessOnly(v => !v)}>
             주인 없음만 보기 ({ownerlessCount})
           </Button>
@@ -117,9 +125,9 @@ export default function OperatorTenants() {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{formatDate(t.created_at) || '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
-                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>관리자 초대 링크 만들기</Button>}
-                  {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}
-                  <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleDelete(t))}>삭제</Button>
+                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 관리자 초대 링크 만들기`} onClick={() => runRow(t.id, () => handleInvite(t))}>관리자 초대 링크 만들기</Button>}
+                  {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 정지`} onClick={askThen(t, { title: `${t.name} 정지`, message: `${label(t)}을 정지할까요? 정지하면 그 조직의 관리자와 손님이 쓸 수 없습니다.`, confirmLabel: '정지' }, () => handleSuspend(t))}>정지</Button>}
+                  <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 삭제`} onClick={askThen(t, { title: `${t.name} 삭제`, message: `${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`, confirmLabel: '삭제' }, () => handleDelete(t))}>삭제</Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -132,6 +140,7 @@ export default function OperatorTenants() {
           </TableBody>
         </Table>
       </div>
+      {dialog}
     </div>
   )
 }

@@ -10,7 +10,7 @@ import { tenantUsage } from '../api'
 import type { TenantUsageOut } from '../generated/model'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { CostCell, CostTotal, DailyCostTable } from './UsageCost'
+import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
 import { callTypeLabel } from '../lib/usageLabels'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
@@ -43,7 +43,8 @@ export default function TenantUsageTab() {
           <Card>
             <CardContent className="pt-6">
               <div className="text-xs text-muted-foreground">총 사용량</div>
-              <div data-testid="usage-total" className="text-3xl font-bold">{data.total_tokens.toLocaleString()}</div>
+              <div className="text-3xl font-bold">AI 호출 {data.by_call_type.reduce((n, b) => n + b.request_count, 0).toLocaleString()}번</div>
+              <div className="mt-1 text-xs text-muted-foreground"><TokenWord /> <span data-testid="usage-total">{data.total_tokens.toLocaleString()}</span></div>
             </CardContent>
           </Card>
 
