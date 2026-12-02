@@ -35,7 +35,7 @@ function renderEditor() {
   )
 }
 async function openTab(name: string) {
-  const aside = await screen.findByRole('complementary', { name: '단계 설정' })
+  const aside = await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
   await userEvent.click(await within(aside).findByRole('tab', { name }))
 }
 async function say(text: string) {
@@ -51,7 +51,7 @@ describe('편집기 오른쪽 — 시험 대화', () => {
   it('바깥 탭은 시험 대화 · 판단 기록 · 단계 설정', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    const tabs = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findAllByRole('tab')
+    const tabs = await within(await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).findAllByRole('tab')
     expect(tabs.map((t) => t.textContent)).toEqual(['시험 대화', '판단 기록', '단계 설정'])
   })
 
@@ -138,15 +138,15 @@ describe('편집기 오른쪽 — 판단 기록', () => {
     return fake
   }
 
-  it('턴마다 단계 항목(토큰·비용·시간)과 턴·세션 합계, 비용을 모르면 단가 모름, 내부 끝 단계는 「끝」', async () => {
+  it('턴마다 단계 항목(토큰·비용·시간)과 턴·세션 합계, 비용을 모르면 금액 미포함, 내부 끝 단계는 「끝」', async () => {
     await twoTurns()
     const log = screen.getByRole('region', { name: '판단 기록' })
     expect(within(log).getAllByText(/^대화 \d+$/).map((e) => e.textContent)).toEqual(['대화 1', '대화 2'])
     expect(within(log).getAllByText('답변')).toHaveLength(2)
     expect(within(log).getAllByText('120/30')).toHaveLength(2)
     expect(within(log).getByText('$0.0001')).toBeInTheDocument()
-    expect(within(log).getAllByText('단가 모름 (모델 mystery-model)').length).toBeGreaterThan(0)
-    expect(within(log).getByText(/세션 합계/).textContent).toMatch(/\$0\.0001 · 일부 미포함 \(모델 mystery-model\)/)
+    expect(within(log).getAllByText('금액 미포함').length).toBeGreaterThan(0)
+    expect(within(log).getByText(/세션 합계/).textContent).toMatch(/\$0\.0001 · 일부 미포함/)
     expect(within(log).getAllByText('끝')).toHaveLength(2)
     expect(log.textContent).not.toContain('__flow_finish__')
     expect(within(log).getByText(/세션 합계/).textContent).toMatch(/240\/60/)
@@ -259,7 +259,7 @@ describe('캔버스 실시간 단계 상태(#240)', () => {
     expect(card('ai1').querySelector('[data-live-mark="error"]')).toHaveAttribute('aria-label', '답변 오류')
   })
 
-  it('단계 배지: 시간·토큰·비용·summary 를 보이고 단가 모름을 알리며 새 대화에서 비운다(#241)', async () => {
+  it('단계 배지: 시간·토큰·비용·summary 를 보이고 금액 미포함을 알리며 새 대화에서 비운다(#241)', async () => {
     const end = (id: string, extra: object) => ({ event: 'node_end', data: { node_id: id, kind: 'x', step: 1, handle: 'next', duration_ms: 1500, input_tokens: 0, output_tokens: 0, cost_usd: null, unpriced_models: [], summary: null, ...extra } })
     fakeFlowsApi({ graph: GRAPH, testTurns: [[
       { event: 'start', data: { flow_id: 'f1' } },
@@ -274,7 +274,9 @@ describe('캔버스 실시간 단계 상태(#240)', () => {
     await waitFor(() => expect(card('ai1').querySelector('[data-testid="node-badge"]')).not.toBeNull())
     const badge = card('ai1').querySelector('[data-testid="node-badge"]') as HTMLElement
     expect(badge).toHaveClass('pointer-events-none')
-    expect(badge).toHaveTextContent('1.5초 · 토큰 10/5 · 단가 모름 (모델 gpt-x)')
+    expect(badge).toHaveTextContent('1.5초 · 토큰 10/5 · 금액 미포함')
+    expect(badge.querySelector('[data-badge="cost"]')).toHaveAttribute('title', '단가를 모르는 모델: gpt-x')
+    expect(badge.querySelector('[data-badge="cost"]')).not.toHaveClass('text-alarm')
     expect(badge).toHaveTextContent('답 12자')
     expect(card('start').querySelector('[data-testid="node-badge"]')).toHaveTextContent('1.5초')
     await userEvent.click(screen.getByRole('button', { name: '새 대화' }))

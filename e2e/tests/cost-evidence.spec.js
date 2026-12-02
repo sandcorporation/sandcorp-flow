@@ -27,7 +27,7 @@ test.describe('비용 표시 증거 사진', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
     await page.setViewportSize({ width: 1600, height: 900 })
     await page.reload()
-    const aside = page.locator('aside[aria-label="단계 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요')
     await aside.getByRole('button', { name: '보내기' }).click()

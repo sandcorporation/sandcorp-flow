@@ -30,8 +30,8 @@ test('사이트에 붙이기 편집기: SPA 이동·새로고침에도 유지, �
   await expect(pre).toHaveAttribute('href', '/admin-ui/try/signup?template=home')
   await expect(pre).toHaveAttribute('target', '_blank')
   await page.locator('[data-node-id="general"]').click()
-  await page.locator('aside[aria-label="단계 설정"]').getByLabel('이름').fill('사이트에 붙이기에서 고친 이름')
-  await page.locator('aside[aria-label="단계 설정"]').getByLabel('이름').blur() // 이름은 포커스를 잃을 때 저장된다
+  await page.locator('aside#editor-panel').getByLabel('이름').fill('사이트에 붙이기에서 고친 이름')
+  await page.locator('aside#editor-panel').getByLabel('이름').blur() // 이름은 포커스를 잃을 때 저장된다
   await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/try/session/')).json())?.template)).toBe('sandcorp_home')
   await page.reload()
   await expect(page).toHaveURL(/\/try\?embed=1&template=home$/)

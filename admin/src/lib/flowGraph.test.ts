@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { newNode, outHandles, errorsByNode, nextCode, nodeStyle, flowLevelErrors, applyOps, pathTo, edgeKey, type FlowGraph , fitViewport, panIntoView, handleLabel, edgeAriaLabel } from './flowGraph'
+import { displayTitles, newNode, outHandles, errorsByNode, nextCode, nodeStyle, flowLevelErrors, applyOps, pathTo, edgeKey, type FlowGraph , fitViewport, panIntoView, handleLabel, edgeAriaLabel } from './flowGraph'
 
 const g = (nodes: FlowGraph['nodes'] = [], edges: FlowGraph['edges'] = []): FlowGraph => ({ nodes, edges })
 const n = (id: string, kind: string, code: string, config = {}) => ({ id, kind, code, name: '', position: { x: 0, y: 0 }, config })
@@ -121,5 +121,32 @@ describe('갈래·선 이름의 한국어 표시(#501)', () => {
     expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order' })).toBe('‘의도에 따라’에서 ‘주문’으로')
     expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order', handle: 'else' })).toBe('‘의도에 따라’의 ‘그 밖’ 갈래에서 ‘주문’으로')
     expect(edgeAriaLabel(graph, { from: 'route', to: 'has_order', handle: 'next' })).not.toMatch(/Edge from|route|has_order/)
+  })
+})
+
+describe('갈래·선 이름의 다듬기(#538)', () => {
+  it('next 갈래는 「다음」이다', () => { expect(handleLabel('next')).toBe('다음') })
+
+  it('선 낭독의 조사는 받침으로 「로/으로」를 고른다(받침 없음·ㄹ 받침은 로)', () => {
+    const graph = g([n('a', 'start', 'N-01'), n('b', 'ai_answer', 'N-02'), n('c', 'knowledge_search', 'N-03'), n('d', 'ai_classify', 'N-04')], [])
+    graph.nodes[0].name = '시작'
+    graph.nodes[1].name = '의도 분류'
+    graph.nodes[2].name = '주문'
+    graph.nodes[3].name = '값 뽑기'
+    expect(edgeAriaLabel(graph, { from: 'a', to: 'b' })).toBe('‘시작’에서 ‘의도 분류’로')
+    expect(edgeAriaLabel(graph, { from: 'b', to: 'c' })).toBe('‘의도 분류’에서 ‘주문’으로')
+    expect(edgeAriaLabel(graph, { from: 'c', to: 'd' })).toBe('‘주문’에서 ‘값 뽑기’로')
+  })
+
+  it('이름이 같은 단계가 둘 이상이면 꼬리표로 가른다 — 하나뿐이면 그대로', () => {
+    const graph = g([n('a', 'ai_answer', 'N-01'), n('b', 'ai_answer', 'N-02'), n('c', 'start', 'N-03')], [])
+    graph.nodes[0].name = ''
+    graph.nodes[1].name = ''
+    graph.nodes[2].name = '시작'
+    const t = displayTitles(graph)
+    expect(t.get('a')).toBe('AI 답변 1')
+    expect(t.get('b')).toBe('AI 답변 2')
+    expect(t.get('c')).toBe('시작')
+    expect(edgeAriaLabel(graph, { from: 'a', to: 'b' })).toBe('‘AI 답변 1’에서 ‘AI 답변 2’로')
   })
 })

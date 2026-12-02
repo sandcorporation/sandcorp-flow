@@ -84,13 +84,14 @@ export function entryPricing(e: TraceEntry): { known: string | null; unpriced: s
   return { known: e.cost_usd, unpriced: [...new Set(e.unpriced_models ?? [])], partial: partial || (e.unpriced_models?.length ?? 0) > 0 }
 }
 
-const modelNote = (unpriced: string[]) => (unpriced.length > 0 ? ` (모델 ${unpriced.join(', ')})` : '')
+/** 금액에 못 넣은 모델의 설명 — 「금액 미포함」·「일부 미포함」 곁 툴팁(title)에 둔다. 모델이 없으면 null. */
+export const unpricedNote = (unpriced: string[]): string | null => (unpriced.length > 0 ? `단가를 모르는 모델: ${unpriced.join(', ')}` : null)
 
-/** 비용 표기. 전부 모르면 「단가 모름 (모델 X)」, 아는 부분만 있으면 「$0.0010 · 일부 미포함 (모델 X)」. */
-export function formatCost(cost: string | null, hasUsage: boolean, unpriced: string[] = [], partial = unpriced.length > 0): string {
-  if (cost === null) return hasUsage ? `단가 모름${modelNote(unpriced)}` : '—'
+/** 비용 표기. 전부 모르면 「금액 미포함」, 아는 부분만 있으면 「$0.0010 · 일부 미포함」(모델 이름은 unpricedNote 툴팁). */
+export function formatCost(cost: string | null, hasUsage: boolean, _unpriced: string[] = [], partial = _unpriced.length > 0): string {
+  if (cost === null) return hasUsage ? '금액 미포함' : '—'
   const base = `$${Number(cost).toFixed(4)}`
-  return partial ? `${base} · 일부 미포함${modelNote(unpriced)}` : base
+  return partial ? `${base} · 일부 미포함` : base
 }
 
 /** `cost`는 아는 호출의 합(전부 모르면 null). 모르는 호출이 하나라도 있으면 `costKnown=false`(= 일부 미포함). */

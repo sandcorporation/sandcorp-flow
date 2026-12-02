@@ -1,4 +1,5 @@
 // 흐름 JSON(docs/flow-json.md)을 편집기가 다루는 순수 규칙. 화면·네트워크를 모른다.
+import { euro } from './josa'
 
 export type JsonObject = Record<string, unknown>
 export type FlowNodeJson = {
@@ -88,17 +89,41 @@ export function outHandles(node: Pick<FlowNodeJson, 'kind' | 'config'>): string[
 }
 
 /** 갈래 이름의 화면 표시. 저장 값(그래프의 handle)은 그대로 두고 화면·낭독에서만 한국어로 보인다(#501). */
-const HANDLE_LABEL: Record<string, string> = { else: '그 밖', given: '있음', missing: '없음', handoff: '사람 넘김', error: '실패' }
+const HANDLE_LABEL: Record<string, string> = { next: '다음', else: '그 밖', given: '있음', missing: '없음', handoff: '사람 넘김', error: '실패' }
 export const handleLabel = (handle: string): string => HANDLE_LABEL[handle] ?? handle
 
 /** 단계의 화면·낭독 이름 — 이름만(N-01 같은 코드는 보이지 않는다). */
 export const nodeTitle = (node: Pick<FlowNodeJson, 'kind' | 'name'>): string => node.name || kindLabel(node.kind)
 
+/**
+ * 단계마다 화면·낭독에 보일 이름(#538). 이름이 같은 단계가 둘 이상이면 「AI 답변 1」·「AI 답변 2」처럼 꼬리표를 붙여 가른다 —
+ * 검증 목록·오류 배지·선 낭독에서 어느 단계인지 알 수 있다. 이미 그 꼬리표 이름을 쓰는 단계가 있으면 건너뛴다.
+ */
+export function displayTitles(graph: FlowGraph): Map<string, string> {
+  const base = graph.nodes.map((n) => [n.id, nodeTitle(n)] as const)
+  const counts = new Map<string, number>()
+  for (const [, t] of base) counts.set(t, (counts.get(t) ?? 0) + 1)
+  const taken = new Set(base.map(([, t]) => t))
+  const seen = new Map<string, number>()
+  const out = new Map<string, string>()
+  for (const [id, t] of base) {
+    if ((counts.get(t) ?? 0) < 2) { out.set(id, t); continue }
+    let k = seen.get(t) ?? 0
+    let label: string
+    do { k += 1; label = `${t} ${k}` } while (taken.has(label))
+    seen.set(t, k)
+    taken.add(label)
+    out.set(id, label)
+  }
+  return out
+}
+
 /** 선의 낭독 이름 — 「‘의도에 따라’에서 ‘주문’으로」 꼴(단계 이름 기준). 갈래가 있으면 「‘의도에 따라’의 ‘있음’ 갈래에서 ‘주문’으로」. */
-export function edgeAriaLabel(graph: FlowGraph, e: FlowEdgeJson): string {
-  const name = (id: string) => { const n = graph.nodes.find((x) => x.id === id); return n ? nodeTitle(n) : id }
+export function edgeAriaLabel(graph: FlowGraph, e: FlowEdgeJson, titles: Map<string, string> = displayTitles(graph)): string {
+  const name = (id: string) => titles.get(id) ?? id
   const handle = e.handle && e.handle !== DEFAULT_HANDLE ? e.handle : null
-  return handle ? `‘${name(e.from)}’의 ‘${handleLabel(handle)}’ 갈래에서 ‘${name(e.to)}’으로` : `‘${name(e.from)}’에서 ‘${name(e.to)}’으로`
+  const to = name(e.to)
+  return handle ? `‘${name(e.from)}’의 ‘${handleLabel(handle)}’ 갈래에서 ‘${to}’${euro(to)}` : `‘${name(e.from)}’에서 ‘${to}’${euro(to)}`
 }
 
 export function errorsByNode(errors: FlowError[]): Map<string, FlowError[]> {

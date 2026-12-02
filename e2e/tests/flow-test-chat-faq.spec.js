@@ -15,7 +15,7 @@ async function openShopFlow(page) {
   await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
   await page.setViewportSize({ width: 1600, height: 900 })
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
-  const aside = page.locator('aside[aria-label="단계 설정"]')
+  const aside = page.locator('aside#editor-panel')
   await aside.getByRole('tab', { name: '시험 대화' }).click()
   return aside
 }

@@ -36,7 +36,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await page.reload()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
-    const aside = page.locator('aside[aria-label="단계 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요, 견적이 궁금해요')
     await aside.getByRole('button', { name: '보내기' }).click()
@@ -55,7 +55,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await expect(log.getByText('초안 답변', { exact: true })).toBeVisible()
     await expect(log.getByText('1/1').first()).toBeVisible() // Fake LLM 이 보고한 토큰
     await expect(log.getByText('$0.0000').first()).toBeVisible() // Fake LLM 모델명이 단가표에 있어 비용이 계산된다(#85)
-    await expect(log.getByText('단가 모름')).toHaveCount(0)
+    await expect(log.getByText('금액 미포함')).toHaveCount(0)
     await expect(log.getByText(/세션 합계/)).toBeVisible()
     expect(await log.innerText()).not.toContain('__flow_finish__')
 
@@ -92,7 +92,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
     // 저장된 판단 기록에서 복원(#85)
-    const aside = page.locator('aside[aria-label="단계 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '판단 기록' }).click()
     await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/^대화 \d$/)).toHaveCount(2)
     await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/세션 합계/)).toBeVisible()

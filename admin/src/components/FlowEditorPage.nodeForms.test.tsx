@@ -223,7 +223,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     expect(screen.getByText(para(/등록된 비밀:.*shop_key/))).toBeInTheDocument()
   })
 
-  it('HTTP 도구: 서버 검증 오류(url·save 경로)를 해당 필드 아래에, unknown_secret 은 단계 오류로 보인다', async () => {
+  it('HTTP 도구: 서버 검증 오류(url·save 경로)를 해당 필드 아래에, 등록되지 않은 비밀은 단계 오류로 보이고 코드 식별자는 글로 나오지 않는다(#538)', async () => {
     const errors: FlowError[] = [
       { node_id: 'http1', code: 'invalid_config', message: 'url: Value error, url의 호스트는 고정해야 합니다; save: Value error, save \'x\': 경로 형식 오류' },
       { node_id: 'http1', code: 'unknown_secret', message: '등록되지 않은 비밀: nope' },
@@ -233,7 +233,8 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     await pick('주문 조회')
     expect(await screen.findByText(/호스트는 고정해야 합니다/)).toBeInTheDocument()
     expect(screen.getByText(/경로 형식 오류/)).toBeInTheDocument()
-    expect(screen.getAllByText(/unknown_secret/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/등록되지 않은 비밀: nope/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/unknown_secret/)).toBeNull()
   })
 
   it('HTTP 도구: 역할이 admin 이 아니면 읽기 전용이다', async () => {
@@ -266,12 +267,12 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('분류')
-    await userEvent.click(await screen.findByRole('tab', { name: '고급' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'JSON' }))
     const box = screen.getByLabelText('설정(JSON)')
     fireEvent.change(box, { target: { value: '{"labels":["x"]}' } })
     await userEvent.click(screen.getByRole('button', { name: '설정 적용' }))
     await waitFor(() => expect(lastConfig(fake, 'cls1')).toEqual({ labels: ['x'] }))
-    await userEvent.click(screen.getByRole('tab', { name: '폼' }))
+    await userEvent.click(screen.getByRole('tab', { name: '양식' }))
     expect(screen.getByLabelText('분류 라벨')).toHaveValue('x')
   })
 

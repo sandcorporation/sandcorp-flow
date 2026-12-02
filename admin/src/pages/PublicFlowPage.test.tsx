@@ -49,7 +49,7 @@ describe('PublicFlowPage — 공개 흐름 보기', () => {
     expect(container.querySelectorAll('.react-flow__node.draggable').length).toBe(0) // 넓은 폭에서도 끌기 없음
     expect(container.querySelectorAll('.react-flow__handle.connectable').length).toBe(0)
     expect(screen.queryByRole('button', { name: 'AI 답변' })).toBeNull() // 팔레트 없음
-    const tabs = within(screen.getByRole('complementary', { name: '단계 설정' })).getAllByRole('tab').map((t) => t.textContent)
+    const tabs = within(screen.getByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).getAllByRole('tab').map((t) => t.textContent)
     expect(tabs).not.toContain('시험 대화')
     expect(tabs).not.toContain('판단 기록')
     expect(screen.queryByRole('button', { name: /저장|배포/ })).toBeNull()
@@ -85,7 +85,7 @@ describe('PublicFlowPage — 공개 흐름 보기', () => {
     fakeFlowsApi({ graph: GRAPH, public: { sandcorp: HEAD } })
     renderPublic()
     fireEvent.click((await findCard('ai1')))
-    const aside = screen.getByRole('complementary', { name: '단계 설정' })
+    const aside = screen.getByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
     expect(await within(aside).findByDisplayValue('친절하게')).toHaveAttribute('readonly')
     expect(within(aside).queryByRole('button', { name: /단계 삭제/ })).toBeNull()
   })
