@@ -8,6 +8,8 @@ on:
   pull_request:
     # staging은 기능을 모으는 갈래라 검사하지 않는다(#367) — 회귀는 staging→main PR의 전체 검사가 맡는다.
     branches-ignore: [staging]
+  # 손으로 돌린다(#520) — PR 없이 갈래 하나에 검사를 돌려 캐시 적중 같은 것을 본다. 쓰기 권한이 있어야 부를 수 있다.
+  workflow_dispatch:
   # main push에서는 release.yml이 workflow_call로 부른다(#340) — 통과해야 이미지·production 승격으로 간다.
   # 그때 github.event_name은 부른 쪽의 push다.
   workflow_call:
