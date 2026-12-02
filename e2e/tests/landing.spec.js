@@ -23,7 +23,9 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
   await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
   await expect(page.getByRole('link', { name: /^내 조직 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
-  await expect(page.getByRole('region', { name: '요금' })).toContainText('가입 전 체험 20번') // #470·#510
+  const fee = page.getByRole('region', { name: '요금' }) // #470·#510·#551
+  await expect(fee).toContainText('출시 때 안내')
+  await expect(fee).toContainText('200번(가입 때 한 번)')
   await expect(page.getByRole('link', { name: /도입이 궁금하면 문의/ })).toHaveAttribute('href', 'https://sandcorp.co.kr/#home-inquiry')
   // Made by Sandcorp(#288): 서버 HTML 사전 삽입분은 마운트 때 걷히고 React 푸터의 링크 하나만 남는다.
   const madeBy = page.getByRole('link', { name: 'Made by Sandcorp' })
@@ -81,3 +83,17 @@ for (const [name, url] of [['landing', LANDING], ['terms', `${WIDGET_URL}/embed/
     await shot(page, `${name}-dark-390`)
   })
 }
+
+test('랜딩 요금: 390폭에서 ⓘ 를 눌러 시험 대화 차감 안내를 연다(#551)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(LANDING)
+  const fee = page.getByRole('region', { name: '요금' })
+  const tip = fee.getByText('시험 대화도 이 횟수에서 차감됩니다')
+  await expect(tip).toBeHidden()
+  await fee.getByLabel('무료 AI 대화 차감 안내').click()
+  await expect(tip).toBeVisible()
+  if (SHOTS) {
+    fs.mkdirSync(SHOTS, { recursive: true })
+    await fee.screenshot({ path: path.join(SHOTS, 'landing-fee-390.png') })
+  }
+})

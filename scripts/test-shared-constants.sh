@@ -4,7 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CHECKS=(
-  "PRICING_NOTICE admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+  "SERVICE_FEE admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+  "TEST_CHAT_DEDUCT_TIP admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
+  "PRICING_ROWS admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
   "TRY_TURNS admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
   "TRIAL_TURNS admin/src/lib/pricing.ts widget/src/landing/pricing.ts"
 )
@@ -16,8 +18,8 @@ BACKEND=(
 rc=0
 for c in "${CHECKS[@]}"; do
   read -r name a b <<<"$c"
-  la="$(grep -E "^export const $name = " "$a" || true)"
-  lb="$(grep -E "^export const $name = " "$b" || true)"
+  la="$(grep -E "^export const $name(: [^=]+)? = " "$a" || true)"
+  lb="$(grep -E "^export const $name(: [^=]+)? = " "$b" || true)"
   if [ -z "$la" ] || [ "$la" != "$lb" ]; then
     echo "✗ $name 이 두 파일에서 다르거나 없다:" >&2
     echo "  $a: $la" >&2
@@ -27,7 +29,7 @@ for c in "${CHECKS[@]}"; do
 done
 for c in "${BACKEND[@]}"; do
   read -r name setting <<<"$c"
-  front="$(grep -E "^export const $name = " widget/src/landing/pricing.ts | sed -E 's/.*= *([0-9]+).*/\1/' || true)"
+  front="$(grep -E "^export const $name(: [^=]+)? = " widget/src/landing/pricing.ts | sed -E 's/.*= *([0-9]+).*/\1/' || true)"
   back="$(grep -E "^$setting = int\(os\.environ\.get\(\"$setting\", \"[0-9]+\"\)\)" backend/config/settings/base.py | sed -E 's/.*, *"([0-9]+)".*/\1/' || true)"
   if [ -z "$front" ] || [ "$front" != "$back" ]; then
     echo "✗ $name($front) 이 서버 설정 $setting 기본값($back)과 다르거나 없다" >&2
