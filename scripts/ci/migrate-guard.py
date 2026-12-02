@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# 사본(#320): 원본은 비공개 jenkins-shared resources/sandcorp/migrate-guard.py(162f49a). 원본을 고치면 함께 맞춘다.
+# 사본(#320, #455): 원본 커밋 162f49a. 원본을 먼저 고치고 scripts/ci/sync-migrate-guard.sh 로 받는다 — 여기서 손으로 고치면 시험이 실패한다.
+# 사본-본문 sha256: 970a59d94d5842d8106be7c8fff85aeda1d8d6503653604e2f9f6ee2457c4374
 """파괴적 Django migration 검사 — PR에서 새로 생긴 migration 파일을 받아, 옛 코드와 호환되지 않는 연산이 있으면 실패한다.
 
     python3 migrate-guard.py <migration 파일>...      (보통은 migrate-guard.sh <기준 rev> 가 새 파일을 골라 부른다)

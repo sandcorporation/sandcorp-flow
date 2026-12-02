@@ -51,6 +51,7 @@ if want lint; then
   bash scripts/test-runtime-config.sh
   bash scripts/test-compose-project.sh
   bash scripts/ci/promote_test.sh
+  bash scripts/ci/test-migrate-guard-copy.sh
   bash scripts/ci/test-actions-only-pipeline.sh
   lap ①
 fi
