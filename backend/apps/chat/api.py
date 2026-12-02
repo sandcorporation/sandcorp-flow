@@ -86,7 +86,8 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
                  for m in ChatMessage.objects.filter(session=session).order_by("created_at")]
     )()
     stream_kwargs: dict[str, Any]
-    if existing:
+    # 메시지가 없어도 사람이 맡은 상담이면 그 상태를 싣는다(#585) — 위젯은 history(빈 목록 포함)가 있는 connected 에서 읽는다.
+    if existing or session.is_hitl:
         stream_kwargs = {"history": existing, "is_hitl": session.is_hitl}
         if session.is_hitl:
             stream_kwargs["agent_joined"] = await sync_to_async(_agent_joined)(session)
