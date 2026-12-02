@@ -65,7 +65,6 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
-      VITE_ACCOUNT_URL: https://auth.example.test/account  # 개발용 가짜 계정 화면 주소(#465)
       HOME: /tmp
       npm_config_cache: /tmp/.npm
     ports:
@@ -86,6 +85,7 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
+      VITE_ACCOUNT_URL: https://auth.example.test/account  # 개발용 가짜 계정 화면 주소(#465·#512) — 읽는 쪽은 admin(api.ts)이다
       HOME: /tmp
       npm_config_cache: /tmp/.npm
     ports:

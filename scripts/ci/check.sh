@@ -45,6 +45,8 @@ if want lint; then
   bash scripts/lint-fixed-waits.sh
   bash scripts/test-lint-fixed-waits.sh
   bash scripts/test-shared-constants.sh
+  bash scripts/test-vite-env.sh
+  bash scripts/test-test-vite-env.sh
   if [ -e backend/tests/mcp_golden/.record ]; then  # 골든 다시 기록 표식 — 켜져 있으면 골든 단언이 쓰기만 하고 통과한다
     echo "backend/tests/mcp_golden/.record 가 있다 — 지우고 다시 돌린다" >&2; exit 1
   fi
