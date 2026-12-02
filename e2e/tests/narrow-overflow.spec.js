@@ -197,7 +197,7 @@ async function scrolledAncestors(page) {
 }
 for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱', { width: 1280, height: 720 }]]) {
   for (const short of [false, true]) {
-    test(`사람 상담 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }) => {
+    test(`사람 상담 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }, testInfo) => {
       await page.setViewportSize(size)
       await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
       await mockApi(page)
@@ -215,7 +215,7 @@ for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱
         await page.screenshot({ path: path.join(SHOTS, `${process.env.SHOT_TAG || 'after'}-hitl-${name}-${short ? 'short' : 'long'}.png`) })
       }
       const scrolled = await scrolledAncestors(page)
-      if (SHOTS) console.log('SCROLLED', name, short ? 'short' : 'long', JSON.stringify(scrolled))
+      if (SHOTS) await testInfo.attach(`scrolled-${name}-${short ? 'short' : 'long'}`, { body: JSON.stringify(scrolled), contentType: 'application/json' })
       expect(scrolled).toEqual([])
       await expect(page.getByRole('heading', { name: /상담 콘솔/ })).toBeInViewport()
     })
