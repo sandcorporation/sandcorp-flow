@@ -65,7 +65,6 @@ services:
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
-      VITE_ACCOUNT_URL: https://auth.example.test/account  # 개발용 가짜 계정 화면 주소(#465)
       HOME: /tmp
       npm_config_cache: /tmp/.npm
     ports:
@@ -83,9 +82,11 @@ services:
       - ./admin:/app
       - admin_node_modules:/app/node_modules
       - ./e2e/tests/narrow-routes.json:/e2e/narrow-routes.json:ro  # 390폭 넘침 e2e 라우트 목록 일치 시험(#90)
+      - ./widget/src:/widget/src:ro  # 낱말 검사가 위젯·랜딩 소스도 읽는다(#515, admin/src/koreanLabelsSource.test.ts)
     command: sh -c "npm install && npm run dev"
     environment:
       VITE_PROXY_TARGET: http://api:8000
+      VITE_ACCOUNT_URL: https://auth.example.test/account  # 개발용 가짜 계정 화면 주소(#465·#512) — 읽는 쪽은 admin(api.ts)이다
       HOME: /tmp
       npm_config_cache: /tmp/.npm
     ports:

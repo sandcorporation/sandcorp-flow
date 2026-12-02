@@ -63,6 +63,64 @@ spec response.spec.js <<'EOT'
 EOT
 expect_exit 'waitForResponse 를 await 한 뒤 reload 는 통과' 0 "$tmp/response.spec.js"
 
+spec debug.e2e.spec.js <<'EOT'
+  console.log('[metrics]', 1)
+EOT
+expect_exit 'e2e 시험의 console.log 는 실패(#514)' 1 "$tmp/debug.e2e.spec.js"
+
+spec never-awaited.spec.js <<'EOT'
+  const done = page.waitForResponse((r) => r.url().includes('/save'))
+  await page.getByRole('button', { name: '저장' }).click()
+  await page.reload()
+EOT
+expect_exit '약속을 만들기만 하고 await 하지 않은 채 reload 는 실패(#514)' 1 "$tmp/never-awaited.spec.js"
+
+spec made-after.spec.js <<'EOT'
+  await page.getByRole('button', { name: '저장' }).click()
+  const done = page.waitForResponse((r) => r.url().includes('/save'))
+  await page.reload()
+EOT
+expect_exit '클릭 뒤에 약속을 만들기만 하고 reload 는 실패(#514)' 1 "$tmp/made-after.spec.js"
+
+spec late-listener.spec.js <<'EOT'
+  await page.getByRole('button', { name: '저장' }).click()
+  const done = page.waitForResponse((r) => r.url().includes('/save'))
+  await done
+  await page.reload()
+EOT
+expect_exit '클릭 뒤에 건 리스너를 await 해도 reload 는 실패(#514)' 1 "$tmp/late-listener.spec.js"
+
+spec late-inline.spec.js <<'EOT'
+  await page.getByRole('button', { name: '저장' }).click()
+  await page.waitForResponse((r) => r.url().includes('/save'))
+  await page.reload()
+EOT
+expect_exit '클릭 뒤에 곧바로 거는 waitForResponse 도 reload 는 실패(#514)' 1 "$tmp/late-inline.spec.js"
+
+spec all-inline.spec.js <<'EOT'
+  await Promise.all([page.waitForResponse((r) => r.url().includes('/save')), page.getByRole('button', { name: '저장' }).click()])
+  await page.reload()
+EOT
+expect_exit '한 줄 Promise.all 로 같이 건 약속은 통과(#514)' 0 "$tmp/all-inline.spec.js"
+
+spec all-multi.spec.js <<'EOT'
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/save')),
+    page.getByRole('button', { name: '저장' }).click(),
+  ])
+  await page.reload()
+EOT
+expect_exit '여러 줄 Promise.all 로 같이 건 약속은 통과(#514)' 0 "$tmp/all-multi.spec.js"
+
+spec other-var.spec.js <<'EOT'
+  const done = page.waitForResponse((r) => r.url().includes('/save'))
+  const other = fetchThing()
+  await page.getByRole('button', { name: '저장' }).click()
+  await other
+  await page.reload()
+EOT
+expect_exit '다른 변수를 await 해도 걸어 둔 약속을 기다린 게 아니면 reload 는 실패(#514)' 1 "$tmp/other-var.spec.js"
+
 spec settled.spec.js <<'EOT'
   await page.getByRole('button', { name: '저장' }).click()
   await settled(page)

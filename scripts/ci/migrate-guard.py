@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# 사본(#320, #455): 원본 커밋 162f49a. 원본을 먼저 고치고 scripts/ci/sync-migrate-guard.sh 로 받는다 — 여기서 손으로 고치면 시험이 실패한다.
-# 사본-본문 sha256: 970a59d94d5842d8106be7c8fff85aeda1d8d6503653604e2f9f6ee2457c4374
+# 사본(#320, #455): 원본 커밋 162f49a. 원본을 먼저 고치고 scripts/ci/sync-migrate-guard.sh 로 받는다 — 여기서 손으로 고치면 시험이 실패한다(내부 이름은 받을 때 일반 낱말로 치환한다).
+# 사본-본문 sha256: c6ae9ad7b8b2e58cce9d0c5684199cc35deeffcfc72ef90431059712420e54ec
 """파괴적 Django migration 검사 — PR에서 새로 생긴 migration 파일을 받아, 옛 코드와 호환되지 않는 연산이 있으면 실패한다.
 
     python3 migrate-guard.py <migration 파일>...      (보통은 migrate-guard.sh <기준 rev> 가 새 파일을 골라 부른다)
@@ -16,7 +16,7 @@
   SeparateDatabaseAndState 는 database_operations 만 본다.
 
 통과 표시: 파일 어디든 `# sandcorp: destructive-ok — <이유>` 한 줄(이유 필수, 구분자 — · - · :).
-뜻은 「코드에서 이미 안 쓰게 한 배포가 끝났다」(expand/contract 의 contract 단계) — jenkins-shared README.
+뜻은 「코드에서 이미 안 쓰게 한 배포가 끝났다」(expand/contract 의 contract 단계) — 공용 CI 저장소 README.
 
 종료 코드: 0 통과 · 1 파괴적 연산(또는 읽지 못한 파일) · 2 사용법. python 3.8+ 표준 라이브러리만 쓴다(맥 노드 3.9).
 """
@@ -293,7 +293,7 @@ def main(argv: List[str]) -> int:
             "  1) 코드에서 그 열·표를 안 쓰게 하는 PR 을 배포한다(스키마는 그대로, 새 열은 null 가능·db_default 로).\n"
             "     null 불가 새 열은 db_default 를 주거나, null=True 로 먼저 더해 배포한 뒤 다음 PR 에서 null 불가로 바꾼다(그때 표시를 단다).\n"
             "  2) 그 배포가 끝난 뒤의 PR 에서 지우기·바꾸기 migration 에 `# sandcorp: destructive-ok — <이유>` 를 단다.\n"
-            "  자세히: https://github.com/sandcorporation/jenkins-shared#파괴적-migrate-검사"
+            "  자세히: 공용 CI 저장소 README 「파괴적 migrate 검사」"
         )
         return 1
     return 0
