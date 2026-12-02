@@ -74,7 +74,7 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     escalations = [{ ...base, id: 'e1', session_id: 's1', status: 'pending', visitor_id: anon('53272') }]
     sessions = [session({ session_id: 's1', visitor_id: anon('53272'), active: false })]
     renderConsole()
-    const card = await screen.findByRole('article', { name: /^손님 · 21:50\s*,\s*대기 중\s*,\s*자리 비움$/ })
+    const card = await screen.findByRole('article', { name: /^손님 · 21:50\s+대기 중\s+자리 비움$/ })
     expect(card).toHaveTextContent('손님 · 21:50')
     expect(screen.queryByText(/anon-/)).toBeNull()
   })

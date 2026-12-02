@@ -19,7 +19,7 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
   it('체험 중이면 남은 대화를 알리고 관리자에게 키 넣는 곳을 잇는다', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 37, limit: 200 })
     renderBanner()
-    expect(await screen.findByRole('status')).toHaveTextContent('남은 무료 대화 37/200번')
+    expect(await screen.findByRole('status')).toHaveTextContent('체험 · 무료 37/200번')
     expect(screen.getByRole('link', { name: 'AI 모델 키 넣기' })).toHaveAttribute('href', '/tenant/config?section=ai')
   })
 

@@ -11,7 +11,7 @@ const esc = (id: string, sessionId: string, status: string, createdMinutesAgo = 
   id, session_id: sessionId, trigger_type: 'ai', reason: `사유 ${id}`, status, claimed_by_me: status === 'claimed', created_at: minutesAgo(createdMinutesAgo),
 })
 const sess = (sessionId: string, lastMinutesAgo: number) => ({
-  session_id: sessionId, visitor_id: `v-${sessionId}`, is_hitl: true, escalation_status: '', active: false,
+  session_id: sessionId, visitor_id: `v-${sessionId}`, is_hitl: true, escalation_status: '', active: true,
   created_at: minutesAgo(400), last_activity: minutesAgo(lastMinutesAgo),
 })
 

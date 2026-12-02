@@ -7,6 +7,7 @@ import { readDraft } from '@/lib/flowEditorBackend'
 import { shortTemplate, templateId, tryFailureText } from '@/lib/tryTemplates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 /** 검색 색인에서 뺀다(ADR-0032 Q4): 크롤러가 이 주소를 따라와도 세션을 만들지 못하게 robots 메타를 이 페이지에만 둔다. */
 function useNoIndex() {
@@ -26,6 +27,7 @@ function useNoIndex() {
  */
 export default function TrySignupPage() {
   useNoIndex()
+  useDocumentTitle('체험 가입')
   const [params] = useSearchParams()
   const short = params.get('template')
   const template = templateId(short)

@@ -19,6 +19,12 @@ Sandcorp Flow(`flow.sandcorp.co.kr`)는 옛 Embed Chat을 넓힌 셀프 가입 S
 | 지식그래프 | 지식 | 메뉴·문서 화면. 단계 이름은 「지식 검색」 |
 | HTTP 도구 | 외부 연결 | 편집기 팔레트·단계 설명 |
 | JSON (단계 설정 탭) | 원본 | |
+| Memory (손님 기억) | 기억 | 손님 상세의 「기억」·표 머리는 「항목」「값」(#605) |
+| 세션 (대화 기록) | 대화 | 손님 상세의 「대화」 목록은 시작 시각으로 가른다. 세션 id 는 화면에 없다 |
+| fact·feature·document (지식 낱말 종류) | 사실·특징·문서 | 지식 화면. 표에 없는 종류는 받은 그대로 |
+| API 키 (조직의 서버 연동 키) | 서버 연동 키 | 설정의 「서버 연동 키 재발급」. AI 모델 쪽 「OpenAI API 키」 같은 공급자 키는 그대로 |
+| 상담 콘솔 (화면 이름) | 사람 상담 | 메뉴·화면 제목·탭 제목이 같은 낱말 |
+| 임베딩·챗 (모델 줄) | 지식 등록·답변 | 설정 AI 요약 줄 |
 
 ## Actors
 
@@ -29,7 +35,7 @@ Sandcorp Flow(`flow.sandcorp.co.kr`)는 옛 Embed Chat을 넓힌 셀프 가입 S
 챗봇을 자기 사이트에 embed해서 쓰는 B2B 계약 고객사. 자기 RAG Knowledge Base, Visitor Memory를 어드민 페이지에서 직접 관리. `Tenant.name`은 표시명이며 다른 조직과 겹쳐도 된다(#402 — 서비스 전체 유일은 Slug만, 같은 이름은 화면에서 Slug로 구분한다). 로그인에는 쓰지 않는다 — 고객은 sandcorp-auth로 로그인하고 Membership으로 조직에 들어온다. 공개 챗봇 URL용 Slug와는 별개다.
 
 **Tenant Admin / Tenant Member**
-Membership의 권한 등급. **Tenant Admin**은 조직 내 모든 권한을 가진다(팀원 관리·TENANT_KEY 회전·Slug 변경 포함). **Tenant Member**는 일상 운영 권한 전체를 가지되 *조직 단위·되돌리기 어려운* 행위는 제외한다 — 팀원 관리, TENANT_KEY 회전, Slug 변경, 흐름 편집·배포, Provider 키·base_url·모델과 웹훅 주소(시스템 프롬프트·상담 문구는 Member도 고친다). 권한 검사는 역할이 아니라 **Permission** 단위로 이뤄지며, 역할은 그 권한 집합의 프리셋이다(추후 세분화 여지). 한 조직은 항상 최소 1명의 활성 Tenant Admin을 유지한다(마지막 Admin은 비활성화·강등 불가 — lockout 방지).
+Membership의 권한 등급. **Tenant Admin**은 조직 내 모든 권한을 가진다(팀원 관리·TENANT_KEY 회전·Slug 변경 포함). **Tenant Member**는 일상 운영 권한 전체를 가지되 *조직 단위·되돌리기 어려운* 행위는 제외한다 — 팀원 관리, TENANT_KEY 회전, Slug 변경, 흐름 편집·배포, Provider 키·base_url·모델과 웹훅 주소, 그리고 설정·팀원 화면 자체(팀원 메뉴에 없는 화면은 주소로 열어도 서버가 403 — #611. 시스템 프롬프트·상담 문구는 MCP `update_settings` 로 Member도 고친다). 권한 검사는 역할이 아니라 **Permission** 단위로 이뤄지며, 역할은 그 권한 집합의 프리셋이다(추후 세분화 여지). 한 조직은 항상 최소 1명의 활성 Tenant Admin을 유지한다(마지막 Admin은 비활성화·강등 불가 — lockout 방지).
 _Avoid_: Operator(플랫폼 운영자 — Tenant 외부); "관리자"만으로 Operator/Tenant Admin 혼용 금지
 
 **Permission**

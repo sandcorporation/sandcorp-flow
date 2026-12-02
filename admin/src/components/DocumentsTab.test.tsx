@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import DocumentsTab from './DocumentsTab'
+import { deferred } from '../deferred'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -25,22 +26,22 @@ const fileInput = () => document.getElementById('file-upload') as HTMLInputEleme
 async function uploadFile() {
   render(<DocumentsTab />)
   // accept 는 파일 고르기 창의 거름일 뿐이라(「모든 파일」로 뚫린다) 그 상황을 그대로 만든다.
+  // 파일을 고르면 바로 올라간다 — 이름 칸·「업로드」 단추를 거치지 않는다(#609)
   await userEvent.setup({ applyAccept: false }).upload(fileInput(), new File(['x'], 'a.docx', { type: 'application/msword' }))
-  await userEvent.click(screen.getByTestId('upload-confirm'))
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('문서 업로드 실패', () => {
-  it('지원하지 않는 형식이면 한국어 alert를 보이고 폼을 그대로 둔다', async () => {
+  it('지원하지 않는 형식이면 한국어 alert를 보이고 「문서 올리기」는 다시 눌린다', async () => {
     stubServer({ upload: () => json({ detail: 'Unsupported file type: application/msword' }, 400) })
     await uploadFile()
     expect(await screen.findByRole('alert')).toHaveTextContent('지원하지 않는 형식입니다')
     expect(screen.getByRole('alert')).toHaveTextContent('a.docx')
-    expect(screen.getByTestId('upload-label-input')).toHaveValue('a.docx')
-    expect(screen.getByTestId('upload-confirm')).toBeEnabled()
-    expect(screen.getByTestId('upload-confirm')).toHaveTextContent('업로드')
-    expect(screen.getByTestId('upload-confirm')).not.toHaveTextContent('업로드 중')
+    const pick = screen.getByRole('button', { name: '문서 올리기' })
+    expect(pick).not.toHaveAttribute('aria-disabled')
+    expect(pick).not.toHaveTextContent('올리는 중')
+    expect(screen.queryByTestId('upload-confirm')).toBeNull()
   })
 
   it('코드가 앞에 붙은 서버 문구는 코드를 떼고 보인다', async () => {
@@ -50,13 +51,14 @@ describe('문서 업로드 실패', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('try_restricted')
   })
 
-  it('detail이 없는 실패는 기본 문구를 보이고, 취소하면 alert가 사라진다', async () => {
-    stubServer({ upload: () => json({}, 500) })
+  it('detail이 없는 실패는 기본 문구를 보이고, 같은 파일을 다시 골라 올릴 수 있다', async () => {
+    let attempts = 0
+    stubServer({ upload: () => { attempts += 1; return attempts === 1 ? json({}, 500) : json(doc('new', 'pending'), 201) } })
     await uploadFile()
     expect(await screen.findByRole('alert')).toHaveTextContent('문서를 업로드하지 못했습니다.')
-    await userEvent.click(screen.getByRole('button', { name: '취소' }))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('upload-modal')).not.toBeInTheDocument()
+    await userEvent.setup({ applyAccept: false }).upload(fileInput(), new File(['x'], 'a.docx', { type: 'application/msword' }))
+    await vi.waitFor(() => expect(attempts).toBe(2))
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 })
 
@@ -94,11 +96,18 @@ describe('문서 업로드 키보드 진입(#396)', () => {
     expect(picker).toHaveBeenCalledTimes(2)
   })
 
-  it('파일을 고른 뒤의 레이블 칸에 이름이 있다', async () => {
-    stubServer()
+  it('파일을 고르면 이름 칸 없이 파일 이름으로 한 번에 올라간다(#609)', async () => {
+    let sent: FormData | null = null
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { sent = init.body as FormData; return json(doc('new', 'pending'), 201) }
+      return url.endsWith('/documents/') ? json([]) : json({ freshness: 'fresh' })
+    }))
     render(<DocumentsTab />)
     await userEvent.upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
-    expect(screen.getByRole('textbox', { name: /문서 이름/ })).toHaveValue('a.txt')
+    await vi.waitFor(() => expect(sent).not.toBeNull())
+    expect(sent!.get('name')).toBe('a.txt')
+    expect(screen.queryByRole('textbox', { name: /문서 이름$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '업로드' })).toBeNull()
   })
 
   it('레이블 수정 칸에 이름이 있다', async () => {
@@ -141,13 +150,6 @@ describe('문서 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', ()
 })
 
 describe('문서 업로드 — 초점(#475)', () => {
-  it('파일을 고르면 초점·낭독이 레이블 칸으로 간다(Tab 을 더 누르지 않는다)', async () => {
-    stubServer()
-    render(<DocumentsTab />)
-    fileInput().focus() // 고르기 창이 닫히면 초점은 연 쪽에 남는다
-    fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'a.docx', { type: 'application/msword' })] } })
-    expect(await screen.findByTestId('upload-label-input')).toHaveFocus()
-  })
 
   it('업로드가 실패하면 초점이 body 로 빠지지 않고 실패 문구로 간다', async () => {
     stubServer({ upload: () => json({ detail: 'Unsupported file type: application/msword' }, 400) })
@@ -156,10 +158,20 @@ describe('문서 업로드 — 초점(#475)', () => {
     await vi.waitFor(() => expect(alert).toHaveFocus())
   })
 
-  it('업로드가 끝나면 카드가 사라져도 초점이 「문서 업로드」 단추로 돌아온다', async () => {
-    stubServer()
-    await uploadFile()
-    await vi.waitFor(() => expect(screen.queryByTestId('upload-modal')).toBeNull())
+  it('올리는 중에는 「문서 올리기」가 aria-disabled 로 초점을 지키고, 끝나면 초점이 단추로 돌아온다', async () => {
+    const gate = deferred<Response>()
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return gate.promise
+      return url.endsWith('/documents/') ? json([]) : json({ freshness: 'fresh' })
+    }))
+    render(<DocumentsTab />)
+    const pick = screen.getByRole('button', { name: '문서 올리기' })
+    pick.focus()
+    fireEvent.change(fileInput(), { target: { files: [new File(['x'], 'a.docx', { type: 'application/msword' })] } })
+    const busy = await screen.findByRole('button', { name: '올리는 중...' })
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(busy).not.toBeDisabled()
+    gate.resolve(json(doc('new', 'pending'), 201))
     await vi.waitFor(() => expect(screen.getByRole('button', { name: /문서 올리기/ })).toHaveFocus())
   })
 
@@ -203,16 +215,18 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     expect(container.textContent).not.toMatch(/제품명 표시|엔티티/)
   })
 
-  it('업로드 칸 이름은 「문서 이름」이고 설명은 ⓘ 단추의 툴팁이다(포커스 되는 단추, 설명으로 읽힘)', async () => {
-    liveServer({ docs: [], freshness: 'fresh' })
+  it('문서가 처리 중이면 지식 정리 상태·「다시 정리」는 숨고 문서 줄의 「처리 중」 하나만 보이며, 끝난 뒤 정리가 필요할 때만 나타난다(#609)', async () => {
+    const state = { docs: [doc('d1', 'processing')], freshness: 'stale' }
+    liveServer(state)
     render(<DocumentsTab />)
-    await userEvent.setup({ applyAccept: false, advanceTimers: vi.advanceTimersByTime }).upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
-    await screen.findByText('문서 이름')
-    const tip = screen.getByRole('button', { name: '문서 이름 설명' })
-    expect(tip).toHaveAccessibleDescription(/검색이 정확해집니다/)
-    act(() => tip.focus())
-    expect(tip).toHaveFocus()
-    expect(screen.getByRole('tooltip')).toHaveAttribute('data-open')
+    await screen.findByText('d1.txt')
+    expect(screen.getByText('처리 중')).toBeInTheDocument()
+    expect(screen.queryByTestId('graph-freshness')).toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+    state.docs = [doc('d1', 'ready')]
+    await poll()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
+    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
   })
 
   it('「다시 정리」 단추는 정리가 필요할 때만 있다 — 최신·정리 중에는 Tab 에 걸리지 않는다', async () => {

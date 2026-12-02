@@ -16,7 +16,7 @@ from pydantic import ConfigDict, Field
 from apps.flows.schema import JSON
 from apps.mcp.access import TenantArgs
 from apps.mcp.registry import JSONObject, ToolContext, ToolError, register
-from apps.tenants.config_rules import hours_changes_error, topic_scope_error
+from apps.tenants.config_rules import deploy_approval_error, hours_changes_error, topic_scope_error
 from apps.tenants.models import Tenant, TenantConfig
 from apps.tenants.permissions import FLOW_APPROVE, FLOW_PUBLIC_VIEW
 
@@ -68,6 +68,9 @@ def _apply(tenant: Tenant, changes: dict[str, object]) -> dict[str, JSON]:
     )
     if hours_problem:
         raise ToolError("invalid_settings", hours_problem)
+    approval_problem = deploy_approval_error(config, changes.get("deploy_requires_approval") if isinstance(changes.get("deploy_requires_approval"), bool) else None)
+    if approval_problem:
+        raise ToolError("invalid_settings", approval_problem)
     if diff:
         for field in diff:
             setattr(config, field, changes[field])

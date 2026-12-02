@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import ThemeToggle from './ThemeToggle'
 import { useIsNarrow } from '@/lib/useIsNarrow'
+import { personName } from '@/lib/personName'
+import { screenOf } from '@/lib/screenNames'
 
 export interface NavItem {
   to: string
@@ -43,14 +45,14 @@ export default function DashboardLayout({
   const narrow = useIsNarrow()
   // 탭 제목은 화면을 옮길 때마다 「<화면> · <조직 이름>」 — 낭독기가 화면 이동을 알린다(#572). 가장 긴 접두 일치가 이 화면이다.
   const { pathname } = useLocation()
-  const here = navItems.filter(i => pathname === i.to || pathname.startsWith(`${i.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]
+  const here = screenOf(pathname)
   useEffect(() => {
     const before = document.title
-    document.title = here ? `${here.label} · ${brand}` : brand
+    document.title = here ? `${here} · ${brand}` : brand
     return () => { document.title = before }
-  }, [here?.label, brand]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [here, brand]) // eslint-disable-line react-hooks/exhaustive-deps
   // 인증 서비스가 이름 앞에 붙여 보내는 「회원 」 머리말은 가게 주인에게도 어색하다 — 이름만 보인다(#497).
-  const who = user?.replace(/^회원\s+/, '')
+  const who = user ? personName(user) : user
   const [accountOpen, setAccountOpen] = useState(false)  // 넓은 폭의 계정 메뉴(내 계정·조직 바꾸기·모든 기기에서 로그아웃)
   const accountRef = useRef<HTMLDivElement>(null)
   const accountBtnRef = useRef<HTMLButtonElement>(null)

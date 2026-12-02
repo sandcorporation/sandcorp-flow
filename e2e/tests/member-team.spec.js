@@ -57,11 +57,17 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await expect(row).toContainText('팀원')
     await expect(row).toContainText('활성')
 
-    // 수락한 사람의 세션은 이 조직으로 열린다
+    // 수락한 사람의 세션은 이 조직으로 열린다 — 팀원은 메뉴에 없는 팀원·설정 화면을 주소로 열어도 막힌다(#611)
     const inviteePage = await page.context().newPage()
     await openMemberSession(inviteePage, ADMIN_URL, inviteeToken(), 'tenant/agents')
     await expect(inviteePage.getByText('E2E 고객사').first()).toBeVisible()
-    await expect(inviteePage.getByRole('row', { name: /E2E 관리자/ })).toBeVisible()
+    const h1 = inviteePage.getByRole('heading', { level: 1, name: '권한이 없습니다' })
+    await expect(h1).toBeFocused() // 키보드·낭독기가 제목에서 시작한다
+    await expect(inviteePage.getByRole('row', { name: /E2E 관리자/ })).toHaveCount(0)
+    await expect(inviteePage.getByRole('navigation').first().getByRole('link', { name: '팀원' })).toHaveCount(0)
+    const status = (path) => inviteePage.evaluate(async (p) => (await fetch(p, { headers: { Authorization: `Bearer ${sessionStorage.getItem('agent_access')}` } })).status, path)
+    expect(await status('/api/tenant/members/')).toBe(403) // 서버도 같은 일을 막는다
+    expect(await status('/api/tenant/config/')).toBe(403)
     await inviteePage.close()
 
   })

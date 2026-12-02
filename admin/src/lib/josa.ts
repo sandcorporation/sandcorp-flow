@@ -16,3 +16,6 @@ function batchim(word: string): number {
 
 /** 「‘이름’으로」·「‘이름’로」 의 조사 부분 — 이름 뒤에 붙인다. */
 export const euro = (word: string): '로' | '으로' => { const b = batchim(word); return b === 0 || b === 8 ? '로' : '으로' }
+
+/** 「v3이」·「배포가」 의 주격 조사 — 이름 뒤에 붙인다(받침 있으면 「이」, 없으면 「가」). */
+export const iga = (word: string): '이' | '가' => (batchim(word) === 0 ? '가' : '이')

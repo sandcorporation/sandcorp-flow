@@ -489,12 +489,12 @@ describe('ConfigTab — 주제 범위 제어', () => {
 })
 
 describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
-  it('Member는 Slug 변경·API 키 재발급 컨트롤을 보지 못한다', async () => {
+  it('Member는 Slug 변경·서버 연동 키 재발급 컨트롤을 보지 못한다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('member')
     renderConfig('security')
     expect(await screen.findByText('공개 주소 변경은 관리자만 할 수 있습니다.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /공개 주소 저장/ })).toBeNull()
-    expect(screen.queryByText('API 키 재발급')).toBeNull()
+    expect(screen.queryByText('서버 연동 키 재발급')).toBeNull()
   })
 
   it('요금 탭은 이용료·무료 대화 값을 보여 주고 이 조직의 남은 수는 머리 띠 몫이라 되풀이하지 않으며 저장 버튼은 없다 (#41·#551·#578)', async () => {
@@ -596,12 +596,12 @@ describe('ConfigTab — Provider·알림 주소 입력은 Admin 전용(#162)', (
   })
 })
 
-describe('ConfigTab — 새 API 키 복사 실패 (#387)', () => {
+describe('ConfigTab — 새 서버 연동 키 복사 실패 (#387)', () => {
   it('클립보드가 거부하면 실패 문구를 보이고 KEY를 선택해 둔다', async () => {
     mockConfig({ slug: 'myshop' })
     vi.mocked(api.resetTenantKey).mockResolvedValue({ new_tenant_key: 'new-key-123' } as any)
     renderConfig('security')
-    await userEvent.click(await screen.findByRole('button', { name: 'API 키 재발급' }))
+    await userEvent.click(await screen.findByRole('button', { name: '서버 연동 키 재발급' }))
     await userEvent.click(screen.getByRole('button', { name: /정말 재발급/ }))
     await screen.findByText('new-key-123')
     const user = userEvent.setup()

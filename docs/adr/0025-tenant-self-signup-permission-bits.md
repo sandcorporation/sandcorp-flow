@@ -33,6 +33,8 @@ Operator의 수동 프로비저닝 경로(create_tenant)는 **공존**한다.
 
 > **추가(#33)**: HTTP 도구용 `secrets.manage`(테넌트 비밀 만들기·교체·지우기)·`domains.manage`(허용 도메인 더하기·지우기)를 Admin 전용으로 더했다(Member = 전체 − 8종). 비밀은 외부 자격 증명이고 허용 도메인은 서버가 나가는 길을 넓히므로 흐름 편집과 같은 무게다. 비밀 이름·도메인 목록 읽기는 Member도 된다(값은 누구에게도 안 보인다).
 
+> **갱신(#611, 2026-12-03)**: 설정·팀원 화면은 팀원 메뉴에 없으므로 주소로 열어도 막는다 — `settings.access`(설정 화면의 읽기·쓰기 전체)를 Admin 전용으로 더하고(Member = 전체 − 13종), 팀원 목록 읽기는 `agents.manage` 로 막는다. 화면은 403 안내(`ForbiddenScreen`). 앞의 「시스템 프롬프트·환영 문구는 Member가 계속 고친다」는 HTTP 설정 화면이 아니라 MCP `update_settings` 로만 남는다. 메뉴와 권한을 같게 하라는 결정(10바퀴, 사슬 B).
+
 **D. Lockout 방지·복구.** 한 조직은 **항상 최소 1명의 활성 Admin**을 유지한다(마지막 Admin 비활성화·강등
 차단). **TENANT_KEY 인증 = Admin 등가**로 두어, 활성 Admin이 0이 되는 사고에도 TENANT_KEY로 새 Admin을
 만들어 복구하는 break-glass 채널을 유지한다.

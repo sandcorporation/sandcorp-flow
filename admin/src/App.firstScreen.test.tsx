@@ -26,7 +26,7 @@ describe('팀원 메뉴(#578)', () => {
   it('팀원 계정의 메뉴에는 설정·팀원이 없다', async () => {
     serve('member')
     render(<MemoryRouter initialEntries={['/tenant']}><App /></MemoryRouter>)
-    await screen.findByRole('heading', { level: 1, name: '상담 콘솔' })
+    await screen.findByRole('heading', { level: 1, name: '사람 상담' })
     const nav = screen.getAllByRole('navigation')[0]
     expect(within(nav).queryByRole('link', { name: '설정' })).toBeNull()
     expect(within(nav).queryByRole('link', { name: '팀원' })).toBeNull()
@@ -61,7 +61,7 @@ describe('고객 첫 화면(#544)', () => {
   it('팀원은 사람 상담 화면으로 간다 — 문서가 아니다', async () => {
     serve('member')
     render(<MemoryRouter initialEntries={['/tenant']}><App /></MemoryRouter>)
-    expect(await screen.findByRole('heading', { level: 1, name: '상담 콘솔' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '사람 상담' })).toBeInTheDocument()
     expect(within(document.body).queryByRole('heading', { name: '문서' })).toBeNull()
   })
 })

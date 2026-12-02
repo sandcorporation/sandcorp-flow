@@ -898,6 +898,11 @@
       },
       "FlowOut": {
         "properties": {
+          "carried_test_turns": {
+            "default": 0,
+            "title": "Carried Test Turns",
+            "type": "integer"
+          },
           "deployed_version": {
             "anyOf": [
               {
@@ -4360,6 +4365,18 @@
               }
             },
             "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

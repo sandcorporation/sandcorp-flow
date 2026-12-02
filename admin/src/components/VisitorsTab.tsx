@@ -15,6 +15,7 @@ import LoadError from './LoadError'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
+import { visitorListName } from '../lib/visitorLabel'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
@@ -39,12 +40,12 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
       {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
       {list.data?.length === 0 && <p className="text-xs text-muted-foreground">손님 없음</p>}
       {visitors.map(v => (
-        <button key={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
+        <button key={v.visitor_id} title={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
           className={cn(
             'mb-1 block w-full break-all rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent',
             selectedId === v.visitor_id && 'bg-accent font-medium',
           )}>
-          {v.visitor_id}
+          {visitorListName(v.visitor_id)}
         </button>
       ))}
     </div>
@@ -62,7 +63,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
   const filter = <div className="mb-1"><FlowFilter value={flowId} onChange={setFlowId} /></div>
   if (list.error) return <div>{filter}<LoadError message={list.error} onRetry={list.reload} /></div>
   if (!list.data) return <div>{filter}<p className="text-xs text-muted-foreground">불러오는 중...</p></div>
-  if (sessions.length === 0) return <div>{filter}<p className="text-xs text-muted-foreground">세션 없음</p></div>
+  if (sessions.length === 0) return <div>{filter}<p className="text-xs text-muted-foreground">대화 없음</p></div>
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -71,11 +72,11 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
         <button key={sess.session_id} onClick={() => onSelectSession(sess)}
           className="rounded-md border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            {sess.session_id.slice(0, 8)}…
+            {formatDateTime(sess.created_at)}
             {sess.is_hitl && <Badge variant="secondary" className="bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">사람 상담</Badge>}
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            <span data-testid="flow-name">{sess.flow_name ?? '—'}</span> · {formatDateTime(sess.created_at)}
+            <span data-testid="flow-name">{sess.flow_name ?? '—'}</span>
           </div>
         </button>
       ))}
@@ -95,7 +96,7 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   const [error, setError] = useState('')
 
   const handleDelete = async (memId: string) => {
-    const r = await runAction(() => deleteMemory(visitorId, memId), setError, { fallback: 'Memory를 삭제하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(() => deleteMemory(visitorId, memId), setError, { fallback: '기억을 삭제하지 못했습니다. 다시 시도하세요.' })
     if (r.ok) setMemories(m => m.filter(x => x.id !== memId))
   }
 
@@ -105,7 +106,7 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   }
 
   const handleUpdate = async (mem: MemoryOut) => {
-    const r = await runAction(() => updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value }), setError, { fallback: 'Memory를 저장하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(() => updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value }), setError, { fallback: '기억을 저장하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setMemories(m => m.map(x => x.id === mem.id ? r.value : x))
     setEditing(null)
@@ -113,14 +114,14 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
 
   if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
   if (!list.data) return <p className="text-xs text-muted-foreground">불러오는 중...</p>
-  if (memories.length === 0) return <p className="text-xs text-muted-foreground">Memory 없음</p>
+  if (memories.length === 0) return <p className="text-xs text-muted-foreground">기억 없음</p>
 
   return (
     <>
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
       <Table>
         <TableHeader>
-          <TableRow><TableHead>Key</TableHead><TableHead>Value</TableHead><TableHead>작업</TableHead></TableRow>
+          <TableRow><TableHead>항목</TableHead><TableHead>값</TableHead><TableHead>작업</TableHead></TableRow>
         </TableHeader>
         <TableBody>
           {memories.map(m => (
@@ -177,11 +178,11 @@ export default function VisitorsTab() {
           <p className="pt-10 text-center text-sm text-muted-foreground">왼쪽에서 손님을 선택하세요</p>
         ) : (
           <div>
-            <h4 className="mb-3 break-all text-sm font-semibold">{visitorId}</h4>
-            <Section title="세션 목록">
+            <h4 className="mb-3 break-all text-sm font-semibold" title={visitorId}>{visitorListName(visitorId)}</h4>
+            <Section title="대화">
               <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
             </Section>
-            <Section title="Memory">
+            <Section title="기억">
               {/* 손님마다 새 인스턴스 — 앞 손님의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}
               <MemoryEditor key={visitorId} visitorId={visitorId} />
             </Section>

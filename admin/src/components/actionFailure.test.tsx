@@ -107,7 +107,7 @@ describe('버튼 동작 실패 — 문구', () => {
     expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
   })
 
-  it('Memory 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
+  it('기억 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
     serve((url, method) => {
       if (method === 'DELETE') return json({}, 503)
       if (url.includes('/v1/memory/')) return json([{ id: 'm1', key: '이름', value: '홍길동' }])
@@ -118,7 +118,7 @@ describe('버튼 동작 실패 — 문구', () => {
     render(<MemoryRouter initialEntries={['/tenant/visitors/v1']}><Routes><Route path="/tenant/visitors/:visitorId" element={<VisitorsTab />} /></Routes></MemoryRouter>)
     await screen.findByText('홍길동')
     await userEvent.click(screen.getByRole('button', { name: '삭제' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Memory를 삭제하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('기억을 삭제하지 못했습니다')
     expect(screen.getByText('홍길동')).toBeInTheDocument()
   })
 

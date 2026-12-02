@@ -16,7 +16,7 @@ const base = { trigger_type: 'ai', reason: '도움 요청', created_at: '2026-06
 const pendingEsc = { ...base, id: 'e1', session_id: 's1', status: 'pending' }
 const mineEsc = { ...base, id: 'e1', session_id: 's1', status: 'claimed', claimed_by_me: true }
 const idleSession = {
-  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: false,
+  session_id: 's-idle', visitor_id: 'visIdle', is_hitl: false, escalation_status: '', active: true,
   created_at: '2026-06-22T00:00:00Z', last_activity: '2026-06-22T00:00:00Z',
 }
 
@@ -144,7 +144,7 @@ describe('대화 끝내기 뒤 초점(#504)', () => {
     await confirmEnd()
 
     await screen.findByText('진행 중인 상담이 없습니다.')
-    await waitFor(() => expect(screen.getByRole('heading', { name: '상담 콘솔' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('heading', { name: '사람 상담' })).toHaveFocus())
   })
 
   it('끝내기가 거절되면 누른 단추에 초점이 남는다', async () => {
@@ -217,7 +217,7 @@ describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다
     sources[0].onmessage?.({ data: JSON.stringify({ type: 'hitl_resolved' }) })
 
     await screen.findByText('진행 중인 상담이 없습니다.')
-    await waitFor(() => expect(screen.getByRole('heading', { name: '상담 콘솔' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('heading', { name: '사람 상담' })).toHaveFocus())
   })
 
   it('수락이 409(다른 상담원이 먼저 맡음)면 카드 안 안내 문구가 초점을 가진다', async () => {

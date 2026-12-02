@@ -8,6 +8,7 @@ import type { FlowOutDeployedVersion } from './flowOutDeployedVersion';
 import type { FlowOutEmbedPath } from './flowOutEmbedPath';
 
 export interface FlowOut {
+  carried_test_turns?: number;
   deployed_version: FlowOutDeployedVersion;
   embed_enabled: boolean;
   embed_key: string;

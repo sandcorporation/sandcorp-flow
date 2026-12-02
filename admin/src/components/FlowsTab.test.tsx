@@ -124,7 +124,9 @@ describe('FlowsTab — 배포 요청', () => {
     fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ({ requested_by_id: 'u-me', requested_by_name: '나' })], me })
     renderList()
     const region = within(await screen.findByRole('region', { name: '배포 요청' }))
-    expect(await region.findByRole('button', { name: '승인' })).toBeDisabled()
+    const approve = await region.findByRole('button', { name: '승인' })
+    expect(approve).toHaveAttribute('aria-disabled', 'true') // disabled 가 아니다 — 초점을 받아 이유를 듣는다(#603)
+    expect(approve).toHaveAccessibleDescription(/다른 관리자가 승인/)
     expect(region.getByText(/다른 관리자가 승인/)).toBeInTheDocument()
   })
 

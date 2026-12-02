@@ -17,11 +17,11 @@ export default function ClaimedNotice({ graph }: { graph: FlowGraph }) {
       <p><b>체험에서 옮긴 흐름</b> · 초안</p>
       {knowledge && (
         <p>
-          체험 예제 문서는 옮기지 않았어요.{' '}
+          체험 예제 문서는 옮기지 않았습니다.{' '}
           <Link to="/tenant/documents" className="underline decoration-primary decoration-2 underline-offset-4">지식 문서 올리기</Link>
         </p>
       )}
-      {demoApi && <p>외부 연결 단계가 예제용 <b>가짜 API</b>를 불러요. 배포 전 실제 주소로 바꾸세요.</p>}
+      {demoApi && <p>외부 연결 단계가 예제용 <b>가짜 API</b>를 부릅니다. 배포 전 실제 주소로 바꾸세요.</p>}
     </div>
   )
 }

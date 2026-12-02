@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import PricingSection from './PricingSection'
 import SecretsSection from './SecretsSection'
+import { SettingsFormsContext } from '../lib/settingsForms'
 import AuditSection from './AuditSection'
 import InfoTip from './InfoTip'
 import EmbedGuideCard from './EmbedGuideCard'
@@ -109,6 +110,17 @@ export default function ConfigTab() {
   const [saveError, setSaveError] = useState('')
   const [scopeError, setScopeError] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [approvalError, setApprovalError] = useState('') // 승인할 다른 관리자가 없어 켜지 못했다(서버 409, #610)
+  const approvalErrorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (approvalError) approvalErrorRef.current?.focus({ preventScroll: true }) }, [approvalError])
+  // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·전체 저장·키 재발급, #606)
+  const [forms, setForms] = useState({ last: '', tick: 0 })
+  const announceForm = (form: string) => {
+    setForms((x) => ({ last: form, tick: x.tick + 1 }))
+    if (form !== 'slug') setSlugError('')
+    if (form !== 'save') { setSaveError(''); setScopeError('') }
+    if (form !== 'reset') setResetError('')
+  }
   const [holidayInput, setHolidayInput] = useState('')
 
   const schedule = ((config as TenantConfigOut).hitl_schedule || {}) as Record<string, DaySchedule>
@@ -158,6 +170,7 @@ export default function ConfigTab() {
     focusSettled(oneShotKeyRef.current, oneShotCardRef.current) // 성공하면 카드가 사라져 ref 가 비어 있다 — 실패 때만 키 칸으로
   }
   const handleSaveSlug = async () => {
+    announceForm('slug')
     setSlugError('')
     try {
       await updateTenantSlug(slug)
@@ -181,7 +194,8 @@ export default function ConfigTab() {
   }, [])
 
   const handleSave = async () => {
-    setSaveError(''); setScopeError('')
+    announceForm('save')
+    setSaveError(''); setScopeError(''); setApprovalError('')
     // 주제 범위 제어를 켜려면 응대 범위가 있어야 한다(빈 채로 켜면 백엔드가 400으로 막는다 — 미리 안내).
     if (config.topic_scope_enabled && !(config.scope_description || '').trim()) {
       setScopeError('주제 범위 제어를 켜려면 응대 범위를 입력하세요.')
@@ -192,6 +206,12 @@ export default function ConfigTab() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
+      // 승인할 다른 관리자가 없으면 서버가 409 로 막는다 — 까닭을 켜려던 칸 옆에 보이고 칸은 꺼진 채로 둔다(#610).
+      if (e instanceof HttpError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === 'approval_needs_second_admin') {
+        setApprovalError(koreanDetail((e.body as { detail?: unknown }).detail, '승인할 다른 관리자가 없습니다.'))
+        setConfig(c => ({ ...c, deploy_requires_approval: false }))
+        return
+      }
       // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
       setSaveError(`저장 실패 — ${koreanDetail(detail, '') || failureMessage(e, ACTION_FAILED)}`)
@@ -199,6 +219,7 @@ export default function ConfigTab() {
   }
   const handleResetKey = async () => {
     if (!resetConfirm) { setResetConfirm(true); return }
+    announceForm('reset')
     setResetError('')
     try {
       const data = await resetTenantKey()
@@ -229,7 +250,7 @@ export default function ConfigTab() {
   const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
-    <>
+    <SettingsFormsContext.Provider value={{ ...forms, announce: announceForm }}>
       <ScreenTitle>{SCREEN.config}</ScreenTitle>
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
@@ -250,14 +271,12 @@ export default function ConfigTab() {
           <div className="space-y-2">
             <Label>브랜드 텍스트</Label>
             <Input aria-label="브랜드 텍스트" value={config.brand_name || ''}
-              onChange={e => setConfig(c => ({ ...c, brand_name: e.target.value }))}
-              placeholder="위젯 헤더 상단에 표시 (비우면 상태 텍스트만)" />
+              onChange={e => setConfig(c => ({ ...c, brand_name: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="welcome-message">환영 메시지</Label>
             <Textarea id="welcome-message" value={config.welcome_message}
-              onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
-              placeholder="위젯이 열릴 때 손님에게 표시될 메시지 (비워두면 표시 안 함)" />
+              onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="system-prompt">기본 지시문</Label>
@@ -273,12 +292,15 @@ export default function ConfigTab() {
 
           {/* ── 주제범위 제어 ── */}
           <div className="space-y-2 border-t border-border pt-6">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제 범위 제어"
-                checked={!!config.topic_scope_enabled}
-                onChange={e => setConfig(c => ({ ...c, topic_scope_enabled: e.target.checked }))} />
-              주제 범위 제어 (응대 범위 밖 질문 거절)
-            </label>
+            <div className="flex items-center gap-2 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제 범위 제어"
+                  checked={!!config.topic_scope_enabled}
+                  onChange={e => setConfig(c => ({ ...c, topic_scope_enabled: e.target.checked }))} />
+                주제 범위 제어
+              </label>
+              <InfoTip label="주제 범위 제어 안내">응대 범위 밖 질문을 거절합니다.</InfoTip>
+            </div>
             {config.topic_scope_enabled && (
               <div className="space-y-4 border-l-2 border-border pl-3 pt-2">
                 <div className="space-y-2">
@@ -327,7 +349,7 @@ export default function ConfigTab() {
           {allSameProvider && (
             <div className="rounded-lg border border-border bg-card p-4 text-sm">
               <span className="font-medium">AI 제공자: {providerLabel(llmType)}</span>
-              <span className="ml-2 text-muted-foreground">· 챗 {config.llm_provider_type ? config.model_id : '기본 모델'} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
+              <span className="ml-2 text-muted-foreground">· 답변 {config.llm_provider_type ? config.model_id : '기본 모델'} · 지식 등록 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
             </div>
           )}
           {/* 고급 설정 토글(섞임이면 항상 펼침이라 토글 숨김) */}
@@ -601,10 +623,12 @@ export default function ConfigTab() {
         <div className="space-y-2">
           <label className={`flex items-center gap-2 text-sm ${isAdmin ? 'cursor-pointer' : 'opacity-60'}`}>
             <input type="checkbox" className="h-4 w-4 rounded border-input" disabled={!isAdmin} checked={!!config.deploy_requires_approval}
-              onChange={e => setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked }))} />
+              aria-invalid={approvalError ? true : undefined} aria-describedby={approvalError ? 'approval-error' : undefined}
+              onChange={e => { setApprovalError(''); setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked })) }} />
             배포에 관리자 승인 필요
           </label>
           <InfoTip label="배포 승인 안내">켜면 「배포」가 「배포 요청」으로 바뀌고, 요청한 사람이 아닌 다른 관리자가 승인해야 손님 대화에 적용됩니다. 되돌리기는 승인 없이 바로 됩니다.</InfoTip>
+          {approvalError && <p id="approval-error" ref={approvalErrorRef} tabIndex={-1} role="alert" className={`${errorCls} outline-none`}>{approvalError}</p>}
           {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
         </div>
       )}
@@ -652,7 +676,7 @@ export default function ConfigTab() {
             <InfoTip label="열람 안내">켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·요청 헤더·본문·금지어는 보이지 않습니다.</InfoTip>
             {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
             {config.public_flow_view && slug && (
-              <code className="block truncate rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>
+              <code className="block whitespace-pre-wrap break-all rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>
             )}
           </div>
           <div>
@@ -667,13 +691,13 @@ export default function ConfigTab() {
           {isAdmin && (
           <div className="space-y-3 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">API 키 재발급</h3>
+              <h3 className="text-sm font-semibold">서버 연동 키 재발급</h3>
               <p className="text-xs text-muted-foreground">재발급하면 기존 키는 바로 쓸 수 없게 됩니다. 서버 설정을 바로 바꿔 주세요.</p>
             </div>
             {newKey ? (
               <Card className="border-primary bg-primary/15">
                 <CardContent className="space-y-2 pt-5">
-                  <p className="text-xs font-semibold text-foreground">새 API 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
+                  <p className="text-xs font-semibold text-foreground">새 서버 연동 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
                   <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
@@ -686,7 +710,7 @@ export default function ConfigTab() {
             ) : (
               <div className="flex items-center gap-3">
                 <Button variant={resetConfirm ? 'destructive' : 'outline'} onClick={handleResetKey}>
-                  {resetConfirm ? '정말 재발급하시겠습니까? (클릭 시 즉시 실행)' : 'API 키 재발급'}
+                  {resetConfirm ? '정말 재발급하시겠습니까? (클릭 시 즉시 실행)' : '서버 연동 키 재발급'}
                 </Button>
                 {resetConfirm && <Button size="sm" variant="ghost" onClick={() => setResetConfirm(false)}>취소</Button>}
               </div>
@@ -709,6 +733,6 @@ export default function ConfigTab() {
         </div>
       )}
     </div>
-    </>
+    </SettingsFormsContext.Provider>
   )
 }

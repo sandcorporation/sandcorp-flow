@@ -103,6 +103,8 @@ class FlowOut(Schema):
     deployed_version: int | None
     updated_at: datetime
     has_pending_request: bool = False
+    carried_test_turns: int = 0
+    """체험에서 옮겨 온 시험 대화 차례 수. 첫 배포가 끝나면 0(#601)."""
 
 
 class EmbedIn(Schema):
@@ -217,6 +219,7 @@ def _flow_out(flow: Flow, pending: bool = False) -> dict[str, object]:
         "deployed_version": deployed.number if deployed else None,
         "updated_at": flow.updated_at,
         "has_pending_request": pending,
+        "carried_test_turns": flow.carried_test_turns,
     }
 
 

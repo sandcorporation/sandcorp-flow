@@ -1,4 +1,4 @@
-"""설정 권한(#162, ADR-0025): Provider 키·base_url·종류·모델과 웹훅 주소는 Admin 전용, 시스템 프롬프트·상담 문구는 Member 허용.
+"""설정 권한(#162, ADR-0025): Provider 키·base_url·종류·모델과 웹훅 주소는 Admin 전용. 설정 화면 전체는 팀원 메뉴에 없어 Member 는 읽기·쓰기 모두 403(#611).
 
 「값이 바뀔 때만」 검사한다 — 화면이 설정 전체를 되돌려 보내므로 같은 값(키는 가림 값 ********, 비어 있던 키의 빈 값)은 통과.
 """
@@ -49,22 +49,11 @@ def test_member_cannot_change_provider_or_webhook_field(client, seeded, tenant_m
 
 
 @pytest.mark.django_db
-def test_member_full_body_round_trip_with_masked_keys_is_ok(client, seeded, tenant_member_token):
-    body = _get(client, tenant_member_token)
-    assert body["llm_api_key"] == MASK
-    body["system_prompt"] = "새 시스템 프롬프트 #162"
-    body["welcome_message"] = "환영 #162"
-    res = _patch(client, tenant_member_token, body)
-    assert res.status_code == 200, res.content
-    assert res.json()["system_prompt"] == "새 시스템 프롬프트 #162"
-
-
-@pytest.mark.django_db
-def test_member_empty_key_where_none_stored_is_not_a_change(client, tenant_admin_token, tenant_member_token):
-    body = _get(client, tenant_member_token)
-    assert body["llm_api_key"] == ""
-    body["agent_display_name"] = "도우미"
-    assert _patch(client, tenant_member_token, body).status_code == 200
+def test_member_cannot_read_or_save_the_settings_screen_at_all(client, seeded, tenant_member_token):
+    """설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 읽기·쓰기를 모두 403 으로 막는다(#611). 일반 설정은 MCP update_settings 로 한다."""
+    assert client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").status_code == 403
+    assert _patch(client, tenant_member_token, {"system_prompt": "p"}).status_code == 403
+    assert _patch(client, tenant_member_token, {}).status_code == 403
 
 
 @pytest.mark.django_db
@@ -73,9 +62,9 @@ def test_member_cannot_clear_stored_key_with_empty_string(client, seeded, tenant
 
 
 @pytest.mark.django_db
-def test_member_edits_prompt_and_texts(client, seeded, tenant_member_token):
-    res = _patch(client, tenant_member_token, {"system_prompt": "p", "welcome_message": "w", "agent_display_name": "a",
-                                               "scope_description": "범위", "scope_refusal_message": "거절"})
+def test_admin_edits_prompt_and_texts(client, seeded, tenant_admin_token):
+    res = _patch(client, tenant_admin_token, {"system_prompt": "p", "welcome_message": "w", "agent_display_name": "a",
+                                              "scope_description": "범위", "scope_refusal_message": "거절"})
     assert res.status_code == 200, res.content
 
 

@@ -106,6 +106,71 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     expect(await visitorSays(browser, ctx.slug, 'v-one')).toContain('답변-ONE')
   })
 
+  // 응답을 붙잡은 채 빠르게 두 번 누른다 — 렌더된 state 가드는 같은 렌더의 두 번째 이벤트를 못 막는다(#602).
+  async function holdVersionPosts(page) {
+    const seen = { posts: 0 }
+    let release
+    const gate = new Promise((r) => { release = r })
+    await page.route(/\/api\/tenant\/flows\/[^/]+\/versions\/$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      seen.posts += 1
+      await gate
+      return route.continue()
+    })
+    return { seen, release }
+  }
+
+  test('버전 저장을 빠르게 두 번 누르고 Enter 를 쳐도 POST 는 하나다(#602)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Twice')
+    await ctx.setDraft('답변-ONE')
+    const versions = await openFlow(page, ctx)
+    const held = await holdVersionPosts(page)
+    const save = versions.getByRole('button', { name: '버전 저장' })
+    await save.dblclick()
+    await versions.getByLabel('버전 메모').press('Enter')
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+    held.release()
+    await expect(versions.getByRole('status')).toContainText('버전을 저장했습니다')
+    expect(held.seen.posts).toBe(1)
+  })
+
+  test('머리 「배포」를 Enter 로 두 번 눌러도 저장은 한 번이다(#602)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Head Twice')
+    await ctx.setDraft('답변-ONE')
+    const versions = await openFlow(page, ctx)
+    const held = await holdVersionPosts(page)
+    const head = page.getByRole('button', { name: '배포', exact: true })
+    await head.focus()
+    await page.keyboard.press('Enter')
+    await expect(head).toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Enter')
+    held.release()
+    await expect(versions.getByRole('group', { name: '배포 확인' })).toBeVisible()
+    expect(held.seen.posts).toBe(1)
+  })
+
+  test('가짜 API 줄의 「단계 열기」로 확인을 닫고 그 단계의 설정 머리에 닿는다(#609)', async ({ page }) => {
+    const ctx = await prepare('Flow Versions Demo Step')
+    const graph = {
+      nodes: [
+        { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 60 }, config: {} },
+        { id: 'lookup', kind: 'http_tool', code: 'N-02', name: '주문 조회', position: { x: 260, y: 60 }, config: { method: 'GET', url: 'https://demo-api.flow.sandcorp.co.kr/orders/1' } },
+      ],
+      edges: [{ from: 'start', to: 'lookup' }],
+    }
+    expect((await ctx.api.put(`/api/tenant/flows/${ctx.flow.id}/draft/`, { data: { graph } })).ok()).toBeTruthy()
+    await ctx.saveVersion('가짜 API')
+    const versions = await openFlow(page, ctx)
+    await versions.getByRole('button', { name: 'v2 배포' }).click()
+    const group = versions.getByRole('group', { name: '배포 확인' })
+    await expect(group).toContainText('주문 조회(가짜 API)')
+    await group.getByRole('button', { name: '‘주문 조회’ 단계 열기' }).click()
+    await expect(versions.getByRole('group', { name: '배포 확인' })).toHaveCount(0)
+    const head = page.getByRole('tabpanel', { name: '단계 설정' }).getByRole('heading', { name: '주문 조회' }) // 캔버스 카드의 제목과 가른다
+    await expect(head).toBeVisible()
+    await expect(head).toBeFocused()
+  })
+
   test('두 번째 버전을 배포하면 이전 버전의 배포 중이 사라지고 위젯이 따른다', async ({ page, browser }) => {
     const ctx = await prepare('Flow Versions Second')
     await ctx.setDraft('답변-ONE')
@@ -170,7 +235,11 @@ test.describe('흐름 버전·배포 — 실제 스택', () => {
     await versions.getByRole('button', { name: 'v3 배포 요청' }).click()
     await versions.getByRole('button', { name: '그래도 배포 요청' }).click()
     await expect(versions.getByText('v3 승인 대기')).toBeVisible()
-    await expect(versions.getByRole('button', { name: '승인' })).toBeDisabled()
+    const approve = versions.getByRole('button', { name: '승인' })
+    await expect(approve).toHaveAttribute('aria-disabled', 'true')
+    await expect(approve).toHaveAccessibleDescription(/다른 관리자가 승인/)
+    await approve.focus()
+    await expect(approve).toBeFocused() // 초점을 받아 이름과 이유가 함께 읽힌다(#603)
     await expect(versions.getByText(/다른 관리자가 승인/)).toBeVisible()
     await shot(page, 'request', { both: true })
     expect(await visitorSays(browser, ctx.slug, 'v-pending')).toContain('답변-ONE') // 아직 배포 전

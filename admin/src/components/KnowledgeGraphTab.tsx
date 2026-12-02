@@ -11,6 +11,7 @@ import { runAction } from '@/lib/failure'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import LoadError from './LoadError'
+import { entityTypeLabel } from '../lib/entityType'
 
 // 백엔드 {nodes,edges} → react-force-graph {nodes:[{id,...}], links:[{source,target,...}]}
 function toGraphData(nodes: GraphNode[], edges: GraphEdge[]) {
@@ -105,7 +106,7 @@ export default function KnowledgeGraphTab() {
                 <button key={n.name} data-testid="kg-node" onClick={() => expandNode(n.name)}
                   className={cn('block w-full border-b border-border px-2.5 py-1.5 text-left text-sm hover:bg-accent',
                     selected?.name === n.name && 'bg-accent')}>
-                  {n.name} <span className="text-xs text-muted-foreground">{n.entity_type}</span>
+                  {n.name} <span className="text-xs text-muted-foreground">{entityTypeLabel(n.entity_type)}</span>
                 </button>
               ))}
             </div>
@@ -113,7 +114,7 @@ export default function KnowledgeGraphTab() {
               <Card data-testid="kg-detail">
                 <CardContent className="space-y-1 pt-4">
                   <div data-testid="kg-detail-name" className="text-sm font-bold">{selected.name}</div>
-                  <div className="text-xs text-muted-foreground">{selected.entity_type}</div>
+                  <div className="text-xs text-muted-foreground">{entityTypeLabel(selected.entity_type)}</div>
                   <div className="whitespace-pre-wrap text-sm text-foreground">{selected.description}</div>
                 </CardContent>
               </Card>

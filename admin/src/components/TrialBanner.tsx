@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { getTrial, type TrialState } from '../api'
 import { cn } from '@/lib/utils'
 import { useIsAdmin } from '../lib/useAgentRole'
-import { REMAINING_FREE_LABEL, TEST_CHAT_DEDUCT_TIP } from '../lib/pricing'
+import { TEST_CHAT_DEDUCT_TIP } from '../lib/pricing'
 import InfoTip from './InfoTip'
 
 type Trial = { state: TrialState; remaining: number; limit: number }
@@ -13,7 +13,7 @@ type Trial = { state: TrialState; remaining: number; limit: number }
 export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string; tip?: string } | null {
   switch (t.state) {
     case 'trial':
-      return { tone: 'info', text: `플랫폼 체험 중 — ${REMAINING_FREE_LABEL} ${t.remaining}/${t.limit}번. AI 모델 키를 넣으면 한도 없이 씁니다.`, tip: TEST_CHAT_DEDUCT_TIP }
+      return { tone: 'info', text: `체험 · 무료 ${t.remaining}/${t.limit}번`, tip: TEST_CHAT_DEDUCT_TIP }
     case 'exhausted':
       return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 AI 모델 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
     case 'not_granted':

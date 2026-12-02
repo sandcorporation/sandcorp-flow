@@ -2,7 +2,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { unpricedNote } from '@/lib/testTrace'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 
-/** 사용량 화면의 비용 표시 — 테넌트·Operator가 같이 쓴다. 단가를 모르는 호출은 0원이 아니라 「일부 미포함」으로 알리고, 모델 이름은 툴팁(title)에 둔다(#542). */
+/** 사용량 화면의 비용 표시 — 테넌트·Operator가 같이 쓴다. 단가를 모르는 호출은 0원이 아니라 「단가 모르는 호출 제외」로 알리고, 모델 이름은 툴팁(title)에 둔다(#542). */
 export const fmtUsd = (cost: string) => `$${Number(cost).toFixed(4)}`
 
 export function CostCell({ cost, unpriced }: { cost: string; unpriced: string[] | boolean }) {
@@ -11,7 +11,7 @@ export function CostCell({ cost, unpriced }: { cost: string; unpriced: string[] 
   return (
     <>
       {fmtUsd(cost)}
-      {partial && <span className="block break-words text-xs text-muted-foreground" title={unpricedNote(models) ?? undefined}>일부 미포함</span>}
+      {partial && <span className="block break-words text-xs text-muted-foreground" title={unpricedNote(models) ?? undefined}>단가 모르는 호출 제외</span>}
     </>
   )
 }
@@ -24,7 +24,7 @@ export function CostTotal({ cost, unpriced, requests, label }: { cost: string; u
         <div data-testid="usage-cost" className="text-3xl font-bold">{fmtUsd(cost)}</div>
         {unpriced.length > 0 && (
           <p data-testid="usage-cost-unknown" className="mt-1 break-words text-xs text-muted-foreground" title={unpricedNote(unpriced) ?? undefined}>
-            일부 미포함{requests > 0 ? ` · 호출 ${requests.toLocaleString()}번` : ''}
+            단가 모르는 호출 제외{requests > 0 ? ` · 호출 ${requests.toLocaleString()}번` : ''}
           </p>
         )}
       </CardContent>

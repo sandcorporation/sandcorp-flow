@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
-import { carryTriedTurns } from '@/lib/triedTurns'
 import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
 
 const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하고 다시 시도하세요.'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
-import { tenantMark } from '@/lib/tenantMark'
+import { tenantMarkIfNeeded, duplicateNames } from '@/lib/tenantMark'
+import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import TenantOnboarding from './TenantOnboarding'
 import InfoTip from '../components/InfoTip'
 
@@ -23,6 +23,7 @@ type Loaded =
 /** /try/claim — 「이 흐름으로 가입」(#42) 로그인에서 돌아온 곳. 새 테넌트를 만들거나(기존 온보딩 그대로) Admin인
  *  테넌트를 골라(기존 선택 그대로) 그 세션으로 체험 사본을 옮기고, 그 테넌트 편집기의 새 흐름으로 간다. */
 export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => void }) {
+  useDocumentTitle('체험 옮기기')
   const nav = useNavigate()
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [mode, setMode] = useState<'new' | 'existing'>('new')
@@ -45,7 +46,6 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
 
   const moveNow = async (who: string) => {
     const claimed = await claimTryFlow() // failure-ok: 부르는 쪽(afterCreate·addToExisting)이 try 로 받는다
-    carryTriedTurns(claimed.flow_id) // 체험에서 한 시험 대화는 옮긴 흐름의 배포 확인에도 센다(#577)
     onLogin(who)
     nav(`/tenant/flows/${claimed.flow_id}?claimed=1`, { replace: true })
   }
@@ -125,7 +125,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
                 <label key={t.tenant_id} className="flex min-w-0 cursor-pointer items-center gap-2 px-1 py-1">
                   <input type="radio" name="claim-tenant" value={t.tenant_id} checked={picked === t.tenant_id} onChange={() => setPicked(t.tenant_id)} />
                   <span className="truncate">{t.tenant_name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{tenantMarkIfNeeded({ id: t.tenant_id, name: t.tenant_name, slug: t.tenant_slug }, duplicateNames(admins.map((a) => a.tenant_name)))}</span>
                 </label>
               ))}
             </fieldset>

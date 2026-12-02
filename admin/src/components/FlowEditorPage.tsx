@@ -17,7 +17,6 @@ import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
 import { DecisionLog, TestChat, useTestSession } from './TestPanel'
 import InfoTip from './InfoTip'
-import { carriedTurns } from '@/lib/triedTurns'
 import { useIsNarrow } from '@/lib/useIsNarrow'
 import { useEmbed } from '@/lib/embed'
 import { turnPath, type TestTurn } from '@/lib/testTrace'
@@ -47,18 +46,23 @@ export default function FlowEditorPage() {
   const [me, setMe] = useState<Me>(null)
   const [name, setName] = useState('')
   const [flowInfo, setFlowInfo] = useState<FlowOut | null>(null) // 임베드 칸(키·켬·기본 흐름)
+  const [carriedTurns, setCarriedTurns] = useState(0) // 체험에서 옮겨 온 시험 차례 — 서버가 세어 남기고 첫 배포가 끝나면 0(#601)
   const [embedOpen, setEmbedOpen] = useState(false)
   const [graph, setGraph] = useState<FlowGraph>(EMPTY)
   const [errors, setErrors] = useState<FlowError[]>([])
   const [loaded, setLoaded] = useState(false)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const [loadError, setLoadError] = useState('')
   const [schemas, setSchemas] = useState<Record<string, { config: object }>>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
+  // 흐름 목록에서 눌러 도착하면 누른 링크가 사라져 초점이 body 로 빠진다 — 제목(h1)으로 둔다. 옮기기 안내·사용자가 옮긴 초점은 그대로 둔다(#606).
+  useEffect(() => { if (loaded && !embed) focusSettled(titleRef.current, null) }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
   // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터. 체험에서 옮겨 온 흐름(?claimed=1)은 시험 대화부터 — 가입 직후 바로 확인해 보게(#577).
   const firstTab = searchParams.get('claimed') === '1' ? 'test' : backend.firstTab
   const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && firstTab ? firstTab : 'config')
+  const [versionsBusy, setVersionsBusy] = useState(false) // 버전 패널이 저장·배포 중 — 머리 「배포」도 잠근다(#602)
   const [deployWanted, setDeployWanted] = useState(false) // 머리 「배포」를 눌렀다 — 버전 패널이 받아 저장·확인창으로 이어 간다
   const deployOpener = useRef<HTMLElement | null>(null)
   const [sheet, setSheet] = useState<'config' | 'test' | 'log' | 'versions' | null>(null)
@@ -107,6 +111,7 @@ export default function FlowEditorPage() {
     if (stale?.()) return // 더 새 불러오기가 있다 — 늦은 응답이 그 사이 편집을 덮지 않게 버린다(#167)
     setName(d.flow.name)
     setFlowInfo(d.flow)
+    setCarriedTurns(d.flow.carried_test_turns ?? 0)
     const raw = d.draft.graph as unknown as Partial<FlowGraph>
     setGraph({ nodes: raw.nodes ?? [], edges: raw.edges ?? [] })
     setErrors(d.draft.errors as FlowError[])
@@ -118,10 +123,21 @@ export default function FlowEditorPage() {
   /** 버전·배포 상태만 다시 받는다(초안 그래프는 건드리지 않는다 — 줄 선 저장과 부딪히지 않게). */
   const reloadMeta = useCallback(async () => {
     const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
+    setCarriedTurns(d.flow.carried_test_turns ?? 0)
     setVersions(d.versions)
     setDeployedVersion(d.flow.deployed_version ?? null)
     setPendingRequest(d.pending_request ?? null)
   }, [id, backend])
+
+  /** 배포 확인의 「단계 열기」(#609): 확인을 닫고 그 단계를 골라 설정 머리로 초점을 옮긴다. 지금 초안에 없는 단계(옛 버전의 것)는 열지 않는다. */
+  const openStep = (nodeId: string) => {
+    if (!graphRef.current.nodes.some((n) => n.id === nodeId)) { setNotice('이 단계는 지금 초안에 없습니다.'); return }
+    setViewing(null)
+    setSelectedId(nodeId)
+    setRightTab('config')
+    setFocusHeadId(nodeId)
+    if (narrow) setSheet('config')
+  }
 
   const viewVersion = async (n: number) => {
     try {
@@ -202,8 +218,9 @@ export default function FlowEditorPage() {
   const versionsBody = backend.versionsPanel ? (
     <VersionsPanel
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
-      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns(id)}
-      deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener}
+      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns}
+      deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener} onBusy={setVersionsBusy}
+      onOpenStep={openStep}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
@@ -267,14 +284,14 @@ export default function FlowEditorPage() {
 
   return (
     <div className="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-      {!narrow && (
-        // 캔버스·노드 목록을 건너뛰고 오른쪽 패널로 곧장 간다(#476) — Tab 수십 번을 줄인다.
-        <a href="#editor-panel" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:bg-raised focus-visible:px-2 focus-visible:py-1 focus-visible:text-sm focus-visible:text-ink"
-          onClick={(e) => { e.preventDefault(); document.getElementById('editor-panel')?.focus() }}>패널로 건너뛰기</a>
-      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link to={backend.back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-ink"><ArrowLeft className="h-4 w-4" />{backend.back.label}</Link>
-        <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">{name}</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="font-cond text-lg font-semibold tracking-wide text-ink outline-none">{name}</h1>
+        {!narrow && (
+          // 캔버스·노드 목록을 건너뛰고 오른쪽 패널로 곧장 간다(#476) — Tab 수십 번을 줄인다.
+          <a href="#editor-panel" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:bg-raised focus-visible:px-2 focus-visible:py-1 focus-visible:text-sm focus-visible:text-ink"
+            onClick={(e) => { e.preventDefault(); document.getElementById('editor-panel')?.focus() }}>패널로 건너뛰기</a>
+        )}
         {backend.draftStatus && (
           <>
             {/* 세션 전 체험은 저장할 것이 없다 — 저장 상태 자리를 비운다(savedLabel === '') */}
@@ -291,7 +308,7 @@ export default function FlowEditorPage() {
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.versionsPanel && isAdmin && !viewing && (
-          <Button type="button" size="sm" className="h-7" onClick={(e) => { deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
+          <Button type="button" size="sm" className="h-7" aria-disabled={versionsBusy || undefined} onClick={(e) => { if (versionsBusy) return; deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
             <Rocket className="h-4 w-4" />배포
           </Button>
         )}
@@ -317,9 +334,8 @@ export default function FlowEditorPage() {
             {viewingBar}
             {canvas}
           </div>
-          {/* 폰에는 단계 목록이 없다 — 보기·시험만 두고, 더할 수 없는 까닭은 한 줄로 알린다(#553) */}
           {/* 아래 탭 높이(3rem)만큼 비워 둔 자리에 두면 문서가 길어져 세로로 넘치지 않는다 */}
-          {isAdmin && !viewing ? <p className="h-12 text-xs text-muted-foreground">단계 더하기는 넓은 화면에서</p> : <div className="h-12" aria-hidden="true" />}
+          <div className="h-12" aria-hidden="true" />
           {sheet && (
             <section ref={sheetRef} role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onSheetKeyDown} aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg outline-none">
               <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">
@@ -386,13 +402,13 @@ export default function FlowEditorPage() {
           <div role="tablist" aria-label="편집 패널" className="flex border-b border-line-soft">
             {RIGHT_TABS.filter(([k]) => k === 'config' || backend.testChat).map(([k, label], _i, shown) => (
               <button
-                key={k} type="button" {...tabProps('editor', k, rightTab)} onClick={() => setRightTab(k)}
-                onKeyDown={(e) => tabsKeyDown(e, shown.map(([x]) => x), rightTab, setRightTab, 'editor')}
+                key={k} type="button" {...tabProps('editor-right', k, rightTab)} onClick={() => setRightTab(k)}
+                onKeyDown={(e) => tabsKeyDown(e, shown.map(([x]) => x), rightTab, setRightTab, 'editor-right')}
                 className={`px-3 py-1.5 text-sm ${rightTab === k ? 'border-b-2 border-ink font-semibold text-ink' : 'text-muted-foreground'}`}
               >{label}</button>
             ))}
           </div>
-          <div {...panelProps('editor', rightTab)}>{panelBody}</div>
+          <div {...panelProps('editor-right', rightTab)}>{panelBody}</div>
         </aside>
       </div>
       )}

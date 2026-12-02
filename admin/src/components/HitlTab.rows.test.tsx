@@ -9,7 +9,7 @@ import { setRole } from '../roleStore'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const at = (h: number, m: number) => new Date(2026, 5, 22, h, m, 30).toISOString()
 const session = (id: string, visitor: string, over: Record<string, unknown> = {}) => ({
-  session_id: id, visitor_id: visitor, is_hitl: false, escalation_status: '', active: false, created_at: at(21, 50), last_activity: at(21, 55), ...over,
+  session_id: id, visitor_id: visitor, is_hitl: false, escalation_status: '', active: true, created_at: at(21, 50), last_activity: at(21, 55), ...over,
 })
 
 let escalations: unknown[] = []

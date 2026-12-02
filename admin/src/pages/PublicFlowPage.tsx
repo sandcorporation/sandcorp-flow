@@ -31,7 +31,7 @@ export default function PublicFlowPage() {
   ) : null
 
   return (
-    <TryShell right={right} fill title="Sandcorp Flow">
+    <TryShell right={right} fill title="Sandcorp Flow" screen="공개 흐름">
       {state.kind === 'loading' && <p className="text-sm text-muted-foreground" role="status">흐름을 불러오는 중…</p>}
       {state.kind === 'missing' && <p className="text-sm text-muted-foreground" role="alert">공개된 흐름이 없습니다.</p>}
       {state.kind === 'failed' && <p className="text-sm text-destructive" role="alert">흐름을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>}

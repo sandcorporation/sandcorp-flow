@@ -4,7 +4,7 @@
 추후 per-member 세분화를 도입해도 엔드포인트 가드 지점은 불변이다.
 
 - Admin = 전체 권한
-- Member = 전체 − ADMIN_ONLY(조직 단위 3종 + 흐름 편집·배포·승인·공개 보기 4종 + 비밀·허용 도메인 2종 + Provider·웹훅 2종 + 감사 읽기 1종)
+- Member = 전체 − ADMIN_ONLY(조직 단위 3종 + 흐름 편집·배포·승인·공개 보기 4종 + 비밀·허용 도메인 2종 + Provider·웹훅 2종 + 감사 읽기 1종 + 설정 화면 1종)
 - Tenant(=TENANT_KEY 인증 주체) = Admin 등가(break-glass·프로그램 프로비저닝 유지)
 """
 
@@ -37,9 +37,13 @@ WEBHOOK_MANAGE = "webhook.manage"      # 에스컬레이션 웹훅 주소·종�
 # Admin 전용. 팀 관리(AGENTS_MANAGE)와 묶지 않은 까닭: 「누가 무엇을 했나 보기」와 「팀원을 바꾸기」는 따로 나눌 수 있어야 한다.
 AUDIT_READ = "audit.read"
 
+# 설정·팀원 화면(#611) — 팀원 메뉴에 없는 화면은 주소로 열어도 서버가 막는다(메뉴와 권한을 같게). 설정의 읽기·쓰기 전체를 묶는다.
+# Member 의 일반 설정(시스템 프롬프트·상담 문구)은 MCP ``update_settings`` 로 한다.
+SETTINGS_ACCESS = "settings.access"
+
 ADMIN_ONLY = frozenset({
     AGENTS_MANAGE, TENANT_KEY_ROTATE, SLUG_CHANGE, FLOW_EDIT, FLOW_DEPLOY, FLOW_APPROVE, FLOW_PUBLIC_VIEW, SECRETS_MANAGE, DOMAINS_MANAGE,
-    PROVIDERS_MANAGE, WEBHOOK_MANAGE, AUDIT_READ,
+    PROVIDERS_MANAGE, WEBHOOK_MANAGE, AUDIT_READ, SETTINGS_ACCESS,
 })
 
 

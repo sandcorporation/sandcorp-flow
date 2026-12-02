@@ -604,7 +604,8 @@ def _apply_deploy(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, number: int) -
     with transaction.atomic():
         flow = Flow.objects.select_for_update().get(pk=version.flow_id)
         flow.deployed_version = version
-        flow.save(update_fields=["deployed_version", "updated_at"])
+        flow.carried_test_turns = 0  # 체험에서 옮겨 온 시험 차례는 첫 배포까지만 센다(#601)
+        flow.save(update_fields=["deployed_version", "carried_test_turns", "updated_at"])
     return flow
 
 

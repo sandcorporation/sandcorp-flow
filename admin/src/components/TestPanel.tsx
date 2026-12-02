@@ -15,10 +15,8 @@ import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
-import RemainingFree from './RemainingFree'
 import { focusSettled } from '@/lib/focus'
 import { koreanDetail } from '@/lib/failure'
-import { noteTriedTurns } from '@/lib/triedTurns'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -65,8 +63,6 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
       })
     return () => { alive = false }
   }, [flowId, backend, restoreTry])
-  // 체험은 시험 대화 수를 적어 둔다 — 「이 흐름으로 가입」으로 옮긴 흐름의 배포 확인이 그 수를 이어받는다(#577).
-  useEffect(() => { if (!backend.restoreTraces) noteTriedTurns(turns.length) }, [backend, turns.length])
   const retryRestore = useCallback(() => setRestoreTry((n) => n + 1), [])
 
   const patchLast = (f: (t: TestTurn) => TestTurn) => setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? f(t) : t)))
@@ -129,7 +125,6 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   restoreError?: string; retryRestore?: () => void
 }) {
   const closed = refusal?.closed === true // 세션 턴을 다 쓴 뒤엔 더 보내지 않는다
-  const { askTrial } = useFlowEditorBackend() // 체험 화면에는 조직 무료 몫이 없다
   const [text, setText] = useState('')
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLElement>(null)
@@ -144,7 +139,6 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   return (
     <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {askTrial && <RemainingFree className="mr-auto" />}
         <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
@@ -197,21 +191,23 @@ type Found = {
 }
 const SOURCE_LABEL: Record<string, string> = { graph: '지식 연결', vector: '의미 검색' }
 /** 근거 한 줄의 순위·출처·유사도(#567). 서버가 합친 단일 점수는 주지 않는다 — 있는 값만 읽는다(옛 기록은 빈 줄). */
-const rankLine = (f: Found): string => {
+export const rankLine = (f: Found): string => {
   const parts: string[] = []
-  if (typeof f.rank === 'number') parts.push(`순위 ${f.rank}`)
+  if (typeof f.rank === 'number') parts.push(`${f.rank}위`)
   const via = (f.sources ?? []).map((s) => SOURCE_LABEL[s] ?? s)
   if (via.length > 0) parts.push(via.join('·'))
-  if (typeof f.vector_rank === 'number') parts.push(`의미 검색 ${f.vector_rank}위`)
+  // 의미 검색 하나로만 찾았고 순위가 같으면 앞의 「N위 · 의미 검색」이 이미 말한 것이다(#608)
+  if (typeof f.vector_rank === 'number' && !(f.vector_rank === f.rank && via.length === 1)) parts.push(`의미 검색 ${f.vector_rank}위`)
   if (typeof f.similarity === 'number') parts.push(`유사도 ${f.similarity.toFixed(2)}`)
   return parts.join(' · ')
 }
 /** 지식 검색이 어느 문서의 어느 조각을 찾았는지(서버가 판단 기록에 싣는다, #533). 옛 기록에는 없다. */
 /** 지식 검색 요약 값(서버가 output 에 싣는다) — 근거 조각 수·지식 건수·관계 수. 없는 옛 기록은 null. */
-const evidenceSummary = (output: unknown): string | null => {
+export const evidenceSummary = (output: unknown, shown: number): string | null => {
   const o = output && typeof output === 'object' ? (output as { chunks?: unknown; entities?: unknown; relations?: unknown }) : null
   if (!o || typeof o.chunks !== 'number') return null
-  const parts = [`근거 조각 ${o.chunks}개`]
+  // 펼침에 보이는 건수와 요약이 어긋나지 않게 「보인 것/전체」로 쓴다(#608)
+  const parts = [shown > 0 && shown < o.chunks ? `근거 조각 ${shown}/${o.chunks}개` : `근거 조각 ${o.chunks}개`]
   if (typeof o.entities === 'number') parts.push(`지식 ${o.entities}건`)
   if (typeof o.relations === 'number' && o.relations > 0) parts.push(`관계 ${o.relations}건`)
   return parts.join(' · ')
@@ -263,7 +259,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
                       <div className="space-y-1 px-2 pb-1.5 font-sans text-xs">
                         {found.length > 0 && (
                           <details data-evidence>
-                            <summary className="cursor-pointer text-ink">근거 문서 보기{evidenceSummary(rec.output) ? ` — ${evidenceSummary(rec.output)}` : ''}</summary>
+                            <summary className="cursor-pointer text-ink">근거 문서 보기{evidenceSummary(rec.output, found.length) ? ` — ${evidenceSummary(rec.output, found.length)}` : ''}</summary>
                             <ul className="mt-1 space-y-1">
                               {found.map((f, j) => (
                                 <li key={j} className="break-words">

@@ -205,7 +205,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     await screen.findByRole('button', { name: 'v1' })
   })
 
-  it('방문자 상세: 세션·Memory 실패를 「세션 없음」·「Memory 없음」으로 보이지 않는다', async () => {
+  it('방문자 상세: 대화·기억 실패를 「대화 없음」·「기억 없음」으로 보이지 않는다', async () => {
     serve({
       '/api/tenant/visitors/v1/sessions/': [{ session_id: 'sess-0001-xyz', is_hitl: false, created_at: '2026-06-22T00:00:00Z', flow_name: '봄' }],
       '/api/tenant/visitors/v1/memory/': [{ id: 'm1', key: '이름', value: '홍길동' }],
@@ -215,12 +215,12 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     failing.add('/v1/sessions/').add('/v1/memory/')
     at('/tenant/visitors/v1', '/tenant/visitors/:visitorId?', <VisitorsTab />)
     expect(await screen.findAllByRole('alert')).toHaveLength(2)
-    expect(screen.queryByText('세션 없음')).not.toBeInTheDocument()
-    expect(screen.queryByText('Memory 없음')).not.toBeInTheDocument()
+    expect(screen.queryByText('대화 없음')).not.toBeInTheDocument()
+    expect(screen.queryByText('기억 없음')).not.toBeInTheDocument()
     failing.clear()
     for (const b of screen.getAllByRole('button', { name: '다시 시도' })) await userEvent.click(b)
     expect(await screen.findByText('홍길동')).toBeInTheDocument()
-    expect(screen.getByText(/sess-000/)).toBeInTheDocument()
+    expect(screen.getByText('봄')).toBeInTheDocument() // 대화 줄은 세션 id 가 아니라 시작 시각과 흐름 이름이다(#605)
   })
 
   it('운영자 조직 목록: 실패를 빈 표로 보이지 않는다', async () => {

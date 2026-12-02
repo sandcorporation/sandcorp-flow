@@ -54,6 +54,7 @@ export * from './appsTenantsApiProviderQuickSetup400';
 export * from './appsTenantsApiProviderQuickSetup502';
 export * from './appsTenantsApiReactivateTenant409';
 export * from './appsTenantsApiUpdateConfig400';
+export * from './appsTenantsApiUpdateConfig409';
 export * from './appsTenantsApiUpdateSlug409';
 export * from './appsTenantsTryApiTryDeploy403';
 export * from './appsTenantsTryApiTryNodeSchema200';

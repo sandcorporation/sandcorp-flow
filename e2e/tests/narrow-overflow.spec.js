@@ -207,7 +207,7 @@ for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱
         await page.route((u) => /\/api\/tenant\/escalations\/[^/]+\/messages$/.test(u.pathname), (r) => r.fulfill({ json: [{ id: 'q1', role: 'user', content: '안녕', created_at: T0 }] }))
       }
       await page.goto(`${ADMIN_URL}/admin-ui/tenant/hitl`)
-      await expect(page.getByRole('heading', { name: /상담 콘솔/ })).toBeVisible()
+      await expect(page.getByRole('heading', { name: /사람 상담/ })).toBeVisible()
       await settled(page)
       const mainOverflows = await page.evaluate(() => { const m = document.querySelector('main'); const d = document.documentElement; return m.scrollHeight > m.clientHeight || d.scrollHeight > d.clientHeight })
       if (short) expect(mainOverflows).toBe(true) // 시험이 의미를 가지려면 main 또는 문서가 스크롤 가능해야 한다
@@ -218,7 +218,7 @@ for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱
       const scrolled = await scrolledAncestors(page)
       if (SHOTS) await testInfo.attach(`scrolled-${name}-${short ? 'short' : 'long'}`, { body: JSON.stringify(scrolled), contentType: 'application/json' })
       expect(scrolled).toEqual([])
-      await expect(page.getByRole('heading', { name: /상담 콘솔/ })).toBeInViewport()
+      await expect(page.getByRole('heading', { name: /사람 상담/ })).toBeInViewport()
     })
   }
 }

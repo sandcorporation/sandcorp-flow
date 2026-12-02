@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, within, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -6,6 +6,7 @@ import * as api from '../api'
 import FlowEditorPage from './FlowEditorPage'
 import { fakeFlowsApi, type FakeRequest, type FakeVersion } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { deferred } from '../deferred'
 
 vi.mock('../api', () => ({ currentAgentRole: vi.fn() }))
 
@@ -141,7 +142,24 @@ describe('가짜 API 를 부르는 버전의 배포 확인(#502)', () => {
     const group = p.getByRole('group', { name: '배포 확인' })
     await waitFor(() => expect(group.querySelector('#deploy-confirm-warn')).toHaveFocus())
     await userEvent.tab()
+    expect(within(group).getByRole('button', { name: '‘주문 조회’ 단계 열기' })).toHaveFocus() // 경고 바로 뒤에 그 단계로 가는 길(#609)
+    await userEvent.tab()
     expect(within(group).getByRole('button', { name: '가짜 API 그대로 배포' })).toHaveFocus()
+  })
+
+  it('가짜 API 줄의 「‘주문 조회’ 단계 열기」는 확인을 닫고 그 단계를 골라 설정 머리로 초점을 옮긴다(#609)', async () => {
+    const fake = fakeFlowsApi({ graph: DEMO, versions: V, deployedVersion: 1, graphs: { 2: DEMO } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const group = p.getByRole('group', { name: '배포 확인' })
+    expect(within(group).getByText('주문 조회(가짜 API)')).toBeTruthy()
+    expect(within(group).queryByRole('button', { name: /재고 확인/ })).toBeNull() // 실제 주소 단계에는 단추가 없다
+    await userEvent.click(within(group).getByRole('button', { name: '‘주문 조회’ 단계 열기' }))
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
+    expect(posts(fake, '/deploy/')).toHaveLength(0) // 배포하지 않았다
+    const head = await screen.findByRole('heading', { name: '주문 조회' })
+    await waitFor(() => expect(head).toHaveFocus())
   })
 
   it('가짜 API 단계가 없으면 기존 확인(시험 대화 기록 없음)만 나온다', async () => {
@@ -200,16 +218,79 @@ describe('배포·되돌리기', () => {
     expect(posts(fake, '/versions/')).toHaveLength(1)
   })
 
-  it('체험에서 가져온 시험 대화가 있으면 배포 확인이 「시험 대화를 한 기록이 없습니다」라고 하지 않는다(#577)', async () => {
-    window.localStorage.setItem('flow-claimed-tested-turns:f1', '3')
-    try {
-      fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
-      renderEditor()
-      const p = await panel()
-      await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
-      await waitFor(() => expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull())
-      expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull() // 확인할 것이 없어 바로 배포된다
-    } finally { window.localStorage.removeItem('flow-claimed-tested-turns:f1') }
+  it('체험에서 옮겨 온 시험 대화가 서버에 있으면 배포 확인이 「시험 대화를 한 기록이 없습니다」라고 하지 않는다(#601)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, carriedTestTurns: 3 })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    await waitFor(() => expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull())
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull() // 확인할 것이 없어 바로 배포된다
+  })
+
+  it('옮겨 온 시험 수는 첫 배포까지만 센다 — 배포가 끝난 뒤 다음 배포는 다시 시험 기록을 확인한다(#601)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, carriedTestTurns: 3 })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
+    await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
+    await userEvent.click(await p.findByRole('button', { name: 'v1 배포' }))
+    expect(await p.findByText(/이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
+  })
+
+  it('버전 저장: 응답을 붙잡은 채 같은 렌더 안에서 두 번 눌러도 Enter 를 쳐도 요청은 1건이고 처리 중엔 aria-disabled 다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { versions: gate.promise } })
+    renderEditor()
+    const p = await panel()
+    const btn = await p.findByRole('button', { name: '버전 저장' })
+    act(() => { btn.click(); btn.click() }) // 렌더가 끝나기 전의 두 이벤트 — state 가드는 둘 다 통과시킨다
+    await waitFor(() => expect(posts(fake, '/versions/')).toHaveLength(1))
+    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    await userEvent.type(p.getByLabelText('버전 메모'), '메모{Enter}')
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    gate.resolve()
+    await waitFor(() => expect(btn.getAttribute('aria-disabled')).toBeNull())
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+  })
+
+  it('머리 「배포」: 처리 중에 다시 눌러도 저장·확인은 한 번이고 단추는 aria-disabled 다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { versions: gate.promise } })
+    renderEditor()
+    const head = await screen.findByRole('button', { name: '배포' })
+    await userEvent.click(head)
+    await waitFor(() => expect(posts(fake, '/versions/')).toHaveLength(1))
+    await waitFor(() => expect(head.getAttribute('aria-disabled')).toBe('true'))
+    await userEvent.click(head)
+    await userEvent.click(head)
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    gate.resolve()
+    const p = await panel()
+    expect(await p.findByRole('group', { name: '배포 확인' })).toBeTruthy()
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    expect(posts(fake, '/deploy/')).toHaveLength(0)
+  })
+
+  it('배포 확인에서 「그래도 배포」를 같은 렌더 안에서 두 번 눌러도 배포는 1건이다(#602)', async () => {
+    const gate = deferred()
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, gate: { deploy: gate.promise } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const go = p.getByRole('button', { name: '그래도 배포' })
+    act(() => { go.click(); go.click() })
+    await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
+    gate.resolve()
+    await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
+    expect(posts(fake, '/deploy/')).toHaveLength(1)
+  })
+
+  it('이미 배포 중인 버전 안내의 조사는 받침을 따른다 — 「v2가」·「v3이」(#602)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 2, duplicateVersion: true })
+    renderEditor()
+    await userEvent.click(await screen.findByRole('button', { name: '배포' }))
+    expect(await (await panel()).findByText('v2가 이미 배포 중입니다. 고친 내용이 없습니다.')).toBeTruthy()
   })
 
   it('확인에서 취소하면 배포하지 않는다', async () => {
@@ -257,8 +338,24 @@ describe('배포 승인 옵션이 켜진 조직', () => {
     renderEditor()
     const p = await panel()
     const b = (await p.findByRole('button', { name: '승인' })) as HTMLButtonElement
-    expect(b.disabled).toBe(true)
+    expect(b.getAttribute('aria-disabled')).toBe('true')
     expect(p.getByText(/다른 관리자가 승인/)).toBeTruthy()
+  })
+
+  it('본인 요청의 「승인」은 키보드 초점을 받고 이름과 이유가 함께 읽히며 눌러도 승인하지 않는다(#603)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ({ requested_by_id: 'u-me', requested_by_name: '나' }), requests: [REQ({ requested_by_id: 'u-me', requested_by_name: '나' })], me: { name: '나', email: 'me@x.kr' } })
+    renderEditor()
+    const p = await panel()
+    const b = await p.findByRole('button', { name: '승인' })
+    b.focus()
+    expect(document.activeElement).toBe(b) // disabled 면 초점을 받지 못한다
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    const reason = document.getElementById(b.getAttribute('aria-describedby') ?? '')
+    expect(reason?.textContent).toBe('본인이 올린 요청은 다른 관리자가 승인해야 합니다.')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(b)
+    expect(posts(fake, '/approve/')).toHaveLength(0)
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
   })
 
   it('표시 이름이 같은 다른 Admin 의 요청은 승인 버튼이 켜진다(#421)', async () => {
