@@ -2,7 +2,7 @@
 // orval `client: fetch` 계약: customInstance<T>(url, init) → Promise<{data,status,headers}>.
 // ADR-0013의 authFetch 로직을 흡수하되, URL 프리픽스로 kind를 판정한다.
 
-import { AuthKind, getAccess, refresh } from './auth'
+import { AuthKind, getAccess, refresh, refreshEnded } from './auth'
 import { reloadRole } from './roleStore'
 
 const BASE: string = import.meta.env.VITE_API_BASE || ''
@@ -21,6 +21,12 @@ const isAnonymous = (url: string) => isTry(url) || url.startsWith('/api/public/'
 /** 체험 세션 쿠키가 없거나 만료됐다(401 try_no_session). 체험 화면이 템플릿 고르기로 돌려보낸다. */
 export const TRY_SESSION_LOST = 'flow:try-session-lost'
 export const notifyTrySessionLost = () => window.dispatchEvent(new Event(TRY_SESSION_LOST))
+
+/** 로그인해 있던 세션이 서버에서 끝났다(access 401 → refresh 401: 만료·폐기·조직 정지). App 이 로그인 화면으로 보낸다(#477). */
+export const SESSION_ENDED = 'flow:session-ended'
+export const notifySessionEnded = (kind: AuthKind) => window.dispatchEvent(new CustomEvent(SESSION_ENDED, { detail: { kind } }))
+/** 로그아웃·refresh 같은 인증 호출의 401 은 「세션이 끝났다」는 신호가 아니다. */
+const isAuthCall = (url: string) => url.includes('/auth/')
 
 function kindForUrl(url: string): AuthKind {
   // 라우터 마운트와 일치: /api/operator/* → operator, 그 외(/api/tenant/*) → agent
@@ -52,8 +58,13 @@ export async function customInstance<T>(url: string, init: RequestInit = {}): Pr
   }
 
   let res = await send()
-  if (res.status === 401 && !isAnonymous(url) && (await refresh(kind))) {
-    res = await send() // 새 access로 1회 재시도
+  if (res.status === 401 && !isAnonymous(url)) {
+    const hadAccess = !!getAccess(kind)
+    if (await refresh(kind)) {
+      res = await send() // 새 access로 1회 재시도
+    } else if (hadAccess && !isAuthCall(url) && refreshEnded(kind)) {
+      notifySessionEnded(kind) // 정지된 조직·폐기된 세션이면 화면이 새로고침 전까지 그대로 남지 않게(#477)
+    }
   }
   const data = await parseBody(res)
   if (!res.ok) {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { useIsAdmin } from '../lib/useAgentRole'
+import { useAgentRole } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
@@ -32,7 +32,8 @@ function memberLabel(m: MemberOut): string {
 
 // 팀원(멤버십) 관리 + 초대 링크(#40, #56). 비밀번호 계정은 없다 — 초대 링크로 sandcorp 계정 로그인하면 팀원이 된다.
 export default function AgentsTab() {
-  const isAdmin = useIsAdmin()
+  const role = useAgentRole() // null = 서버에서 아직 못 읽음 — 읽는 동안은 「관리자만」 문구를 보이지 않는다(#477)
+  const isAdmin = role === 'admin'
   const { isRowBusy, runRow } = useRowBusy()
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
@@ -50,6 +51,8 @@ export default function AgentsTab() {
   // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
   const inviteList = useLoad<Invite[]>(async () => (isAdmin ? ((await listInvites()) as Invite[]) : []), [isAdmin], '초대 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
   const members = memberList.data ?? []
+  const activeAdmins = members.filter(m => m.is_active && m.role === 'admin').length
+  const lastAdmin = (m: MemberOut) => m.is_active && m.role === 'admin' && activeAdmins <= 1 // 서버도 409 로 막는다 — 누르기 전에 이유를 보인다
   const invites = inviteList.data ?? []
   // 동작은 됐고 목록 재조회만 실패했을 때 목록 오류 앞에 붙는 말.
   const [doneNote, setDoneNote] = useState({ members: '', invites: '' })
@@ -195,7 +198,7 @@ export default function AgentsTab() {
         <h2 className="text-sm font-semibold">팀원 목록</h2>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {memberList.error && <LoadError message={listError('members', memberList.error)} onRetry={memberList.reload} />}
-        {!isAdmin && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
+        {role === 'member' && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -215,10 +218,11 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
+                        {lastAdmin(m) && <p id={`last-admin-${m.id}`} className="w-full text-xs text-muted-foreground">마지막 관리자라 바꾸거나 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.</p>}
                       </div>
                     )}
                   </TableCell>

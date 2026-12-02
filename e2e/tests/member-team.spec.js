@@ -66,7 +66,7 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
   })
 
   // 역할·마지막 Admin 보호·내보내기는 초대 수락까지를 API로 준비해 따로 본다 — 한 시험에 다 담으면 3초 한도를 넘는다(#257).
-  test('역할 변경은 새로고침해도 유지되고, 마지막 관리자는 내보낼 수 없고, 내보낸 사람은 「내보냄」으로 남는다', async ({ page }) => {
+  test('역할 변경은 새로고침해도 유지되고, 마지막 관리자는 단추가 꺼져 내보낼 수 없고, 내보낸 사람은 「내보냄」으로 남는다', async ({ page }) => {
     const api = await adminApi()
     const created = await (await api.post('/api/tenant/invites/', { data: { role: 'member' } })).json()
     dropInvite(created.token)
@@ -86,9 +86,10 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '팀원으로' }).click()
     // 바뀐 버튼 글을 보고 나서 다음 동작 — 앞의 역할 변경보다 뒤의 내보내기가 먼저 처리되면 관리자가 둘이라 시드 Admin 이 실제로 내보내진다(#417)
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '관리자로' })).toBeVisible()
-    page.once('dialog', (d) => d.accept())
-    await page.getByRole('row', { name: /E2E 관리자/ }).getByRole('button', { name: '내보내기' }).click()
-    await expect(page.getByRole('alert')).toContainText('마지막 관리자는 내보낼 수 없습니다')
+    // 마지막 관리자 줄은 누르기 전에 단추가 꺼지고 이유가 보인다(#477). 서버의 409 보호는 백엔드 시험이 본다.
+    const lastAdmin = page.getByRole('row', { name: /E2E 관리자/ })
+    await expect(lastAdmin.getByRole('button', { name: '내보내기' })).toBeDisabled()
+    await expect(lastAdmin).toContainText('마지막 관리자라 바꾸거나 내보낼 수 없습니다')
 
     // 초대받은 사람을 내보낸다 → 새로고침해도 「내보냄」
     page.once('dialog', (d) => d.accept())

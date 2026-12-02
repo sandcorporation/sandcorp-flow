@@ -20,6 +20,14 @@ beforeEach(() => {
   vi.mocked(api.memberMe).mockResolvedValue({ id: 'a1' } as any)
 })
 
+// 관리자가 둘일 때만 관리자 줄의 「팀원으로」·「내보내기」가 켜진다(마지막 관리자는 꺼진다, #477).
+const withSecondAdmin = () => vi.mocked(api.listMembers).mockResolvedValue([
+  { id: 'a1', user_id: 'u1', name: '김관리', email: 'kim@example.com', sub_tail: 'AAAAAA', is_active: true, role: 'admin' },
+  { id: 'a9', user_id: 'u9', name: '박둘째', email: null, sub_tail: 'CCCCCC', is_active: true, role: 'admin' },
+  { id: 'a2', user_id: 'u2', name: null, email: 'bob@example.com', sub_tail: 'BBBBBB', is_active: true, role: 'member' },
+  { id: 'a3', user_id: 'u3', name: null, email: null, sub_tail: 'XYZ123', is_active: true, role: 'member' },
+] as any)
+
 describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
   it('이름이 없으면 이메일, 이메일도 없으면 sub 끝 6자리로 보여 준다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
@@ -48,8 +56,12 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(api.changeMemberRole).toHaveBeenCalledWith('a2', 'admin')
   })
 
-  it('마지막 관리자를 팀원으로 바꾸려 하면(409) 안내한다', async () => {
+  it('마지막 관리자를 팀원으로 바꾸려 하면(409) 안내한다 — 목록이 낡아 단추가 켜져 있던 경우', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.listMembers).mockResolvedValue([
+      { id: 'a1', user_id: 'u1', name: '김관리', email: 'kim@example.com', sub_tail: 'AAAAAA', is_active: true, role: 'admin' },
+      { id: 'a9', user_id: 'u9', name: '박둘째', email: null, sub_tail: 'CCCCCC', is_active: true, role: 'admin' },
+    ] as any)
     vi.mocked(api.changeMemberRole).mockRejectedValue(new HttpError(409, '/x'))
     render(<AgentsTab />)
 
@@ -62,6 +74,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.deactivateMember).mockRejectedValue(new HttpError(409, '/x'))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
+    withSecondAdmin() // 목록이 낡아 단추가 켜져 있던 경우 — 서버가 409 로 막는다
     render(<AgentsTab />)
 
     const row = (await screen.findByText('김관리')).closest('tr')!
@@ -148,6 +161,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
   it('역할 바꾸기 요청 중에는 그 행의 두 버튼이 비활성이고, 목록을 다시 읽은 뒤 풀린다', async () => {
     const patch = deferred<any>()
     vi.mocked(api.changeMemberRole).mockReturnValue(patch.promise)
+    withSecondAdmin()
     render(<AgentsTab />)
     const row = await rowOf('bob@example.com')
     const reload = deferred<any>()
@@ -274,5 +288,41 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     gate.reject(new Error('NotAllowedError'))
     expect(await screen.findByText(/복사하지 못했어요/)).toBeInTheDocument()
     expect(screen.getByLabelText('역할')).toHaveFocus()
+  })
+
+  it('유일한 관리자 줄은 「팀원으로」·「내보내기」가 꺼지고 이유가 보인다(#477)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    const row = (await screen.findByText('김관리')).closest('tr')!
+    const demote = within(row).getByRole('button', { name: '팀원으로' })
+    expect(demote).toBeDisabled()
+    expect(within(row).getByRole('button', { name: '내보내기' })).toBeDisabled()
+    expect(demote).toHaveAccessibleDescription(/마지막 관리자/)
+    expect(within(row).getByText(/마지막 관리자라 바꾸거나 내보낼 수 없습니다/)).toBeVisible()
+    // 다른 사람 줄은 그대로 켜져 있다
+    const other = (await screen.findByText('bob@example.com')).closest('tr')!
+    expect(within(other).getByRole('button', { name: '관리자로' })).toBeEnabled()
+  })
+
+  it('관리자가 둘이면 어느 쪽도 막지 않는다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.listMembers).mockResolvedValue([
+      { id: 'a1', user_id: 'u1', name: '김관리', email: null, sub_tail: 'AAAAAA', is_active: true, role: 'admin' },
+      { id: 'a9', user_id: 'u9', name: '박둘째', email: null, sub_tail: 'CCCCCC', is_active: true, role: 'admin' },
+    ] as any)
+    render(<AgentsTab />)
+    const row = (await screen.findByText('김관리')).closest('tr')!
+    expect(within(row).getByRole('button', { name: '팀원으로' })).toBeEnabled()
+  })
+
+  it('역할을 읽는 동안에는 「관리자만 할 수 있습니다」를 보이지 않고, 팀원이면 보인다(#477)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue(null)
+    const { unmount } = render(<AgentsTab />)
+    await screen.findByText('김관리')
+    expect(screen.queryByText(/팀원 관리는 관리자만/)).toBeNull()
+    unmount()
+    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+    render(<AgentsTab />)
+    expect(await screen.findByText(/팀원 관리는 관리자만/)).toBeInTheDocument()
   })
 })

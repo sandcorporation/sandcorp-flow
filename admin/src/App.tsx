@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -25,8 +25,11 @@ import TenantUsageTab from './components/TenantUsageTab'
 import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh } from './auth'
 import { setRole, reloadRole } from './roleStore'
+import { SESSION_ENDED } from './mutator'
+import JoinedNotice from './components/JoinedNotice'
 import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
+import SessionEndedNotice from './components/SessionEndedNotice'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
@@ -59,6 +62,8 @@ export default function App() {
   const [agentBooting, setAgentBooting] = useState(true)
   const [agentUsername, setAgentUsername] = useState(() => localStorage.getItem('agent_username'))
   const [tenantName, setTenantName] = useState<string | null>(null)
+  const [myRole, setMyRole] = useState<string | null>(null)
+  const endAgentSessionRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     // 새로고침으로 sessionStorage access가 사라져도 refresh 쿠키로 무중단 복구.
@@ -69,12 +74,28 @@ export default function App() {
     ])
   }, [])
 
+  // 서버가 세션을 끝냈다(만료·폐기·조직 정지)는 신호(#477): 화면이 새로고침 전까지 그대로 남지 않고 로그인 화면으로 간다.
+  const [sessionEnded, setSessionEnded] = useState<'agent' | 'operator' | null>(null)
+  useEffect(() => {
+    const onEnded = (e: Event) => {
+      const kind = (e as CustomEvent<{ kind: 'agent' | 'operator' }>).detail?.kind
+      if (kind === 'operator') { setOperatorAuthed(false); setSessionEnded('operator') }
+      else if (kind === 'agent') { endAgentSessionRef.current(); setSessionEnded('agent') }
+    }
+    window.addEventListener(SESSION_ENDED, onEnded)
+    return () => window.removeEventListener(SESSION_ENDED, onEnded)
+  }, [])
+
+  // 초대로 합류한 직후(콜백이 ?joined=1 을 붙인다)에만 한 번 「○○ 조직에 합류했어요」를 보인다. 인증 게이트가 쿼리를 지우기 전에 읽는다.
+  const [joined, setJoined] = useState(() => new URLSearchParams(window.location.search).get('joined') === '1')
+
   // 콜백으로 바로 들어오면 이름을 모른다 — 세션이 열리면 /me 로 조직 이름과 내 이름을 채운다.
   useEffect(() => {
     if (!agentAuthed) return
     memberMe()
       .then((me) => {
         setTenantName(me.tenant_name)
+        setMyRole(me.role)
         if (me.role === 'admin' || me.role === 'member') setRole(me.role)
         const who = me.name || me.email
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
@@ -105,6 +126,7 @@ export default function App() {
   }
 
   const handleTenantLogin = (username: string) => {
+    setSessionEnded(null)
     localStorage.setItem('agent_username', username)
     setAgentUsername(username)
     setAgentAuthed(true)
@@ -115,7 +137,9 @@ export default function App() {
     setAgentAuthed(false)
     setAgentUsername(null)
     setTenantName(null)
+    setMyRole(null)
   }
+  endAgentSessionRef.current = endAgentSession
   // 조직 바꾸기: 이 세션을 닫고 고객 진입으로 다시 간다. sandcorp 계정 세션이 살아 있어 곧장 조직 선택으로 돌아온다.
   // api 가 지운 역할은 화면에 남을 때 서버에서 다시 읽는다(쓰기 컨트롤이 숨은 채 남지 않게).
   const stayAgent = (message: string) => { setAgentAlert(message); void reloadRole() }
@@ -150,13 +174,13 @@ export default function App() {
     ? <div aria-busy="true" />
     : operatorAuthed
       ? <DashboardLayout brand="Operator" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
-      : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}<OperatorLogin /></>
+      : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}{sessionEnded === 'operator' && <SessionEndedNotice />}<OperatorLogin /></>
 
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<TrialBanner />} alert={agentAlert} />
-      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}<TenantLogin onLogin={handleTenantLogin} /></>
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
     <Routes>

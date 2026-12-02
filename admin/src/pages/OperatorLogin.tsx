@@ -8,7 +8,8 @@ const REJECTION: Record<string, string> = {
   member: 'Operator 화면은 대표 계정만 들어올 수 있습니다. 고객은 고객 로그인 화면(/admin-ui/tenant)으로 들어가세요.',
   social: '소셜 로그인으로 들어온 대표 세션은 Operator 화면을 열 수 없습니다. 비밀번호와 TOTP로 다시 로그인하세요.',
   admin: '이 계정에는 Flow 관리(admin) 권한이 없습니다. sandcorp-auth에서 Flow 리소스의 admin 스코프를 확인하세요.',
-  denied: 'sandcorp-auth에서 로그인이나 동의를 취소했습니다.',
+  // sandcorp-auth 는 취소와 거절(대표 계정이 아닌 사람)에 같은 신호(access_denied)를 준다 — 둘 다 맞게 말한다(#477).
+  denied: '로그인이 끝나지 않았습니다. sandcorp-auth에서 로그인이나 동의를 취소했거나, 이 계정이 대표 계정이 아니라 거절됐을 수 있습니다. 고객(팀원) 계정이면 고객 로그인 화면으로 들어가세요.',
   state: '로그인 시도가 만료되었거나 다른 창에서 시작되었습니다. 다시 로그인하세요.',
   exchange: 'sandcorp-auth 응답을 확인하지 못했습니다. 다시 로그인하세요.',
   token: 'sandcorp-auth 응답을 확인하지 못했습니다. 다시 로그인하세요.',

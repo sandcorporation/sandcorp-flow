@@ -59,7 +59,7 @@ export default function TrialBanner() {
           LLM 키 넣기
         </Link>
       ) : (
-        <span className="shrink-0 text-xs">관리자에게 알려 주세요.</span>
+        <span className="shrink-0 text-xs">AI 모델 키가 아직 없어요. 관리자에게 설정 &gt; AI 모델에 키를 넣어 달라고 알려 주세요.</span>
       )}
     </div>
   )
