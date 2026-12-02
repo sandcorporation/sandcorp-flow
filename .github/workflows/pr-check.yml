@@ -26,6 +26,10 @@ env:
   # 검사 이미지는 고정 이름이다(docker-compose.ci.yml, #521) — bake 와 check.sh 가 같은 이름을 쓰고 다음 실행이 덮어쓴다.
   FLOW_CHECK_IMG: flow-check
   E2E_BACKEND_IMAGE: flow-check-backend-e2e:ci
+  FLOW_IMAGES_PREBUILT: "1"  # backend·openapi·e2e 잡의 bake 가 이미 구웠다 — check.sh 가 다시 빌드하지 않는다
+  # bake-action 의 빌드 기록 artifact·요약 생성(잡 끝에 10~25초)을 끈다
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
   lint:

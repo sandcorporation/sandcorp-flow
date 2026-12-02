@@ -25,7 +25,8 @@ export E2E_BACKEND_IMAGE="$FLOW_CHECK_IMG-backend-e2e:ci"
 T=(docker compose -p "$run_id" -f docker-compose.test.yml -f docker-compose.ci.yml)
 started="$(date +%s)"
 lap() { echo "== $1 끝: $(( $(date +%s) - t0 ))초"; }
-build() { "${T[@]}" build "$@"; }
+# FLOW_IMAGES_PREBUILT=1(Actions: 앞 단계의 bake 가 같은 compose 파일·같은 고정 이름으로 이미 구웠다)이면 다시 빌드하지 않는다
+build() { [ -n "${FLOW_IMAGES_PREBUILT:-}" ] || "${T[@]}" build "$@"; }
 
 cleanup() {
   if [ -n "${nginx_pid:-}" ]; then kill "$nginx_pid" >/dev/null 2>&1 || true; fi
