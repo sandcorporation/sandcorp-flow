@@ -257,6 +257,11 @@ export async function updateTenantSlug(slug: string) {
   try {
     return (await appsTenantsApiUpdateSlug({ slug })).data
   } catch (e) {
+    // 가입과 같은 409 · code=slug_taken — 서버 문구(「이미 쓰는 주소예요.」)를 그대로 보인다(#464).
+    if (e instanceof HttpError && e.status === 409) {
+      const body = (e.body ?? {}) as { detail?: string; code?: string }
+      if (body.code === 'slug_taken' && body.detail) throw new Error(body.detail)
+    }
     throw new Error('slug 저장 실패 (형식·중복·예약어 확인)')
   }
 }

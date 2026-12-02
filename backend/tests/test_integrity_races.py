@@ -53,7 +53,7 @@ def test_concurrent_slug_save_is_taken_not_500(tenant_with_key):
     assert all(w.error is None for w in workers), [w.error for w in workers]
     results = sorted((w.result.status_code, w.result.json().get("detail", "")) for w in workers)
     assert results[0][0] == 200
-    assert results[1] == (400, "Slug already taken")  # 앞 검사가 걸렀을 때와 같은 응답
+    assert results[1] == (409, "이미 쓰는 주소예요.")  # 앞 검사가 걸렀을 때와 같은 응답(#464: 가입과 같은 409)
     assert Tenant.objects.filter(slug="same-shop").count() == 1
 
 

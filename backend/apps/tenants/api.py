@@ -565,7 +565,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
         membership = onboarding.create_tenant_for(user, body.name, body.slug)
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
-        return status, {"detail": exc.message, "reason": exc.reason}
+        return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 201, {
@@ -1000,7 +1000,14 @@ def reset_tenant_key(request):
     return 200, {"new_tenant_key": new_key}
 
 
-@tenant_router.patch("/slug/", response={200: SlugIn})
+def _slug_taken_body() -> dict[str, str]:
+    """slug 중복 응답 — 가입(온보딩)과 같은 409 · ``code: "slug_taken"`` · 같은 문구(#464)."""
+    from apps.tenants.onboarding import REJECT_MESSAGES
+
+    return {"detail": REJECT_MESSAGES["slug_taken"], "code": "slug_taken"}
+
+
+@tenant_router.patch("/slug/", response={200: SlugIn, 409: dict})
 def update_slug(request, body: SlugIn):
     from ninja.errors import HttpError
     from apps.tenants.slug import is_valid_slug, normalize_slug
@@ -1013,12 +1020,12 @@ def update_slug(request, body: SlugIn):
     tenant = request.auth.tenant
     # 대소문자 무시 유일성(MyStore↔mystore 충돌) — iexact로 검사.
     if Tenant.objects.filter(slug__iexact=slug).exclude(id=tenant.id).exists():
-        raise HttpError(400, "Slug already taken")
+        return 409, _slug_taken_body()
     tenant.slug = slug
     try:
         with transaction.atomic():
             tenant.save(update_fields=["slug"])
     except IntegrityError:
         # 위 검사는 iexact 라 두 요청이 겹칠 때만 닿는다 — DB 의 유일 제약(대소문자 구분)이 최종 판정(#459).
-        raise HttpError(400, "Slug already taken") from None
+        return 409, _slug_taken_body()
     return 200, {"slug": tenant.slug}
