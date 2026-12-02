@@ -538,7 +538,7 @@ def test_seed_e2e_member_serves_tenant_requests(tmp_path) -> None:
 
     (tmp_path / "a.req").write_text("E2E 요청 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     me = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "a.token").read_text()))
@@ -556,7 +556,7 @@ def test_seed_e2e_member_serves_tenant_with_embedded_flow(tmp_path) -> None:
 
     (tmp_path / "e.req").write_text("E2E 임베드 조직\nembed-flow")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     flow = Flow.objects.get(embed_key=(tmp_path / "e.embed").read_text())
@@ -571,7 +571,7 @@ def test_seed_e2e_member_serves_a_second_admin_for_each_tenant(tmp_path) -> None
 
     (tmp_path / "b.req").write_text("E2E 둘째 Admin 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     first = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "b.token").read_text())).json()
@@ -587,7 +587,7 @@ def test_seed_e2e_member_can_give_both_admins_the_same_name(tmp_path) -> None:
 
     (tmp_path / "e.req").write_text("E2E 같은 이름 조직\ndefault-flow\nsame-admin-names")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     first = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "e.token").read_text())).json()
@@ -605,7 +605,7 @@ def test_seed_e2e_member_can_give_the_tenant_a_default_flow(tmp_path) -> None:
     (tmp_path / "c.req").write_text("E2E 기본 흐름 조직\ndefault-flow")
     (tmp_path / "d.req").write_text("E2E 빈 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     with_flow = Flow.objects.filter(tenant__name="E2E 기본 흐름 조직")

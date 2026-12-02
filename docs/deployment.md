@@ -52,11 +52,21 @@ GitHub 호스팅 실행기에서 PR 머지 결과로 잡을 나란히 돌린다:
 각 잡은 `scripts/ci/check.sh`를 `CHECK_ONLY`로 부르고, compose 프로젝트를 실행마다 따로(`flow-check-…`) 띄우고 끝나면 지운다.
 ① 잡의 첫 단계는 PR 출발 갈래가 `exp/`로 시작하면 실패시킨다(실험 갈래는 병합하지 않는다 — 운영에 들이기로 정해졌으면 평소 갈래에서 PR을 다시 낸다, #364). main push(release의 workflow_call)에서는 건너뛴다.
 backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=gha`(이미지별 scope `flow-*`, `mode=max`)로 받는다 — 실행기 docker에 containerd 이미지 저장소를 켜고(기본 docker 드라이버가 gha 캐시를 쓰게), `docker/bake-action`이 `docker-compose.test.yml`을 읽어 데몬의 빌드 캐시를 데우면 `check.sh`의 `compose build`가 같은 데몬에서 맞힌다. e2e의 backend 서비스 넷(api·worker·chat-worker·events)은 api-e2e가 구운 이미지 하나(`E2E_BACKEND_IMAGE`, `check.sh`가 실행마다 이름을 주고 끝에 지운다)를 함께 쓴다(#332). 캐시 저장은 PR이 아닌 실행(release의 workflow_call = main push)에서만, PR은 main 캐시를 복원만 한다. 첫 저장(main run 42560000966) 뒤 저장소 캐시 합계는 약 2.0GB다(한도 10GB). `gh cache list`·`gh api repos/{owner}/{repo}/actions/cache/usage`로 본다.
-⑥ e2e 잡은 Playwright `--shard`(`E2E_SHARD=i/2`, `e2e/playwright.config.js`)로 실행기 2대에 나눠 돌리고 워커는 `E2E_WORKERS: 2`다 — 4 vCPU 실행기 실측에서 나누지 않은 워커 2는 잡 341초, 워커 4는 3초 한도 초과 40건, 2조각·워커 2는 287초·259초로 초과가 없었다. 시험 한도는 그대로다. 조각은 파일이 아니라 시험 단위로 나눈다(`fullyParallel: true`, #333) — 파일 단위일 때는 137건/70건(잡 3:43/2:22)으로 기울었고, 시험 단위로 104/103건(2:59/2:27)이 됐다. 3조각(69/69/69건)은 e2e 잡이 2:09~2:45로 줄지만 벽시계는 ② backend pytest(약 3분)가 정해 2조각과 같아서 2조각을 둔다. 리포터는 `list`라 잡 로그에 시험마다 걸린 시간이 찍힌다(2초 넘는 시험 찾기). 영상 녹화는 기본으로 끈다(`E2E_VIDEO`로 켠다 — `retain-on-failure`도 모든 시험을 녹화·인코딩한 뒤 버려 CPU를 먹었고 CI는 결과물을 올리지 않는다), `e2e/global-setup.js`가 판 첫머리에 admin `/try` 편집기·widget·api를 한 번 데워 새 스택 첫 시험의 첫 화면 로드를 시험 시간 밖으로 뺀다(#343).
+⑥ e2e 잡은 하나다(#561) — 스택 하나에서 Playwright 워커 `E2E_WORKERS: 2`로 전체를 돈다(4 vCPU 실행기에서 워커 4는 3초 한도를 넘는 시험이 다수였다). 시험은 파일이 아니라 시험 단위로 워커에 나눈다(`fullyParallel: true`, #333). 러너 이미지는 node slim 에 headless chromium 하나이고(`e2e/Dockerfile`), 받아 쓰는 인프라 이미지(pgvector·redis·nginx)는 bake 와 나란히 미리 받는다. 리포터는 `list`라 잡 로그에 시험마다 걸린 시간이 찍힌다(2초 넘는 시험 찾기). 영상 녹화는 기본으로 끈다(`E2E_VIDEO`로 켠다 — `retain-on-failure`도 모든 시험을 녹화·인코딩한 뒤 버려 CPU를 먹었고 CI는 결과물을 올리지 않는다), `e2e/global-setup.js`가 판 첫머리에 admin `/try` 편집기·widget·api를 한 번 데워 새 스택 첫 시험의 첫 화면 로드를 시험 시간 밖으로 뺀다(#343).
 파괴적 migrate 검사는 원본의 **사본**이다(#455). 두 파일 머리말(`# 사본` 두 줄)에 원본 커밋과 머리말을 뺀 본문의 sha256 이 적혀 있고, ① 잡의 `scripts/ci/test-migrate-guard-copy.sh` 가 본문 해시가 머리말과 같은지 본다 — 사본을 손으로 고치면 실패한다(원본을 먼저 고친다). CI 는 원본에 접근하지 않는다. 원본이 바뀌면 원본에 접근할 수 있는 사람이 `bash scripts/ci/sync-migrate-guard.sh <원본 폴더> <원본 커밋>` 으로 받아 머리말을 새로 쓴다(`--check` 는 해시만 본다).
 트리거는 `pull_request`·`workflow_call`(release)뿐(`pull_request_target` 금지), 권한 `contents: read`, secrets 없음, 액션은 커밋 SHA 고정이다.
 `sandcorp-authkit`은 공개 sandcorp-auth에서 git+https로 받으므로 자격이 필요 없다. 병합 조건은 **전 잡 초록**(`gh pr checks <PR> --watch`).
 로컬에서 `bash scripts/ci/check.sh`, 일부만 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.
+
+#### job 시간 3분
+
+job 하나는 3분 안이고 `timeout-minutes`가 지킨다. matrix·샤드·xdist 로 쪼개 맞추지 않는다 — 시험·기동·이미지 자체를 줄인다(`vite build`의 matrix 는 서로 다른 앱 둘이라 해당 없다). 못 닿는 job 만 아래 임시 예외(4분)를 두고, **두 실행 연속 3분 안이면 지운다**.
+
+| 예외 job | 한도 | 캐시 없는 실행 / 데워진 실행(2026-12-03) | 이슈 |
+| --- | --- | --- | --- |
+| ② 백엔드 pytest(`backend`) | 4분 | 208초 / 149초 | #561 · 후속 #563 |
+| ⑥ e2e(`e2e`) | 4분 | 219초 / 151초 | #561 · 후속 #563 |
+
 - Jenkins 멀티브랜치 PR 검사 잡은 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡도 검사하지 않는다(release의 check가 한다, #340).
 - A1은 **arm64·CPU 전용** — ollama·paddle 없음(임베딩·OCR은 per-Tenant Provider / Vision OCR).
 
