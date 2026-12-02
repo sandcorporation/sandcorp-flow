@@ -235,8 +235,33 @@ def test_config_option_is_admin_only(client, tenant_with_key, admin_token, tenan
     url = "/api/tenant/config/"
     assert client.get(url, **h(admin_token)).json()["deploy_requires_approval"] is False
     assert jpost(client, url, {"deploy_requires_approval": True}, tenant_member_token, "patch").status_code == 403
+    make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
     assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").json()["deploy_requires_approval"] is True
     assert TenantConfig.objects.get(tenant=tenant).deploy_requires_approval is True
+
+
+@pytest.mark.django_db
+def test_approval_cannot_be_turned_on_by_the_only_admin(client, tenant_with_key, admin_token):
+    """활성 관리자가 한 명뿐인 조직은 「승인 필요」를 켜지 못한다 — 서버 409(#610). 다른 관리자가 생기면 켜지고, 이미 켠 값을 되돌려 보내는 저장은 막지 않는다."""
+    tenant, _ = tenant_with_key
+    url = "/api/tenant/config/"
+    r = jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch")
+    assert r.status_code == 409
+    assert r.json()["code"] == "approval_needs_second_admin" and "다른 관리자" in r.json()["detail"]
+    assert TenantConfig.objects.get(tenant=tenant).deploy_requires_approval is False
+
+    inactive = make_membership(tenant, "admin", name="그만둔 관리자", is_active=False)  # 비활성은 승인할 수 없다
+    assert inactive.is_active is False
+    assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").status_code == 409
+
+    second = make_membership(tenant, "admin", name="둘째 관리자")
+    assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").status_code == 200
+
+    # 켜진 뒤 관리자가 한 명으로 줄어도 같은 값을 되돌려 보내는 전체 저장은 막히지 않는다
+    second.is_active = False
+    second.save()
+    body = client.get(url, **h(admin_token)).json()
+    assert jpost(client, url, body, admin_token, "patch").status_code == 200
 
 
 @pytest.mark.django_db

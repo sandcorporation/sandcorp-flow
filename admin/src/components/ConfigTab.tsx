@@ -110,6 +110,9 @@ export default function ConfigTab() {
   const [saveError, setSaveError] = useState('')
   const [scopeError, setScopeError] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [approvalError, setApprovalError] = useState('') // 승인할 다른 관리자가 없어 켜지 못했다(서버 409, #610)
+  const approvalErrorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (approvalError) approvalErrorRef.current?.focus({ preventScroll: true }) }, [approvalError])
   // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·전체 저장·키 재발급, #606)
   const [forms, setForms] = useState({ last: '', tick: 0 })
   const announceForm = (form: string) => {
@@ -192,7 +195,7 @@ export default function ConfigTab() {
 
   const handleSave = async () => {
     announceForm('save')
-    setSaveError(''); setScopeError('')
+    setSaveError(''); setScopeError(''); setApprovalError('')
     // 주제 범위 제어를 켜려면 응대 범위가 있어야 한다(빈 채로 켜면 백엔드가 400으로 막는다 — 미리 안내).
     if (config.topic_scope_enabled && !(config.scope_description || '').trim()) {
       setScopeError('주제 범위 제어를 켜려면 응대 범위를 입력하세요.')
@@ -203,6 +206,12 @@ export default function ConfigTab() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
+      // 승인할 다른 관리자가 없으면 서버가 409 로 막는다 — 까닭을 켜려던 칸 옆에 보이고 칸은 꺼진 채로 둔다(#610).
+      if (e instanceof HttpError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === 'approval_needs_second_admin') {
+        setApprovalError(koreanDetail((e.body as { detail?: unknown }).detail, '승인할 다른 관리자가 없습니다.'))
+        setConfig(c => ({ ...c, deploy_requires_approval: false }))
+        return
+      }
       // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
       setSaveError(`저장 실패 — ${koreanDetail(detail, '') || failureMessage(e, ACTION_FAILED)}`)
@@ -614,10 +623,12 @@ export default function ConfigTab() {
         <div className="space-y-2">
           <label className={`flex items-center gap-2 text-sm ${isAdmin ? 'cursor-pointer' : 'opacity-60'}`}>
             <input type="checkbox" className="h-4 w-4 rounded border-input" disabled={!isAdmin} checked={!!config.deploy_requires_approval}
-              onChange={e => setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked }))} />
+              aria-invalid={approvalError ? true : undefined} aria-describedby={approvalError ? 'approval-error' : undefined}
+              onChange={e => { setApprovalError(''); setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked })) }} />
             배포에 관리자 승인 필요
           </label>
           <InfoTip label="배포 승인 안내">켜면 「배포」가 「배포 요청」으로 바뀌고, 요청한 사람이 아닌 다른 관리자가 승인해야 손님 대화에 적용됩니다. 되돌리기는 승인 없이 바로 됩니다.</InfoTip>
+          {approvalError && <p id="approval-error" ref={approvalErrorRef} tabIndex={-1} role="alert" className={`${errorCls} outline-none`}>{approvalError}</p>}
           {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
         </div>
       )}

@@ -9,6 +9,8 @@ import json
 
 import pytest
 
+from tests.utils import make_membership
+
 URL = "/api/public/flows/{slug}/"
 
 SECRET_VALUE = "sk-live-planted-secret-value-9931"
@@ -327,7 +329,8 @@ def test_member_cannot_change_admin_only_fields_even_in_full_body(client, tenant
 
 
 @pytest.mark.django_db
-def test_admin_changes_every_admin_only_field(client, tenant_admin_token):
+def test_admin_changes_every_admin_only_field(client, tenant_with_key, tenant_admin_token):
+    make_membership(tenant_with_key[0], "admin", name="다른 관리자")  # 승인 필요를 켜려면 승인할 다른 관리자가 있어야 한다(#610)
     body = _full_body(tenant_admin_token, client)
     body["deploy_requires_approval"] = not body["deploy_requires_approval"]
     body["public_flow_view"] = not body["public_flow_view"]
@@ -337,7 +340,8 @@ def test_admin_changes_every_admin_only_field(client, tenant_admin_token):
 
 
 @pytest.mark.django_db
-def test_member_unchanged_admin_only_value_is_ok_when_already_on(client, tenant_admin_token, tenant_member_token):
+def test_member_unchanged_admin_only_value_is_ok_when_already_on(client, tenant_with_key, tenant_admin_token, tenant_member_token):
+    make_membership(tenant_with_key[0], "admin", name="다른 관리자")  # 승인 필요를 켜려면 승인할 다른 관리자가 있어야 한다(#610)
     body = _full_body(tenant_admin_token, client)
     body["deploy_requires_approval"] = True
     body["public_flow_view"] = True

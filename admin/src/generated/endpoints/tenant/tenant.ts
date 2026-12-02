@@ -9,6 +9,7 @@ import type {
   AppsTenantsApiProviderQuickSetup400,
   AppsTenantsApiProviderQuickSetup502,
   AppsTenantsApiUpdateConfig400,
+  AppsTenantsApiUpdateConfig409,
   AppsTenantsApiUpdateSlug409,
   ProviderModelsIn,
   ProviderModelsOut,
@@ -69,11 +70,16 @@ export type appsTenantsApiUpdateConfigResponse400 = {
   data: AppsTenantsApiUpdateConfig400
   status: 400
 }
+
+export type appsTenantsApiUpdateConfigResponse409 = {
+  data: AppsTenantsApiUpdateConfig409
+  status: 409
+}
     
 export type appsTenantsApiUpdateConfigResponseSuccess = (appsTenantsApiUpdateConfigResponse200) & {
   headers: Headers;
 };
-export type appsTenantsApiUpdateConfigResponseError = (appsTenantsApiUpdateConfigResponse400) & {
+export type appsTenantsApiUpdateConfigResponseError = (appsTenantsApiUpdateConfigResponse400 | appsTenantsApiUpdateConfigResponse409) & {
   headers: Headers;
 };
 

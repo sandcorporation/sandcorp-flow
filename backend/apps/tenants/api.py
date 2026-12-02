@@ -19,7 +19,12 @@ from apps.tenants.members import (
     member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
-from apps.tenants.config_rules import hours_changes_error, topic_scope_error
+from apps.tenants.config_rules import (
+    APPROVAL_NEEDS_SECOND_ADMIN_CODE,
+    deploy_approval_error,
+    hours_changes_error,
+    topic_scope_error,
+)
 from apps.tenants.permissions import (
     AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
 )
@@ -871,7 +876,7 @@ def _key_field_changed(config, field: str, value: str | None) -> bool:
     return bool(value) or bool(getattr(config, field))  # 빈 값은 저장된 키를 지우는 때만 변경
 
 
-@tenant_router.patch("/config/", response={200: TenantConfigOut, 400: dict})
+@tenant_router.patch("/config/", response={200: TenantConfigOut, 400: dict, 409: dict})
 def update_config(request, body: TenantConfigIn):
     config = request.auth.tenant.config
     # Admin 전용 필드는 「값이 바뀔 때만」 권한을 본다 — 관리 화면·MCP는 설정 전체를 되돌려 보내므로 같은 값은 통과(#39·#152).
@@ -916,6 +921,11 @@ def update_config(request, body: TenantConfigIn):
     scope_error = topic_scope_error(config, body.topic_scope_enabled, body.scope_description)
     if scope_error:
         return 400, {"detail": scope_error}
+
+    # 활성 관리자가 한 명뿐이면 「배포에 승인 필요」를 켜지 못한다 — 승인자가 영영 없는 막다른 길(#610).
+    approval_error = deploy_approval_error(config, body.deploy_requires_approval)
+    if approval_error:
+        return 409, {"detail": approval_error, "code": APPROVAL_NEEDS_SECOND_ADMIN_CODE}
 
     # 상담 시간(시간대·시간표·휴일) 형식은 저장 전에 본다 — 나쁜 값이 남으면 사람 넘김 판정이 어긋난다(#223).
     hours_problem = hours_changes_error(body.hitl_timezone, body.hitl_schedule, body.hitl_holidays)

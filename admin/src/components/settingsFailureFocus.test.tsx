@@ -157,3 +157,23 @@ describe('비밀·허용 도메인 조회 실패', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 })
+
+describe('배포 승인 켜기(#610)', () => {
+  it('활성 관리자가 한 명뿐이라 서버가 409 로 막으면 까닭이 칸 옆 알림으로 보이고 칸은 꺼진 채로 둔다', async () => {
+    serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/config/')
+      ? json({ detail: '승인할 다른 관리자가 없습니다. 관리자를 한 명 더 초대한 뒤에 켤 수 있습니다.', code: 'approval_needs_second_admin' }, 409) : undefined))
+    renderConfig('deploy')
+    const box = await screen.findByLabelText('배포에 관리자 승인 필요')
+    await userEvent.click(box)
+    expect(box).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('승인할 다른 관리자가 없습니다')
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(/승인할 다른 관리자가 없습니다/)
+    await waitFor(() => expect(alert).toHaveFocus()) // 키보드·낭독기가 까닭에 닿는다
+    expect(screen.queryByText(/저장 실패/)).toBeNull() // 일반 저장 실패 문구와 겹치지 않는다
+    await userEvent.click(box) // 다시 만지면 앞 오류는 지워진다
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

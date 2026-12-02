@@ -28,6 +28,7 @@ from mcp_helpers import (
     tool_text,
 )
 from authkit_fakes import Signer
+from tests.utils import make_membership
 
 ADMIN_SCOPES = "flow.read flow.write flow.admin"
 
@@ -235,6 +236,8 @@ def test_toggle_is_two_step_and_sets_the_value(signer: Signer, tool: str, field:
     tenant = tenant_as(Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
     assert getattr(config_of(tenant), field) is False
+    if field == "deploy_requires_approval":
+        make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
 
     first = ok(call(token, tool, {"enabled": True}))
 
@@ -250,6 +253,19 @@ def test_toggle_is_two_step_and_sets_the_value(signer: Signer, tool: str, field:
 
     again = ok(call(token, tool, {"enabled": True}))
     assert again["preview"]["no_change"] is True and again["preview"]["current"] is True
+
+
+@pytest.mark.django_db
+def test_deploy_approval_cannot_be_turned_on_when_the_only_admin_would_be_the_approver(signer: Signer) -> None:
+    """활성 관리자가 한 명뿐이면 화면과 같은 규칙으로 막는다(#610) — 승인자가 영영 없는 막다른 길."""
+    tenant = tenant_as(Membership.ROLE_ADMIN)
+    token = mcp_token(signer, scope=ADMIN_SCOPES)
+    first = ok(call(token, "set_deploy_approval", {"enabled": True}))
+
+    message = err(call(token, "set_deploy_approval", {"enabled": True, "confirm_token": first["confirm_token"]}))
+
+    assert "다른 관리자" in message
+    assert config_of(tenant).deploy_requires_approval is False
 
 
 @pytest.mark.django_db
@@ -297,7 +313,8 @@ def test_toggle_requires_a_boolean(signer: Signer) -> None:
 
 @pytest.mark.django_db
 def test_toggle_audit_records_both_stages_without_the_token(signer: Signer) -> None:
-    tenant_as(Membership.ROLE_ADMIN)
+    tenant = tenant_as(Membership.ROLE_ADMIN)
+    make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
     first = ok(call(token, "set_deploy_approval", {"enabled": True}))
     ok(call(token, "set_deploy_approval", {"enabled": True, "confirm_token": first["confirm_token"]}))
