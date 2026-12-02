@@ -196,7 +196,7 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
 
         {isPending && <>
           <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>
-          <span id={`claim-hint-${esc.id}`} className="sr-only">{CLAIM_HINT}</span>
+          <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
         </>}
         {isPending && isAdmin && <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>}
         {isPending && actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
@@ -402,7 +402,7 @@ export default function HitlTab() {
                         onClick={() => handleTakeover(s.session_id)}>
                         {takingOver === s.session_id ? '연결 중…' : '상담 시작'}
                       </Button>
-                      <span id={`takeover-hint-${s.session_id}`} className="sr-only">{TAKEOVER_HINT}</span>
+                      <span id={`takeover-hint-${s.session_id}`} hidden>{TAKEOVER_HINT}</span>
                     </div>
                     {takeoverError?.sessionId === s.session_id && <p role="alert" className="mt-1 text-sm text-destructive">{takeoverError.message}</p>}
                     {open && <SessionHistoryInline sessionId={s.session_id} />}
