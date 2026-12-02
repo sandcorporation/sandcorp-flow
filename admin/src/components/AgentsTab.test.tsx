@@ -242,4 +242,37 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     expect(await screen.findByText('김관리')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('초대 링크를 만들면 초점이 body 로 빠지지 않고 새 링크 칸으로 오며, 항상 있는 live 영역이 알린다(#475)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.createInvite).mockResolvedValue({ id: 'i1', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '', token: 'tok', url: 'http://flow/x?invite=tok' })
+    render(<AgentsTab />)
+    await screen.findByText('김관리')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('') // 만들기 전에도 있는 알림 칸 — 새로 붙는 요소는 낭독기가 놓친다
+    await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
+    const input = await screen.findByLabelText('초대 링크')
+    expect(input).toHaveFocus()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('초대 링크를 만들었습니다')
+  })
+
+  it('늦게 온 클립보드 거절이 그 사이 사용자가 옮긴 초점을 링크 칸으로 빼앗지 않는다(#475)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.createInvite).mockResolvedValue({ id: 'i1', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '', token: 'tok', url: 'http://flow/x?invite=tok' })
+    render(<AgentsTab />)
+    await screen.findByText('김관리')
+    await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
+    await screen.findByLabelText('초대 링크')
+    const gate = deferred<void>()
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(() => gate.promise) }, configurable: true }) // setup() 이 clipboard 를 덮으니 그 뒤에 심는다
+    await user.click(screen.getByRole('button', { name: '복사' }))
+    await user.click(screen.getByLabelText('역할')) // 거절이 오기 전에 다른 곳으로
+    expect(screen.getByLabelText('역할')).toHaveFocus()
+    gate.reject(new Error('NotAllowedError'))
+    expect(await screen.findByText(/복사하지 못했어요/)).toBeInTheDocument()
+    expect(screen.getByLabelText('역할')).toHaveFocus()
+  })
 })

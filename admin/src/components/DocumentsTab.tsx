@@ -12,6 +12,7 @@ import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
 import { useLoad } from '../lib/useLoad'
 import LoadError from './LoadError'
 import { useRowBusy } from '../lib/useRowBusy'
+import { focusSettled } from '../lib/focus'
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
@@ -29,6 +30,10 @@ export default function DocumentsTab() {
   const docs = docList.data ?? []
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const pickRef = useRef<HTMLButtonElement>(null) // 「문서 업로드」 단추
+  const labelRef = useRef<HTMLInputElement>(null)
+  const uploadErrorRef = useRef<HTMLParagraphElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [uploadLabel, setUploadLabel] = useState('')
   const [uploadError, setUploadError] = useState('')
@@ -37,6 +42,12 @@ export default function DocumentsTab() {
   const [expandedChunks, setExpandedChunks] = useState<Record<string, ChunkState>>({})
   const [graphFreshness, setGraphFreshness] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
+
+  // 동작 뒤 초점(#475): 파일을 고르면 레이블 칸으로, 업로드가 실패하면 그 문구로, 끝나거나 취소하면 「문서 업로드」 단추로.
+  // 업로드 중에는 확인 단추가 비활성이 되고 끝나면 카드가 사라져 초점이 body 로 빠진다.
+  useEffect(() => { if (pendingFile) focusSettled(labelRef.current, rootRef.current) }, [pendingFile])
+  useEffect(() => { if (uploadError) focusSettled(uploadErrorRef.current, rootRef.current) }, [uploadError])
+  const backToPick = () => focusSettled(pickRef.current, rootRef.current)
 
   const loadGraphStatus = async () => {
     try {
@@ -89,6 +100,7 @@ export default function DocumentsTab() {
     }
     cancelUpload()
     await load()
+    backToPick()
   }
 
   const startEdit = (doc: DocumentOut) => {
@@ -130,11 +142,11 @@ export default function DocumentsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
           onChange={handleFileSelect} id="file-upload" hidden />
-        <Button type="button" onClick={() => fileRef.current?.click()}>
+        <Button ref={pickRef} type="button" onClick={() => fileRef.current?.click()}>
           {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
         </Button>
         <span className="text-xs text-muted-foreground">3초마다 상태 자동 갱신</span>
@@ -152,16 +164,16 @@ export default function DocumentsTab() {
           <CardContent className="space-y-2 pt-5">
             <Label htmlFor="upload-label">문서 레이블 (제품명·모델명으로 지정하면 검색이 정확해집니다)</Label>
             <div className="flex items-center gap-2">
-              <Input id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
+              <Input ref={labelRef} id="upload-label" data-testid="upload-label-input" className="flex-1" value={uploadLabel}
                 onChange={e => setUploadLabel(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && confirmUpload()} />
               <Button data-testid="upload-confirm" onClick={confirmUpload} disabled={uploading || !uploadLabel.trim()}>
                 {uploading ? '업로드 중...' : '업로드'}
               </Button>
-              <Button variant="destructive" onClick={cancelUpload} disabled={uploading}>취소</Button>
+              <Button variant="destructive" onClick={() => { cancelUpload(); backToPick() }} disabled={uploading}>취소</Button>
             </div>
             <div className="text-xs text-muted-foreground">{pendingFile.name}</div>
-            {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
+            {uploadError && <p ref={uploadErrorRef} tabIndex={-1} role="alert" className="text-sm text-destructive">{uploadError}</p>}
           </CardContent>
         </Card>
       )}
@@ -196,7 +208,7 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         {d.name}
                         <button data-testid="edit-label" title="레이블 수정" disabled={isRowBusy(d.id)}
-                          className="cursor-pointer text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2" onClick={() => startEdit(d)}>✏️ 레이블 수정</button>
+                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 레이블 수정</button>
                       </span>
                     )}
                   </TableCell>

@@ -10,6 +10,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { useIsAdmin } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
+import { focusSettled } from '../lib/focus'
 import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
@@ -39,6 +40,8 @@ export default function AgentsTab() {
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const linkRef = useRef<HTMLInputElement>(null)
+  const inviteRef = useRef<HTMLElement>(null) // 초대 구역(폼·링크 카드)
+  const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -50,6 +53,9 @@ export default function AgentsTab() {
   const invites = inviteList.data ?? []
   // 동작은 됐고 목록 재조회만 실패했을 때 목록 오류 앞에 붙는 말.
   const [doneNote, setDoneNote] = useState({ members: '', invites: '' })
+
+  // 링크를 만들면 눌린 단추가 잠깐 비활성이 되어 초점이 body 로 빠진다 — 새로 생긴 링크 칸으로 둔다(#475).
+  useEffect(() => { if (created) focusSettled(linkRef.current, inviteRef.current) }, [created?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     memberMe().then((me) => setMyId(me.id)).catch(() => {}) // failure-ok: 「(나)」 표시만 빠진다 — 목록·권한은 서버가 정한다
@@ -88,10 +94,8 @@ export default function AgentsTab() {
     const ok = await copyText(created.url)
     setCopied(ok)
     setCopyFailed(!ok)
-    if (!ok) {
-      linkRef.current?.focus()
-      linkRef.current?.select()
-    }
+    // 클립보드 거절은 늦게 온다 — 그 사이 초점을 다른 곳으로 옮겼으면 빼앗지 않는다(복사 단추가 있는 카드 안일 때만).
+    if (!ok && focusSettled(linkRef.current, cardRef.current, { allowLost: false })) linkRef.current?.select()
   }
 
   const handleRevoke = async (id: string) => {
@@ -132,7 +136,7 @@ export default function AgentsTab() {
   return (
     <div className="max-w-3xl space-y-6">
       {isAdmin && (
-        <section className="space-y-3">
+        <section ref={inviteRef} className="space-y-3">
           <h2 className="text-sm font-semibold">팀원 초대</h2>
           <form onSubmit={handleInvite} className="flex flex-wrap items-center gap-2">
             <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={newRole}
@@ -144,7 +148,10 @@ export default function AgentsTab() {
             <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
           </form>
 
+          {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}
+          <p role="status" className="sr-only">{created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다. 한 번만 보이니 지금 복사하세요.` : ''}</p>
           {created && (
+            <div ref={cardRef}>
             <Card className="border-primary bg-primary/15 border-l-4">
               <CardContent className="space-y-2 pt-5 text-sm">
                 <p>
@@ -159,6 +166,7 @@ export default function AgentsTab() {
                 {copyFailed && <CopyFailed />}
               </CardContent>
             </Card>
+            </div>
           )}
 
           <div className="space-y-1">

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -112,5 +113,39 @@ describe('FlowEmbedPanel — 복사 실패', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
     expect(window.getSelection()?.toString()).toBe(CODE)
     expect(screen.queryByRole('button', { name: '✓ 복사됨' })).not.toBeInTheDocument()
+  })
+})
+
+describe('FlowEmbedPanel — 동작 뒤 초점(#475)', () => {
+  function Harness({ initial }: { initial: FlowOut }) {
+    const [f, setF] = useState(initial)
+    return <FlowEmbedPanel flow={f} deployed canManage origin={ORIGIN} onChange={setF} />
+  }
+
+  it('임베드를 켜면 초점이 body 로 빠지지 않고 그 칸에 남으며 결과를 알린다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()] })
+    render(<Harness initial={flow()} />)
+    const toggle = screen.getByRole('checkbox', { name: '임베드 켜기' })
+    await userEvent.click(toggle)
+    expect(await screen.findByText(/임베드를 켰습니다/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '임베드 켜기' })).toHaveFocus())
+    expect(screen.getByRole('status')).toHaveTextContent('임베드를 켰습니다')
+  })
+
+  it('「기본 흐름으로」를 누르면 단추가 사라지지만 초점은 결과 알림으로 간다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()] })
+    render(<Harness initial={flow()} />)
+    await userEvent.click(screen.getByRole('button', { name: '기본 흐름으로' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '기본 흐름으로' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
+    expect(screen.getByRole('status')).toHaveTextContent('기본 흐름으로 바꿨습니다')
+  })
+
+  it('거절돼도 초점이 body 로 빠지지 않고 누른 칸으로 돌아온다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()], embedStatus: 409 })
+    render(<Harness initial={flow()} />)
+    await userEvent.click(screen.getByRole('checkbox', { name: '임베드 켜기' }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '임베드 켜기' })).toHaveFocus())
   })
 })
