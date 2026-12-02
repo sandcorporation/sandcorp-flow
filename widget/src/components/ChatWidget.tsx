@@ -37,6 +37,25 @@ const showsAgentName = (messages: ChatMessage[], i: number): boolean => {
   if (prev?.role === 'human_agent' && prev.agentName === agentName) return false
   return !(agentName === SPEAKER.human_agent && prev?.content === JOINED_NOTICE)
 }
+/**
+ * 다시 붙은 history 에 「연결 중」·「들어왔어요」 안내를 사건 자리에 끼운다(#643). 안내 줄은 이 화면에서만 만든 것이라 서버 history 에 없고,
+ * 서버는 사건 시각을 주지 않으므로 말의 순서로 짐작한다 — 이번 상담은 마지막 AI 말 뒤에서 시작한다.
+ * 「연결 중」은 그 뒤 첫 방문자 말 바로 아래(질문→대기), 「들어왔어요」는 첫 상담원 말 바로 위(입장→직원 답).
+ * 상담원이 아직 말하지 않았으면 맨 끝이다. 환영 인사·앞선 대화는 건드리지 않는다.
+ */
+export const withHitlNotices = (history: ChatMessage[], joined: boolean): ChatMessage[] => {
+  let start = 0
+  history.forEach((m, i) => { if (m.role === 'assistant') start = i + 1 })
+  const firstUser = history.findIndex((m, i) => i >= start && m.role === 'user')
+  const waitAt = firstUser === -1 ? start : firstUser + 1
+  const waiting: ChatMessage = { role: 'system', content: WAITING_NOTICE }
+  const out = [...history.slice(0, waitAt), waiting]
+  if (!joined) return [...out, ...history.slice(waitAt)]
+  const rest = history.slice(waitAt)
+  const firstAgent = rest.findIndex(m => m.role === 'human_agent')
+  const at = firstAgent === -1 ? rest.length : firstAgent
+  return [...out, ...rest.slice(0, at), { role: 'system', content: JOINED_NOTICE }, ...rest.slice(at)]
+}
 const Speaker = ({ role, name }: { role: string; name?: string }) => <span style={srOnly}>{(role === 'human_agent' && name) || SPEAKER[role] || role}: </span>
 const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
 // 처음부터 못 붙은 연결: 신원 확인을 쓰는 조직인데 주소에 hash 가 없을 때만 주소 탓이다(서버는 401). 그 밖은 손님이 할 일이 「잠시 뒤 다시」뿐이다(#549).
@@ -120,8 +139,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           setIsHitl(true)
           joinedRef.current = joined
           setAgentJoined(joined)
-          // 안내 줄은 이 화면에서만 만든 것이라 history 에 없다 — 다시 붙으면 history 뒤에 다시 만든다.
-          setMessages([...history, { role: 'system', content: WAITING_NOTICE }, ...(joined ? [{ role: 'system', content: JOINED_NOTICE }] : [])])
+          // 안내 줄은 이 화면에서만 만든 것이라 history 에 없다 — 다시 붙으면 사건 순서 자리에 다시 만든다(#643).
+          setMessages(withHitlNotices(history, joined))
         } else {
           // 끊긴 사이 상담원이 「AI에게 넘기기」를 했으면 hitl_end 를 못 받았다 — 표지를 되돌려야 뒤의 AI 답이 버려지지 않는다(#579).
           hitlRef.current = false
