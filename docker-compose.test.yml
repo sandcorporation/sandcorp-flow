@@ -154,6 +154,8 @@ services:
     build:
       context: ./admin
       dockerfile: Dockerfile.e2e
+      args:
+        VITE_ACCOUNT_URL: https://auth.sandcorp.co.kr/account  # 계정 링크 e2e(member-team)가 보는 값(#465)
     environment:
       VITE_PROXY_TARGET: http://api-e2e:8000
     depends_on:

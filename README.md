@@ -250,13 +250,13 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | `CHAT_RATE_LIMIT_PER_VISITOR` / `CHAT_RATE_LIMIT_PER_TENANT` | 공개 URL 레이트리밋(분당) | `20` / `300` |
 | `OCR_MAX_PAGES` | 스캔 PDF의 vision OCR 페이지 상한(비용 통제) | `30` |
 | `DEBUG` | 디버그 모드 | `False`(운영) |
-| `AUTH_ISSUER` | sandcorp-auth 발급자(`iss` 정확히 일치) | `https://auth.sandcorp.co.kr`(기본) |
+| `AUTH_ISSUER` | sandcorp-auth 발급자(`iss` 정확히 일치). **운영 필수 — 기본값 없음**(#465) | `https://auth.sandcorp.co.kr` |
 | `AUTH_JWKS_URL` | 공개 키 JWKS(600초 캐시) | `https://auth.sandcorp.co.kr/.well-known/jwks.json`(기본) |
-| `AUTH_RESOURCE` | 이 서비스의 리소스(`aud` 정확히 일치). 원점이 401 `resource_metadata` 주소가 된다 | `https://flow.sandcorp.co.kr/api`(기본) |
-| `AUTH_MCP_RESOURCE` | MCP 서버(`/mcp`)의 리소스(`aud`). API 리소스와 따로 둔다(#74) | `https://flow.sandcorp.co.kr/mcp`(기본) |
+| `AUTH_RESOURCE` | 이 서비스의 리소스(`aud` 정확히 일치). 원점이 401 `resource_metadata` 주소가 된다. **운영 필수**(#465) | `https://flow.sandcorp.co.kr/api` |
+| `AUTH_MCP_RESOURCE` | MCP 서버(`/mcp`)의 리소스(`aud`). API 리소스와 따로 둔다(#74). **운영 필수**(#465) | `https://flow.sandcorp.co.kr/mcp` |
 | `AUTH_OWNER_SUB` | 대표 계정 username(A1). **비우면 대표 토큰이 모두 거부**된다 | `farrar142` |
 | `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET` | 관리 화면 로그인용 sandcorp-auth 기밀 클라이언트(#21). 비우면 로그인 버튼이 「설정되지 않음」 거절 화면 | (sandcorp-auth에서 발급) |
-| `AUTH_REDIRECT_URI` | 로그인 콜백 주소. sandcorp-auth 등록값과 문자 하나까지 일치 | `https://flow.sandcorp.co.kr/api/auth/callback`(기본) |
+| `AUTH_REDIRECT_URI` | 로그인 콜백 주소. sandcorp-auth 등록값과 문자 하나까지 일치. **운영 필수**(#465) | `https://flow.sandcorp.co.kr/api/auth/callback` |
 | `AUTH_AUTHORIZE_URL` / `AUTH_TOKEN_URL` | sandcorp-auth 인가·토큰 엔드포인트 | `<AUTH_ISSUER>/authorize`·`<AUTH_ISSUER>/token`(기본) |
 | `AUTH_WEBHOOK_SECRET` | 탈퇴·계정 합치기 웹훅(`/api/auth/webhook`) 서명 비밀. 비면 웹훅을 모두 503으로 거부 | (sandcorp-auth `clients webhook`으로 발급) |
 | `AUTH_LOGIN_REDIRECT` | 콜백 뒤 돌아갈 관리 화면(거절이면 `?login_error=<사유>`) | `/admin-ui/operator`(기본) |
@@ -476,6 +476,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 - **시험 빈틈(#461)**: 체험 테넌트 삭제 시험은 배포 중 버전·대화·기억·문서·그래프·사용량을 갖춘 체험 테넌트로 지우고 남은 행이 없는지 본다(정리 단계를 하나씩 뺀 코드에서 모두 실패 확인). 넘김 경쟁 시험(`test_escalation_transitions.py`)은 판정 뒤 쓰기 직전에 스레드를 모아 진짜로 겹친다(세션·넘김 잠금을 없애면 실패, 순차 시험은 통과했다). `test_get_or_create_unique_key.py` 는 `get_or_create` 말고도 한 함수 안의 「조회 → create」를 보고, 조건부 유일 제약은 조건 **값**(`ended_at=None`·`is_test=False`·`status="pending"`)까지 조회 키와 맞춰 본다 — 잠금 등으로 막은 자리는 `LOCKED` 에 이유와 함께 적는다. 새로 잡힌 체험 도서관 `ensure_library` 는 동시에 처음 불리면 둘이 만들던 것을 어드바이저리 락으로 고쳤다. e2e 시드(`seed_e2e_member`)는 조직을 이름이 아니라 `--tenant-slug`(기본 `e2e-customer`)로 찾는다.
 - **흐름 상세의 대기 요청(#462)**: `GET /api/tenant/flows/{id}/` 의 `pending_request`(요청자·버전·시각)는 배포 요청 목록과 같은 권한(`flow.approve`)이 있을 때만 채운다 — Member 는 `null` 이고 `flow.has_pending_request` 배지만 받는다(체험 세션은 그대로). 시험 `backend/tests/test_flow_detail_pending_request.py`, 편집기가 Member 응답으로도 그려지는 vitest `FlowEditorPage.memberPending.test.tsx`.
 - **slug 중복 응답(#464)**: 가입(`POST /api/auth/member/tenants`)과 설정(`PATCH /api/tenant/slug/`) 모두 slug 가 겹치면 **409 + `code: "slug_taken"` + 「이미 쓰는 주소예요.」**(가입은 옛 `reason` 키도 그대로). 설정 화면(`updateTenantSlug`)은 이 문구를 그대로 보이고, 형식·예약어 오류는 이전처럼 400. 시험 `backend/tests/test_slug_taken_response.py`·`admin/src/api.slugTaken.test.ts`.
+- **인증·계정 주소는 기본값이 없다(#465)**: `AUTH_ISSUER`·`AUTH_RESOURCE`·`AUTH_MCP_RESOURCE`·`AUTH_REDIRECT_URI` 는 `config/settings/base.py` 에 기본값이 없고, 운영 설정(`prod.py`)이 `config/settings/required.py` 로 비어 있는 이름을 모아 `ImproperlyConfigured` 로 부팅을 막는다(값은 로그에 찍지 않는다). 개발·시험(`dev.py`)은 시험 대역(`sandcorp_authkit.testing`)이 서명하는 고정 값으로 환경 변수 없이도 뜬다. 어드민의 「내 계정」 주소는 코드에 박지 않고 빌드 때 `VITE_ACCOUNT_URL`(이미지 빌드는 저장소 변수 `VITE_ACCOUNT_URL`을 `build-arg`로 넘긴다)로 받고, 비면 링크를 숨긴다. 시험 `backend/tests/test_required_env.py`·`admin/src/api.accountUrl.test.ts`.
 - 인제스션·추출 프롬프트의 실제 타당성은 실제 OpenRouter로 bring-up 검증합니다.
 
 ---

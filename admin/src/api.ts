@@ -204,8 +204,9 @@ export async function agentLogout() {
 export async function agentLogoutAll() {
   try { await appsTenantsApiMemberLogoutAll() } finally { clearAccess('agent'); setRole(null) }
 }
-// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다).
-export const ACCOUNT_URL = 'https://auth.sandcorp.co.kr/account'
+// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다). 주소는 빌드 때 환경 값(VITE_ACCOUNT_URL)으로 받는다 —
+// 코드에 환경 주소를 박지 않는다(#465). 비어 있으면 「내 계정」 링크를 보이지 않는다.
+export const ACCOUNT_URL: string | undefined = import.meta.env.VITE_ACCOUNT_URL || undefined
 
 export async function memberMe() {
   return (await appsTenantsApiMemberMe()).data
