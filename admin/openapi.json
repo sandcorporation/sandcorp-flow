@@ -3240,6 +3240,22 @@
       },
       "VisitorOut": {
         "properties": {
+          "first_message": {
+            "default": "",
+            "title": "First Message",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
           "visitor_id": {
             "title": "Visitor Id",
             "type": "string"
