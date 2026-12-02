@@ -87,7 +87,7 @@ def summary(kind: str, handle: str | None, record: Mapping[str, object]) -> str 
 def error_message(exc: BaseException) -> str:
     """사람이 읽는 짧은 오류 문구(가리기 전). 예외 문구에 방문자 입력·비밀이 섞일 수 있어 내보내기 전에 ``clean``을 거친다."""
     detail = str(exc).strip()
-    return f"노드 실행 중 오류가 났습니다 ({type(exc).__name__}{': ' + detail if detail else ''})"
+    return f"단계 실행 중 오류가 났습니다 ({type(exc).__name__}{': ' + detail if detail else ''})"
 
 
 EventCleaner = Callable[[NodeEventName, dict[str, JSON]], dict[str, JSON]]

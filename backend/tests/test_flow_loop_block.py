@@ -144,7 +144,7 @@ async def _probe_turn(tenant, graph: JSON, message: str):
 @pytest.mark.django_db(transaction=True)
 async def test_loop_stays_responsive_during_slow_knowledge_search(tenant_with_key, fake_chat_llm, slow_embeddings):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="other", confidence=0.9, fields={"requirements_complete": False})
+    _classify(fake_chat_llm, label="기타", confidence=0.9, fields={"requirements_complete": False})
 
     result, probe = await _probe_turn(tenant, _graph("sandcorp_home"), "회사 소개 좀 해 주세요")
 
@@ -158,7 +158,7 @@ async def test_loop_stays_responsive_during_slow_llm_nodes_and_guardrail(tenant_
                                                                         slow_embeddings):
     """ai_classify·ai_answer(느린 LLM)·guardrail 동안에도 루프가 돈다."""
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="course_info", confidence=0.9, fields={"date": "", "level": "", "name": ""})
+    _classify(fake_chat_llm, label="수강문의", confidence=0.9, fields={"date": "", "level": "", "name": ""})
     fake_chat_llm.delay = 0.5
 
     result, probe = await _probe_turn(tenant, _graph("academy_reservation"), "수업 종류가 뭐가 있나요?")
@@ -171,7 +171,7 @@ async def test_loop_stays_responsive_during_slow_llm_nodes_and_guardrail(tenant_
 @pytest.mark.django_db(transaction=True)
 async def test_loop_stays_responsive_during_http_tool(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": "10021"})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": "10021"})
 
     result, probe = await _probe_turn(tenant, _graph("shop_support"), "10021 어디쯤이에요?")
 

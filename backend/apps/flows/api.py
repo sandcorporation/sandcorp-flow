@@ -514,7 +514,7 @@ async def flows_test_conversation(request: HttpRequest, flow_id: str, body: Test
 
 TURN_ERROR = "turn_error"
 """``done.code`` — 턴이 노드 예외 등으로 멈췄다(``node_error``가 먼저 온다)."""
-TURN_ERROR_NOTE = "시험 한 턴이 오류로 멈췄습니다. 오류 난 노드를 확인하세요."
+TURN_ERROR_NOTE = "시험 대화가 오류로 멈췄습니다. 오류 난 단계를 확인하세요."
 
 _running_turns: set[asyncio.Task[services.TestTurnResult]] = set()
 """스트림과 따로 도는 시험 턴 작업 — 연결이 끊겨 스트림이 닫혀도 끝까지 돌도록 강한 참조를 쥔다."""

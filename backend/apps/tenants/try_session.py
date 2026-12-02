@@ -47,7 +47,7 @@ TURNS_EXHAUSTED = "try_turns_exhausted"
 DAILY_BUDGET = "try_daily_budget"
 UNAVAILABLE = "try_unavailable"
 
-TURNS_EXHAUSTED_NOTE = "이 체험의 대화 턴을 다 썼어요. 가입하면 내 흐름으로 계속 시험할 수 있어요."
+TURNS_EXHAUSTED_NOTE = "이 체험의 대화를 다 썼어요. 가입하면 내 흐름으로 계속 시험할 수 있어요."
 DAILY_BUDGET_NOTE = "오늘 체험 대화가 모두 찼어요. 내일 다시 찾아 주세요. 편집은 계속할 수 있어요."
 UNAVAILABLE_NOTE = "지금은 체험 대화를 준비하고 있어요. 잠시 후 다시 찾아 주세요."
 
