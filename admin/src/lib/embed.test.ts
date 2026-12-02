@@ -41,7 +41,7 @@ describe('높이 전달 규약 — hello → height(#180)', () => {
   afterEach(() => { stop(); root.remove(); vi.unstubAllGlobals(); post.mockRestore() })
 
   const hello = (init: { source?: Window | null; origin?: string; data?: unknown }) =>
-    window.dispatchEvent(new MessageEvent('message', { data: init.data ?? { type: 'sandcorp-flow:hello' }, origin: init.origin ?? 'https://portfolio.example', source: init.source === undefined ? window.parent : init.source }))
+    window.dispatchEvent(new MessageEvent('message', { data: init.data ?? { type: 'sandcorp-flow:hello' }, origin: init.origin ?? 'https://outer.example', source: init.source === undefined ? window.parent : init.source }))
 
   it('hello 가 오기 전에는 아무것도 보내지 않는다', () => {
     roCallback()
@@ -49,10 +49,10 @@ describe('높이 전달 규약 — hello → height(#180)', () => {
   })
   it('부모가 hello 를 보내면 그 origin 으로만 높이를 보낸다(와일드카드 아님)', () => {
     hello({})
-    expect(post).toHaveBeenCalledWith({ type: 'sandcorp-flow:height', height: 640 }, 'https://portfolio.example')
+    expect(post).toHaveBeenCalledWith({ type: 'sandcorp-flow:height', height: 640 }, 'https://outer.example')
     height = 900
     roCallback()
-    expect(post).toHaveBeenLastCalledWith({ type: 'sandcorp-flow:height', height: 900 }, 'https://portfolio.example')
+    expect(post).toHaveBeenLastCalledWith({ type: 'sandcorp-flow:height', height: 900 }, 'https://outer.example')
     expect(post.mock.calls.every((c) => c[1] !== '*')).toBe(true)
   })
   it('부모가 아닌 창이 보낸 hello 는 무시한다', () => {

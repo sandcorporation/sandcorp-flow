@@ -1,0 +1,25 @@
+# staging 대상 PR 의 공개 이름 검사(#621) — pr-check.yml 은 staging 을 검사하지 않아(#367) 공개 저장소에 둘 수 없는 이름이 병합 전에 안 잡혔다.
+# 이 검사 하나만 돈다(수 초). 보안: pull_request 만, GitHub 호스팅 실행기, 읽기 권한, secrets 없음. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
+name: 공개 이름 검사
+
+on:
+  pull_request:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-names-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  public-names:
+    name: 공개 이름 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/check-public-names.sh

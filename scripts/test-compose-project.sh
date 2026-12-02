@@ -97,6 +97,18 @@ match 'store prune: 마운트 중이라 남겼다고 알린다' '남김\(마운�
 FLOW_DEP_PRUNE_DAYS=0 prune_a >/dev/null
 check 'store prune: 마운트가 사라지면 그 트리도 지운다' 1 "$(trees)"
 
+# 마지막으로 쓴 날로 센다 — 열흘 전에 만든 트리도 어제 썼으면 남고, 열흘 동안 안 쓴 트리는 지운다
+ago10="$(date -d '10 days ago' +%Y%m%d%H%M 2>/dev/null || date -v-10d +%Y%m%d%H%M)"
+backdate() { touch -t "$ago10" "$1/node_modules/.flow-ready" "$1/node_modules" "$1"; }
+echo '{"lock":"stale"}' > "$tmp/b/flow/admin/package-lock.json"
+ns="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"; backdate "$(dirname "$ns")"
+prune_a >/dev/null
+check 'store prune: 열흘 동안 안 쓴 트리는 기본(3일)에서도 지운다' 1 "$(trees)"
+ns="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"; backdate "$(dirname "$ns")"
+ns="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"  # 열흘 전에 만든 트리를 오늘 쓴다
+prune_a >/dev/null
+check 'store prune: 오래전에 만들었어도 방금 쓴 트리는 남긴다' 2 "$(trees)"
+
 gen="$(run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | tr '\n' ' ')"
 match 'gen-admin-api.sh: 두 단계가 이 체크아웃의 test·dev 프로젝트' "^sandcorp-flow-dev-[0-9]+ ${a%%|*} $" "$gen"
 check 'gen-admin-api.sh: 준 이름은 두 단계 모두 그대로' 'mine' "$(COMPOSE_PROJECT_NAME=mine run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | sort -u)"

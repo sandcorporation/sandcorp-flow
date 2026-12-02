@@ -5,7 +5,7 @@ Accepted (2026-10-24, 사용자 결정). Operator 전환은 지금. 고객 토�
 
 ## Context
 Embed Chat은 자체 계정을 가진다: Django `Operator`, `TenantAgent`(tenant_name + username + password, ADR-0025 셀프 가입),
-자체 Access/Refresh 토큰(ADR-0013). Sandcorp의 사이트들(portfolio, 뉴스)은 이미 sandcorp-auth(`auth.sandcorp.co.kr`)의
+자체 Access/Refresh 토큰(ADR-0013). Sandcorp의 사이트들(홈페이지, 뉴스)은 이미 sandcorp-auth(`auth.sandcorp.co.kr`)의
 리소스 서버이고, 규칙은 sandcorp-auth `docs/resource-server-token-validation.md`에 있다.
 
 그런데 지금의 sandcorp-auth는 **계정이 대표 한 명뿐**이다. 검증 규칙 T11은 `sub`가 `AUTH_OWNER_SUB`(대표)와 다르면 거부한다.
