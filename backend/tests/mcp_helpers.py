@@ -19,6 +19,7 @@ from apps.mcp.registry import JSONObject, ToolContext
 from apps.tenants.models import Membership, Tenant, User
 from apps.tenants.permissions import FLOW_EDIT
 from authkit_fakes import ISSUER, MEMBER_SUB, OWNER, FakeJwks, FixedClock, Signer, use_fake_jwks
+from kit_fakes import kit_jwks
 
 MCP = "https://flow.sandcorp.co.kr/mcp"
 API = "https://flow.sandcorp.co.kr/api"
@@ -36,8 +37,11 @@ def signer(clock: FixedClock) -> Signer:
 
 
 @pytest.fixture(autouse=True)
-def flow_validator(monkeypatch: pytest.MonkeyPatch, signer: Signer, clock: FixedClock) -> None:
+def flow_validator(monkeypatch: pytest.MonkeyPatch, signer: Signer, clock: FixedClock) -> Iterator[None]:
+    """MCP 토큰 검증기 두 개(`FLOW_MCP_TOKEN` authkit|kit)가 보는 외부 경계 — 같은 키·같은 시계의 JWKS 대역."""
     use_fake_jwks(monkeypatch, signer.jwks, clock)
+    with kit_jwks(signer.jwks, clock):
+        yield
 
 
 def mcp_token(signer: Signer, *, sub: str = MEMBER_SUB, scope: str = "flow.read flow.write", **extra: object) -> str:
