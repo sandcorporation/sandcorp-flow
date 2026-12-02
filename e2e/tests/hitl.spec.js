@@ -113,6 +113,12 @@ async function openVisitor(slug) {
   }
 }
 
+/** 어드민 API 의 대기(pending) 상담 수. */
+async function pendingEscalations(token) {
+  const r = await fetch(`${API_URL}/api/tenant/escalations/`, { headers: { Authorization: `Bearer ${token}` } })
+  return (await r.json()).filter((e) => e.status === 'pending').length
+}
+
 test.describe('HITL 전체 플로우', () => {
 
   let ctx
@@ -133,6 +139,8 @@ test.describe('HITL 전체 플로우', () => {
     const visitor = await openVisitor(ctx.slug)
     await visitor.say('상담원 연결해 주세요')
     await visitor.waitEvent('hitl_start')
+    // 방문자에게 알림이 간 시점에 상담 행이 목록에 보이는지는 별개의 사건이다 — 목록에 대기 상담이 생길 때까지 기다린 뒤 콘솔을 연다.
+    await expect.poll(() => pendingEscalations(ctx.tenant.token)).toBeGreaterThan(0)
 
     await openMemberSession(page, ADMIN_URL, ctx.tenant.token, 'tenant/hitl')
 
