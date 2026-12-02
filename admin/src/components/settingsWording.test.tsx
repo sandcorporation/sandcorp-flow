@@ -76,11 +76,12 @@ describe('설정 화면 낱말(#499)', () => {
     expect(screen.getByLabelText('알림 주소')).toBeInTheDocument()
   })
 
-  it('허용 사이트 안내는 https://내사이트.com 꼴이고, 형식 세부(scheme://host)는 툴팁에만 있다', async () => {
+  it('허용 사이트 안내는 https://내사이트.com 꼴이고, 형식 세부(http 예외)는 ⓘ 툴팁에만 있다', async () => {
     renderConfig('security')
     const hint = await screen.findByText(/https:\/\/내사이트\.com 꼴/)
-    expect(hint).toHaveAttribute('title', expect.stringContaining('scheme://host[:port]'))
-    expect(hint.textContent).not.toMatch(/scheme|localhost|iframe/)
+    expect(hint.textContent).not.toMatch(/scheme|iframe/)
+    const tip = within(hint).getByRole('button', { name: '허용 사이트 형식 안내' })
+    expect(tip).toHaveAccessibleDescription(/localhost·127\.0\.0\.1 만 됩니다/)
   })
 })
 

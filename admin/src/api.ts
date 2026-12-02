@@ -5,7 +5,7 @@ import { appsFlowsApiFlowsList } from './generated/endpoints/flows/flows'
 import { setAccess, clearAccess, getAccess, onAccessChange } from './auth'
 import { HttpError } from './mutator'
 import { getRole, registerRoleLoader, setRole } from './roleStore'
-import { settle } from './lib/failure'
+import { settle, koreanDetail } from './lib/failure'
 
 import {
   appsTenantsApiOperatorLogout,
@@ -161,7 +161,7 @@ export async function claimTryFlow() {
     return (await appsTenantsTryApiTryClaimFlow({ headers: access ? { Authorization: `Bearer ${access}` } : {} })).data
   } catch (e) {
     const body = (e instanceof HttpError ? e.body ?? {} : {}) as { detail?: string; code?: string }
-    throw new ClaimError(body.detail || '흐름을 옮기지 못했습니다. 다시 시도하세요.', body.code)
+    throw new ClaimError(koreanDetail(body.detail, '흐름을 옮기지 못했습니다. 다시 시도하세요.'), body.code)
   }
 }
 export async function memberTenants() {
@@ -275,9 +275,9 @@ export async function updateTenantSlug(slug: string) {
     }
     if (e instanceof HttpError && e.status === 400) {
       const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
-      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소(slug)입니다. 다른 주소를 입력하세요.')
-      if (/format/i.test(detail)) throw new Error('주소(slug) 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
-      throw new Error('주소(slug)를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
+      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소입니다. 다른 공개 주소를 입력하세요.')
+      if (/format/i.test(detail)) throw new Error('공개 주소 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
+      throw new Error('공개 주소를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
     }
     throw e
   }
@@ -493,12 +493,12 @@ export async function operatorUsage(days = 30): Promise<OperatorUsageOut> {
 }
 
 // --- Tenant Secret·허용 도메인 (#113) ---------------------------------------
-// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 그대로).
+// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 이 한국어일 때만 그대로).
 function secretsError(e: unknown, fallback: string): Error {
   if (e instanceof HttpError) {
     if (e.status === 403) return new Error('권한이 없습니다.')
     const detail = (e.body as { detail?: unknown } | undefined)?.detail
-    if (typeof detail === 'string' && detail) return new Error(detail)
+    return new Error(koreanDetail(detail, fallback)) // 서버 문구가 한국어일 때만 그대로 — 영어 detail 은 일반 문구(#541)
   }
   return new Error(fallback)
 }
