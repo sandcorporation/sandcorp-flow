@@ -27,12 +27,14 @@ const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash)(?![\w-])/i
 const OLD_KOREAN = /테넌트|노드|임베드|HITL|웹훅|(?<![가-힣])턴/
 /** 어드민 화면에만(#575) — 약관·방침의 법적 정의어 「방문자」는 위젯 소스 몫이라 widget/ 파일은 보지 않는다. */
 const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id/
+/** 10바퀴(#613): 기능 이름은 어드민 낱말 「지식」으로, 개정 이력에 내부 작업 표현을 쓰지 않는다. */
+const OLD_PHRASE = /올린 문서로 답하|낱말 정리/
 const OLD_ENGLISH = /\b(Operator|Tenants?)\b/
 const hasOldWord = (raw: string) => {
   const text = raw.replace(/알림 주소\(웹훅\)/g, '알림 주소') // 처음 한 번의 병기는 낱말표가 정한 것
   return hasOld(text)
 }
-const hasOld = (text: string) => OLD_KOREAN.test(text) || (OLD_ENGLISH.test(text) && (/[가-힣\s]/.test(text.trim()) || /^(Operator|Tenants?)$/.test(text.trim())))
+const hasOld = (text: string) => OLD_KOREAN.test(text) || OLD_PHRASE.test(text) || (OLD_ENGLISH.test(text) && (/[가-힣\s]/.test(text.trim()) || /^(Operator|Tenants?)$/.test(text.trim())))
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -107,6 +109,7 @@ describe('보이는 글에 영어가 섞이지 않는다(소스)', () => {
   it('옛 낱말 검사는 위젯 쪽 글(랜딩·방침)과 상담 콘솔 파일도 잡는다', () => {
     expect(englishInVisibleText('widget/landing/Hero.tsx', "const a = <p>노드와 HITL 로 연결</p>")).toEqual(['widget/landing/Hero.tsx:1 옛 낱말 「노드와 HITL 로 연결」'])
     expect(englishInVisibleText('components/HitlTab.tsx', "const a = '턴 수'")).toEqual(['components/HitlTab.tsx:1 옛 낱말 「턴 수」'])
+    expect(englishInVisibleText('widget/landing/Hero.tsx', "const a = ['올린 문서로 답하기', '낱말 정리']")).toHaveLength(2)
   })
 
   // 정적 html 의 제목·설명(검색·링크 공유 카드)은 .ts·.tsx 검사에 안 걸린다 — admin 과 위젯·랜딩의 html 을 같이 본다(#575·#567).

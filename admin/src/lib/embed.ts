@@ -1,4 +1,4 @@
-// /try 임베드 모드(#180): portfolio 등이 iframe 으로 넣는 `/try?embed=1`.
+// /try 임베드 모드(#180): 바깥 사이트가 iframe 으로 넣는 `/try?embed=1`.
 import { useLocation } from 'react-router-dom'
 
 const KEY = 'sandcorp-flow:embed'

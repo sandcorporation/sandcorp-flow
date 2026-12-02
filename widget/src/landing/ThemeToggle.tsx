@@ -33,8 +33,8 @@ export default function ThemeToggle() {
   }
 
   return (
-    <button type="button" className="theme-btn" aria-label="테마 전환" aria-pressed={dark} onClick={toggle}>
-      {dark ? '라이트' : '다크'}
+    <button type="button" className="theme-btn" aria-label="다크 테마" aria-pressed={dark} onClick={toggle}>
+      다크
     </button>
   )
 }

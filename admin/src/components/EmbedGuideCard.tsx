@@ -8,7 +8,7 @@ import CopiedStatus from './CopiedStatus'
 import InfoTip from './InfoTip'
 import { copyText, selectContents } from '../lib/clipboard'
 
-// 운영에서 쓰는 방식(docs/deployment.md portfolio 표)과 같은 iframe 문자열. 비밀은 없다.
+// 운영에서 쓰는 방식(docs/deployment.md 의 바깥 사이트 주소 표)과 같은 iframe 문자열. 비밀은 없다.
 export function buildIframeCode(origin: string, slug: string): string {
   return iframeFor(`${origin}/chatbot/${slug}/`)
 }

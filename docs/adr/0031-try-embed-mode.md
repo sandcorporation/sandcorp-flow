@@ -1,7 +1,7 @@
 # ADR-0031: /try는 임베드 모드(`?embed=1`)로 같은 사이트 portfolio iframe에 들어간다
 
 ## Status
-Accepted (2026-10-25, 사용자·대장 결정 — #178·#179·#180·#181). 「자동 세션 생성 금지」 절은 [ADR-0032](./0032-try-session-created-on-first-write.md)로 바뀌었다(2026-10-26).
+Accepted (2026-10-25, 사용자·운영 담당 결정 — #178·#179·#180·#181). 「자동 세션 생성 금지」 절은 [ADR-0032](./0032-try-session-created-on-first-write.md)로 바뀌었다(2026-10-26).
 
 ## Context
 portfolio(sandcorp.co.kr)가 홈 화면 안에서 「고쳐 보기」 체험을 바로 보여 주고 싶다. 체험(Try Session, ADR-0030)은 쿠키 세션이고, 쓰기는

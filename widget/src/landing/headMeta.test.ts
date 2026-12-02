@@ -21,3 +21,9 @@ describe.each([['landing', landing], ['terms', terms], ['privacy', privacy]])('%
     expect(texts.join('\n')).not.toMatch(/테넌트|노드|임베드|HITL|웹훅|(?<![가-힣])턴/)
   })
 })
+
+// 페이지마다 제 설명을 가진다 — 약관·방침을 공유해도 랜딩 소개가 뜨지 않는다(#613).
+it.each([['privacy', privacy, 'Sandcorp Flow 개인정보처리방침'], ['terms', terms, 'Sandcorp Flow 이용약관']])('%s.html 설명은 그 페이지의 것이다', (_name, html, expected) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  expect(doc.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(expected)
+})
