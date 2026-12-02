@@ -19,6 +19,7 @@ const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 �
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
 const ENDED_NOTICE = '대화를 마쳤습니다.'
 const JOINED_NOTICE = '상담원이 들어왔어요'
+const WAITING_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
 // 말한 사람은 화면에서는 좌우·색으로 가르지만 낭독으로는 모른다 — 말풍선마다 시각 숨김 라벨을 붙인다(#509).
 const SPEAKER: Record<string, string> = { user: '나', assistant: 'AI', human_agent: '상담원', system: '안내' }
 const srOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
@@ -59,6 +60,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   // 상담원이 실제로 말을 건 뒤부터는 「연결 중」이 아니라 「상담 중」이다.
   const [agentJoined, setAgentJoined] = useState(false)
   const joinedRef = useRef(false)
+  // 이벤트 처리기가 렌더를 기다리지 않고 읽는 사람 상담 표지 — 늦게 온 token·done 을 가르는 데 쓴다(#548).
+  const hitlRef = useRef(false)
+  // 연결을 다시 맺는 사건(처음 열기·다시 연결·새 대화)은 초점이 body 로 빠진다 — 입력칸이 켜지면 되돌린다(#548).
+  const restoreFocusRef = useRef(true)
   const [closedNotice, setClosedNotice] = useState(CLOSED_NOTICE)
   const [inputFocused, setInputFocused] = useState(false)
   const connectedOnce = useRef(false)
@@ -87,26 +92,38 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       setErrorNotice('')
       if (data.brand_name) setBrandName(data.brand_name)
       if (data.history) {
-        setMessages(data.history)
+        const history: ChatMessage[] = data.history
         if (data.is_hitl) {
+          // 수락 여부는 서버가 안다(agent_joined, #529). 옛 서버는 상담원 말이 있었는지로 갈음한다.
+          const joined = typeof data.agent_joined === 'boolean' ? data.agent_joined : history.some(m => m.role === 'human_agent')
+          hitlRef.current = true
           setIsHitl(true)
-          const joined = data.history.some((m: { role: string }) => m.role === 'human_agent')
           joinedRef.current = joined
           setAgentJoined(joined)
+          // 안내 줄은 이 화면에서만 만든 것이라 history 에 없다 — 다시 붙으면 history 뒤에 다시 만든다.
+          setMessages([...history, { role: 'system', content: WAITING_NOTICE }, ...(joined ? [{ role: 'system', content: JOINED_NOTICE }] : [])])
+        } else {
+          setMessages(history)
         }
       } else if (data.welcome_message) {
-        setMessages(msgs => [...msgs, { role: 'assistant', content: data.welcome_message }])
+        // 환영 인사만 보고 끊겼다 다시 붙으면 서버는 또 환영 인사를 준다 — 이미 있으면 붙이지 않는다.
+        setMessages(msgs => msgs.some(m => m.role === 'assistant' && m.content === data.welcome_message)
+          ? msgs
+          : [...msgs, { role: 'assistant', content: data.welcome_message }])
       }
     })
 
     es.addEventListener('token', (e) => {
       const data = JSON.parse(e.data)
       setTypingActor(null)
+      // 끝난 대화·사람이 맡은 대화에 늦게 온 AI 조각은 버린다(서버 쪽은 #528).
+      if (statusRef.current === 'ended' || hitlRef.current) { setStreamingText(''); return }
       setStreamingText(prev => prev + data.content)
     })
 
     es.addEventListener('done', () => {
       setTypingActor(null)
+      if (statusRef.current === 'ended' || hitlRef.current) { setStreamingText(''); return }
       setStreamingText(prev => {
         if (prev) {
           setMessages(msgs => [...msgs, { role: 'assistant', content: prev }])
@@ -123,21 +140,22 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       typingTimerRef.current = setTimeout(() => setTypingActor(null), 3000)
     })
 
-    es.addEventListener('hitl_start', () => {
+    es.addEventListener('hitl_start', (e) => {
+      // 상담원이 먼저 넘겨받았으면(agent_joined, #529) 요청하지 않은 기다림 안내 없이 바로 「들어왔어요」다.
+      const joined = !!(JSON.parse(e.data || '{}') as { agent_joined?: boolean }).agent_joined
+      hitlRef.current = true
       setIsHitl(true)
-      joinedRef.current = false
-      setAgentJoined(false)
+      joinedRef.current = joined
+      setAgentJoined(joined)
       setTypingActor(null)
       setStreamingText('')
       setStatus('ready')
-      setMessages(msgs => [...msgs, {
-        role: 'system',
-        content: '잠시만 기다려 주세요. 상담원과 연결 중입니다.',
-      }])
+      setMessages(msgs => [...msgs, { role: 'system', content: joined ? JOINED_NOTICE : WAITING_NOTICE }])
     })
 
     // 상담원이 수락(또는 넘겨받음)하면 첫 답장 전에도 「상담원 상담 중」으로 바뀌고 안내 줄이 붙는다(#509, #490).
     es.addEventListener('hitl_joined', () => {
+      hitlRef.current = true
       setIsHitl(true)
       setAgentJoined(true)
       if (joinedRef.current) return
@@ -159,6 +177,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     })
 
     es.addEventListener('hitl_end', () => {
+      hitlRef.current = false
       joinedRef.current = false
       setIsHitl(false)
       setAgentJoined(false)
@@ -170,6 +189,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     // 사람이 대화를 마쳤다(#471): 마침 말을 남기고 입력을 막는다. 서버 세션도 끝나 새로고침하면 새 대화다.
     es.addEventListener('hitl_closed', () => {
+      hitlRef.current = false
+      statusRef.current = 'ended'
       joinedRef.current = false
       setIsHitl(false)
       setAgentJoined(false)
@@ -223,10 +244,22 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     setStreamingText('')
     setErrorNotice('')
     setSessionId(null)
-    if (fresh) { setMessages([]); setIsHitl(false); joinedRef.current = false; setAgentJoined(false); setInput('') }
+    restoreFocusRef.current = true
+    if (fresh) { setMessages([]); setIsHitl(false); hitlRef.current = false; joinedRef.current = false; setAgentJoined(false); setInput('') }
     setStatus('connecting')
     setConnectEpoch(n => n + 1)
   }, [])
+
+  // 눌렀던 단추가 사라지거나 처음 열려 초점이 body 면, 입력칸이 켜지는 대로(연결 중 readOnly·연결 뒤) 입력칸으로 둔다.
+  // 그 사이 사용자가 다른 곳에 초점을 뒀다면 뺏지 않는다.
+  useEffect(() => {
+    if (!restoreFocusRef.current) return
+    if (status !== 'connecting' && status !== 'ready') return
+    const active = document.activeElement
+    if (active && active !== document.body && active !== document.documentElement) { if (status === 'ready') restoreFocusRef.current = false; return }
+    inputRef.current?.focus()
+    if (status === 'ready') restoreFocusRef.current = false
+  }, [status])
 
   // 브라우저가 다시 온라인이 되면 끊긴 연결을 되살린다(#508).
   useEffect(() => {
@@ -278,6 +311,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
   const headerStatus = status === 'ended' ? '대화 종료' : isHitl ? (agentJoined ? '상담원 상담 중' : '상담원 연결 중') : 'AI 상담'
   const blocked = status === 'connecting' || status === 'error' || status === 'closed' || status === 'ended'
+  // 연결 중에는 disabled 가 아니라 readOnly — Tab 이 닿고 초점이 입력칸에 머문다(#548).
+  const connecting = status === 'connecting'
   const placeholder = status === 'connecting' ? '연결 중…' : status === 'ended' ? '대화가 끝났습니다' : status === 'error' ? '연결이 끊겼습니다' : '메시지를 입력하세요...'
 
   return (
@@ -347,7 +382,9 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           ref={inputRef}
           aria-label="메시지"
           placeholder={placeholder}
-          disabled={blocked}
+          disabled={blocked && !connecting}
+          readOnly={connecting}
+          aria-busy={connecting || undefined}
           rows={2}
         />
         <button
@@ -510,7 +547,10 @@ const styles = {
   textarea: {
     flex: 1,
     resize: 'none',
-    border: '1px solid #e2e8f0',
+    // border 줄임 속성과 borderColor 를 섞으면 초점 링을 껐다 켤 때 React 가 경고한다 — 풀어 쓴다.
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: '#e2e8f0',
     borderRadius: '8px',
     padding: '8px 12px',
     fontSize: '14px',
