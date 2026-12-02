@@ -106,15 +106,50 @@ def test_new_signup_logs_in_makes_a_tenant_and_gets_the_copy_as_a_new_draft_flow
     tenant = Tenant.objects.get(slug="new-shop")
     assert body["tenant_id"] == str(tenant.id)
     flows = _flows(tenant.id)
-    assert [f.name for f in flows] == [DEFAULT_FLOW_NAME, "쇼핑몰 배송·반품 상담"]  # 기본 흐름은 그대로, 사본은 옆에
-    claimed = flows[1]
+    # 옮기기로 만든 새 조직은 시드 기본 흐름이 없다 — 옮긴 흐름이 하나뿐이고 그것이 기본 흐름이다(#494)
+    assert [f.name for f in flows] == ["쇼핑몰 배송·반품 상담"] and DEFAULT_FLOW_NAME not in [f.name for f in flows]
+    claimed = flows[0]
     assert body["flow_id"] == str(claimed.id)
     assert claimed.draft.graph == edited  # 노드 id·고친 내용 그대로
-    assert claimed.deployed_version_id is None and not claimed.is_public  # 초안만, 배포 안 함
-    assert flows[0].is_public  # 위젯은 계속 기본 흐름
+    assert claimed.deployed_version_id is None and claimed.is_public  # 초안만, 배포 안 함 — 기본 흐름 표만 붙는다
+    # 배포 전이라 공개 주소는 「아직 준비 중」(ready=false) — 시드 흐름으로 답하지 않는다(#463)
+    resolved = Client().get("/api/chat/resolve", {"slug": "new-shop"})
+    assert resolved.status_code == 200 and resolved.json()["ready"] is False
     assert _try_gone(started)
     assert browser.cookies["sf_try"].value == ""  # 체험 쿠키도 지웠다
     assert tenant.trial_turns_remaining == 200  # 새 테넌트 Trial Quota는 기본 그대로
+
+
+@pytest.mark.django_db
+def test_ordinary_onboarding_still_seeds_the_default_flow(server) -> None:
+    """옮기기가 아닌 가입(표에 옮기기 표시 없음)은 시드 기본 흐름을 그대로 만든다(#494)."""
+    from apps.flows.defaults import DEFAULT_FLOW_NAME
+    from apps.tenants.models import Tenant
+
+    browser = Client()
+    landing(login(browser, server))  # 보통 고객 로그인 — 멤버십이 없으면 온보딩 표를 받는다
+    made = browser.post("/api/auth/member/tenants", {"name": "보통 가게", "slug": "plain-shop"},
+                        content_type="application/json")
+
+    assert made.status_code == 201, made.content
+    flows = _flows(Tenant.objects.get(slug="plain-shop").id)
+    assert [f.name for f in flows] == [DEFAULT_FLOW_NAME] and flows[0].is_public and flows[0].deployed_version_id
+
+
+@pytest.mark.django_db
+def test_claim_into_a_tenant_that_already_has_flows_keeps_its_default_flow() -> None:
+    """이미 흐름이 있는 조직에 옮길 때는 기본 흐름을 바꾸지 않는다(#494)."""
+    tenant, token = _admin("Acme2")
+    from apps.flows.defaults import ensure_default_flow
+
+    ensure_default_flow(tenant.id)
+    browser = Client()
+    _try(browser)
+    r = _claim(browser, token)
+
+    assert r.status_code == 201, r.content
+    flows = _flows(tenant.id)
+    assert [f.is_public for f in flows] == [True, False]
 
 
 @pytest.mark.django_db

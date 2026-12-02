@@ -81,7 +81,7 @@ def test_http_nodes_only_call_the_fake_api(example_id):
 ])
 async def test_shop_order_lookup_branches(tenant_with_key, fake_chat_llm, net, order_no, last, status):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": order_no})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": order_no})
 
     result, _ = await _turn(tenant, _graph("shop_support"), f"{order_no} 어디쯤이에요?")
 
@@ -94,7 +94,7 @@ async def test_shop_order_lookup_branches(tenant_with_key, fake_chat_llm, net, o
 @pytest.mark.django_db(transaction=True)
 async def test_shop_asks_for_the_order_number_when_missing(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": None})
 
     result, _ = await _turn(tenant, _graph("shop_support"), "배송 언제 와요?")
 
@@ -106,7 +106,7 @@ async def test_shop_asks_for_the_order_number_when_missing(tenant_with_key, fake
 @pytest.mark.parametrize("order_no", ["9500", "9408"])
 async def test_shop_lookup_failure_takes_the_error_branch(tenant_with_key, fake_chat_llm, net, order_no):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": order_no})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": order_no})
 
     result, _ = await _turn(tenant, _graph("shop_support"), order_no)
 
@@ -117,11 +117,11 @@ async def test_shop_lookup_failure_takes_the_error_branch(tenant_with_key, fake_
 @pytest.mark.django_db(transaction=True)
 async def test_shop_return_question_searches_the_policy_and_human_hands_off(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="return_or_faq", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="반품문의", confidence=0.9, fields={"order_no": None})
     result, _ = await _turn(tenant, _graph("shop_support"), "반품하고 싶어요")
     assert _path(result) == ["start", "classify", "route", "policy", "policy_answer"]
 
-    _classify(fake_chat_llm, label="human_request", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
     result, _ = await _turn(tenant, _graph("shop_support"), "사람이랑 얘기할래요")
     assert _path(result) == ["start", "classify", "route", "handoff"]
     _no_network(net)
@@ -132,7 +132,7 @@ async def test_shop_return_question_searches_the_policy_and_human_hands_off(tena
 @pytest.mark.django_db(transaction=True)
 async def test_academy_reservation_runs_to_the_confirmation(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="level_test", confidence=0.9,
+    _classify(fake_chat_llm, label="레벨테스트", confidence=0.9,
               fields={"date": "2026-11-03", "level": "초급", "name": "김하늘"})
 
     result, _ = await _turn(tenant, _graph("academy_reservation"), "11월 3일 초급 레벨 테스트 예약해 주세요")
@@ -147,12 +147,12 @@ async def test_academy_reservation_runs_to_the_confirmation(tenant_with_key, fak
 @pytest.mark.django_db(transaction=True)
 async def test_academy_asks_for_missing_info_and_reports_a_bad_booking(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="level_test", confidence=0.9, fields={"date": None, "level": "중급", "name": None})
+    _classify(fake_chat_llm, label="레벨테스트", confidence=0.9, fields={"date": None, "level": "중급", "name": None})
     result, _ = await _turn(tenant, _graph("academy_reservation"), "중급 테스트 보고 싶어요")
     assert _path(result) == ["start", "classify", "route", "ready", "ask"]
 
     # 날짜 모양이 틀리면 가짜 API가 400 — 오류 갈래
-    _classify(fake_chat_llm, label="level_test", confidence=0.9, fields={"date": "다음 주", "level": "중급", "name": None})
+    _classify(fake_chat_llm, label="레벨테스트", confidence=0.9, fields={"date": "다음 주", "level": "중급", "name": None})
     result, _ = await _turn(tenant, _graph("academy_reservation"), "다음 주 중급")
     assert _path(result) == ["start", "classify", "route", "ready", "reserve", "say_error"]
     _no_network(net)
@@ -162,7 +162,7 @@ async def test_academy_asks_for_missing_info_and_reports_a_bad_booking(tenant_wi
 async def test_academy_course_question_is_searched_and_guarded(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
     fake_chat_llm.by_schema["GuardrailVerdict"] = lambda m, schema: schema(violates=False)
-    _classify(fake_chat_llm, label="course_info", confidence=0.9, fields={"date": None, "level": None, "name": None})
+    _classify(fake_chat_llm, label="수강문의", confidence=0.9, fields={"date": None, "level": None, "name": None})
 
     result, _ = await _turn(tenant, _graph("academy_reservation"), "수강료가 얼마예요?")
 
@@ -181,7 +181,7 @@ def test_sandcorp_template_has_no_http_tool_node():
 async def test_sandcorp_project_inquiry_ends_with_the_home_form_guide(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
     fake_chat_llm.by_schema["GuardrailVerdict"] = lambda m, schema: schema(violates=False)
-    _classify(fake_chat_llm, label="project_inquiry", confidence=0.9, fields={"requirements_complete": True})
+    _classify(fake_chat_llm, label="프로젝트문의", confidence=0.9, fields={"requirements_complete": True})
 
     result, _ = await _turn(tenant, _graph("sandcorp_home"), "쇼핑몰을 한 달 안에 만들고 싶어요")
 
@@ -210,7 +210,7 @@ async def test_sandcorp_company_question_searches_knowledge_before_answering(ten
 
     tenant, _ = tenant_with_key
     await sync_to_async(seed_example_knowledge)(tenant.id, "sandcorp_home")
-    _classify(fake_chat_llm, label="other", confidence=0.7, fields=_SANDCORP_FIELDS)
+    _classify(fake_chat_llm, label="기타", confidence=0.7, fields=_SANDCORP_FIELDS)
 
     result, _ = await _turn(tenant, _graph("sandcorp_home"), "샌드코프는 어떤 회사인가요?")
 
@@ -226,7 +226,7 @@ async def test_sandcorp_company_question_searches_knowledge_before_answering(ten
 
 def test_sandcorp_classify_labels_separate_contact_request_from_project_inquiry():
     classify = _node("sandcorp_home", "classify")["config"]
-    assert "contact_request" in classify["labels"]
+    assert "문의방법" in classify["labels"]
     for label in classify["labels"]:  # 라벨 경계는 지침에 설명으로 적는다
         assert label in classify["instructions"]
 
@@ -235,7 +235,7 @@ def test_sandcorp_classify_labels_separate_contact_request_from_project_inquiry(
 async def test_sandcorp_contact_request_goes_straight_to_the_form_guide(tenant_with_key, fake_chat_llm, net):
     """#140: 「문의는 어떻게 하나요?」는 요구사항을 되묻지 않고 바로 문의 폼 안내."""
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="contact_request", confidence=0.9, fields=_SANDCORP_FIELDS)
+    _classify(fake_chat_llm, label="문의방법", confidence=0.9, fields=_SANDCORP_FIELDS)
 
     result, _ = await _turn(tenant, _graph("sandcorp_home"), "프로젝트 문의를 하고 싶은데 어떻게 하면 되나요?")
 
@@ -247,7 +247,7 @@ async def test_sandcorp_contact_request_goes_straight_to_the_form_guide(tenant_w
 @pytest.mark.django_db(transaction=True)
 async def test_sandcorp_incomplete_requirements_still_ask_first(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="project_inquiry", confidence=0.9, fields=_SANDCORP_FIELDS)
+    _classify(fake_chat_llm, label="프로젝트문의", confidence=0.9, fields=_SANDCORP_FIELDS)
 
     result, _ = await _turn(tenant, _graph("sandcorp_home"), "쇼핑몰을 만들고 싶어요")
 
@@ -378,7 +378,7 @@ def test_seed_sandcorp_update_flow_replaces_an_old_graph_with_inquiry_node():
     old = _graph("sandcorp_home")
     for n in old["nodes"]:  # 옛 그래프는 contact_request 갈래·회사 지식 노드가 없다
         if n["id"] == "route":
-            n["config"]["branches"] = [br for br in n["config"]["branches"] if br["name"] != "contact"]
+            n["config"]["branches"] = [br for br in n["config"]["branches"] if br["name"] != "연락"]
     old["nodes"] = [n for n in old["nodes"] if n["id"] not in ("contact", "kb")] + [
         {"id": "submit", "kind": "http_tool", "code": "N-09", "name": "문의 접수", "position": {"x": 0, "y": 0},
          "config": {"method": "POST", "url": "https://demo-api.flow.sandcorp.co.kr/reservations"}}]
@@ -419,3 +419,51 @@ def test_seed_sandcorp_update_flow_reingests_changed_knowledge():
     assert open(path, encoding="utf-8").read() == "옛 내용"
     call_command("seed_sandcorp", "--update-flow")
     assert open(path, encoding="utf-8").read() == EXAMPLES["sandcorp_home"].docs[0].text
+
+
+# ── 예제 흐름의 이름은 한국어다(#492) — 캔버스·낭독이 영어 라벨·갈래를 읽지 않는다 ──────────────────────────────
+
+def _english_identifiers(graph) -> list[str]:
+    """사용자에게 보이는 이름: 분류 라벨·조건 갈래 이름·간선 갈래(예약 갈래 else·next·error·handoff 는 코드값이라 뺀다)."""
+    reserved = {"else", "next", "error", "handoff"}
+    names: list[str] = []
+    for node in graph["nodes"]:
+        config = node["config"]
+        names += list(config.get("labels", []))
+        names += [b["name"] for b in config.get("branches", [])]
+    names += [e["handle"] for e in graph["edges"] if e.get("handle")]
+    return [n for n in names if n not in reserved and n.isascii()]
+
+
+@pytest.mark.parametrize("example", ["shop_support", "academy_reservation", "sandcorp_home"])
+def test_example_flow_labels_and_branches_are_korean_and_still_valid(example):
+    from apps.flows.schema import validate_flow
+
+    graph = _graph(example)
+
+    assert _english_identifiers(graph) == []
+    assert validate_flow(graph) == []
+
+
+def test_server_flow_wording_has_no_node_or_turn_words():
+    """사용자에게 보이는 서버 문구에 옛 낱말 「노드」「턴」이 없다(#492 — 노드→단계, 턴→대화 한 번)."""
+    from apps.flows import api as flows_api, node_events, services
+    from apps.flows.schema import validate_flow
+    from apps.tenants import try_session
+
+    notes = [
+        services.TRIAL_EXHAUSTED_NOTE, flows_api.TURN_ERROR_NOTE, try_session.TURNS_EXHAUSTED_NOTE,
+        node_events.error_message(RuntimeError("boom")),
+    ]
+    messages = [e.message for e in validate_flow({
+        "nodes": [
+            {"id": "a", "kind": "start", "code": "N-01", "name": "a", "config": {}},
+            {"id": "a", "kind": "nope", "code": "N-01", "name": "b", "config": {}},
+        ],
+        "edges": [{"from": "a", "to": "zzz"}],
+    })]
+    messages += [e.message for e in validate_flow({"nodes": [], "edges": []})]
+
+    for text in [*notes, *messages]:
+        assert "노드" not in text and "턴" not in text, text
+    assert messages  # 위 두 그래프가 오류를 냈다

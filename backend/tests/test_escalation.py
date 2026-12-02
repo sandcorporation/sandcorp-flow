@@ -4,6 +4,14 @@ import pytest
 from utils import get_redis_message
 
 
+def _next_visitor_event(pubsub, skip=("hitl_joined",)):
+    """수락이 먼저 낸 hitl_joined(#490)를 건너뛰고 다음 방문자 이벤트를 읽는다."""
+    data = get_redis_message(pubsub)
+    while data is not None and data["type"] in skip:
+        data = get_redis_message(pubsub)
+    return data
+
+
 def _make_session(tenant, is_hitl=False):
     from apps.chat.models import ChatSession
     return ChatSession.objects.create(
@@ -224,6 +232,41 @@ def test_send_message_saves_human_agent_role(client, tenant_with_key, tenant_adm
 
 
 @pytest.mark.django_db
+def test_send_message_returns_saved_message_id_matching_refetch(client, tenant_with_key, tenant_admin_token):
+    """전송 응답의 message_id 가 대화 재조회 응답의 id 와 같다(#490)."""
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+
+    _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
+    sent = client.post(
+        f"/api/tenant/escalations/{esc.id}/message", {"content": "네"}, content_type="application/json"
+    )
+    refetched = client.get(f"/api/tenant/escalations/{esc.id}/messages").json()
+
+    assert sent.status_code == 200
+    assert sent.json()["status"] == "sent"
+    assert [m["id"] for m in refetched if m["role"] == "human_agent"] == [sent.json()["message_id"]]
+
+
+@pytest.mark.django_db
+def test_claim_tells_the_visitor_once_that_an_agent_joined(client, tenant_with_key, tenant_admin_token, redis_subscribe, drain_events):
+    """수락하면 방문자 채널에 hitl_joined 가 한 번 간다(#490)."""
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+    pubsub = redis_subscribe(f"session:{session.id}")
+
+    _agent_client(client, tenant_admin_token)
+    assert client.post(f"/api/tenant/escalations/{esc.id}/claim").status_code == 200
+    drain_events()
+
+    assert get_redis_message(pubsub)["type"] == "hitl_joined"
+    assert get_redis_message(pubsub, timeout=0.3) is None  # 두 번째는 없다
+
+
+@pytest.mark.django_db
 def test_send_message_publishes_hitl_message_sse(client, tenant_with_key, tenant_admin_token, redis_subscribe):
     tenant, _ = tenant_with_key
     session = _make_session(tenant, is_hitl=True)
@@ -421,6 +464,10 @@ def test_visitor_message_in_hitl_session_publishes_to_hitl_channel(client, tenan
     assert data["type"] == "visitor_message"
     assert data["content"] == "아직 거기 있나요?"
     assert data["session_id"] == str(session.id)
+    # 콘솔이 방문자 말을 대화 재조회 결과와 id 로 합칠 수 있다(#490)
+    from apps.chat.models import ChatMessage
+    saved = ChatMessage.objects.get(session=session, role=ChatMessage.ROLE_USER)
+    assert data["message_id"] == str(saved.id)
 
 
 @pytest.mark.django_db
@@ -446,7 +493,7 @@ def test_resolve_escalation(client, tenant_with_key, tenant_admin_token, redis_s
 
     # 컷오버(151): hitl_end는 EscalationResolved 이벤트의 visitor-bridge 소비자가 발행한다.
     drain_events()
-    data = get_redis_message(pubsub)
+    data = _next_visitor_event(pubsub)
     assert data is not None, "hitl_end 이벤트가 Redis에 발행되지 않았습니다"
     assert data["type"] == "hitl_end"
 
@@ -465,7 +512,7 @@ def test_close_publishes_hitl_closed_to_visitor_not_hitl_end(client, tenant_with
 
     assert resp.status_code == 200
     drain_events()
-    data = get_redis_message(pubsub)
+    data = _next_visitor_event(pubsub)
     assert data is not None, "hitl_closed 이벤트가 Redis에 발행되지 않았습니다"
     assert data["type"] == "hitl_closed"
 

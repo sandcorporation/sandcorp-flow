@@ -16,7 +16,7 @@ from apps.tenants.auth_cookies import (
 )
 from apps.tenants.members import (
     InviteRejected, accept_invite, active_memberships, create_invite, issue_member_ticket,
-    pending_invites, read_member_ticket,
+    member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
 from apps.tenants.config_rules import hours_changes_error, topic_scope_error
@@ -214,6 +214,9 @@ def _invite_created(request, invite: TenantInvite, raw: str) -> dict:
     return {**_invite_out(invite), "token": raw, "url": _invite_url(request, raw)}
 
 
+REFRESH_SESSION_INVALID = "session_invalid"
+
+
 @member_router.post("/auth/refresh", response={200: LoginOut, 401: dict}, auth=None)
 def member_refresh(request, response: HttpResponse):
     raw = request.COOKIES.get(cookie_name(MEMBER))
@@ -222,9 +225,14 @@ def member_refresh(request, response: HttpResponse):
     try:
         subject, new_raw = rotate(raw)
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
-    if not isinstance(subject, Membership) or not subject.is_active or not subject.tenant.is_active:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
+    if not isinstance(subject, Membership):
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
+    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
+    if not subject.tenant.is_active:
+        return 401, {"detail": "Invalid refresh token", "code": "tenant_suspended"}
+    if not subject.is_active:
+        return 401, {"detail": "Invalid refresh token", "code": "membership_inactive"}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_member_access_token(subject)}
 
@@ -346,12 +354,12 @@ def _login_redirect(reason: str | None = None) -> HttpResponseRedirect:
     return _redirect(settings.AUTH_LOGIN_REDIRECT)
 
 
-def _set_member_ticket(response: HttpResponse, user) -> None:
+def _set_member_ticket(response: HttpResponse, user, *, claim: bool = False) -> None:
     from apps.tenants.members import TICKET_MAX_AGE_SECONDS
 
     response.set_cookie(
         MEMBER_TICKET_COOKIE,
-        issue_member_ticket(user),
+        issue_member_ticket(user, claim=claim),
         max_age=TICKET_MAX_AGE_SECONDS,
         httponly=True,
         secure=not settings.DEBUG,
@@ -368,7 +376,7 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         # 「이 흐름으로 가입」(#42): 테넌트 수와 무관하게 표만 주고 옮기기 화면으로 — 거기서 새 테넌트를 만들거나
         # Admin인 테넌트를 고른 뒤(기존 온보딩·선택 엔드포인트) 그 세션으로 /api/try/claim/ 을 부른다.
         response = _redirect(settings.AUTH_TRY_CLAIM_REDIRECT)
-        _set_member_ticket(response, login.user)
+        _set_member_ticket(response, login.user, claim=True)
         return response
     if login.invite:
         try:
@@ -376,7 +384,7 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         except InviteRejected as exc:
             return _redirect(target, login_error=exc.reason)
         if joined.is_active and joined.tenant.is_active:
-            response = _redirect(target)
+            response = _redirect(target, joined="1")  # 화면이 「○○ 조직에 합류했어요」를 한 번 띄운다
             set_refresh_cookie(response, joined, issue_session(joined))
             return response
     memberships = active_memberships(login.user)
@@ -562,7 +570,11 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
     try:
-        membership = onboarding.create_tenant_for(user, body.name, body.slug)
+        # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
+        membership = onboarding.create_tenant_for(
+            user, body.name, body.slug,
+            seed_default_flow=not member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+        )
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
@@ -583,9 +595,9 @@ def operator_refresh(request, response: HttpResponse):
     try:
         subject, new_raw = rotate(raw)
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     if not isinstance(subject, Operator) or subject.user_id is None:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_operator_access_token(subject)}
 
@@ -967,21 +979,24 @@ class QuickSetupIn(Schema):
     api_key: str
 
 
-@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict})
+@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict, 502: dict})
 def provider_quick_setup(request, body: QuickSetupIn):
     """OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).
 
-    키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
+    키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
     (신규 테넌트엔 no-op).
     """
     from apps.tenants.quick_setup import openai_quick_setup
-    from apps.agent.provider_models import ProviderError
+    from apps.agent.provider_models import ProviderError, ProviderUnreachable
 
     require_permission(request.auth, PROVIDERS_MANAGE)
     config = request.auth.tenant.config
     _old_embed = _embed_signature(config)
     try:
         openai_quick_setup(config, body.api_key)
+    except ProviderUnreachable:
+        # 공급자·망 문제 — 키는 멀쩡할 수 있다. 화면이 「키를 확인」으로 안내하지 않게 400 과 가른다(#491).
+        return 502, {"detail": "OpenAI 에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요."}
     except ProviderError as e:
         return 400, {"detail": str(e)}
 

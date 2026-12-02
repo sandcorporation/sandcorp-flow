@@ -161,9 +161,9 @@ def _holds_stream(flow: FlowGraph, node: Node) -> bool:
 def _build(flow: FlowGraph) -> StateGraph:
     missing = sorted({n.kind.value for n in flow.nodes.values() if n.kind not in HANDLERS})
     if missing:
-        raise UnsupportedNodeKind(f"실행기가 아직 돌릴 수 없는 노드 종류: {', '.join(missing)}")
+        raise UnsupportedNodeKind(f"실행기가 아직 돌릴 수 없는 단계 종류: {', '.join(missing)}")
     if FINISH_NODE in flow.nodes:
-        raise UnsupportedNodeKind(f"노드 id '{FINISH_NODE}'는 실행기 예약어입니다")
+        raise UnsupportedNodeKind(f"단계 id '{FINISH_NODE}'는 실행기 예약어입니다")
 
     graph = StateGraph(FlowState)
     targets: dict[str, str] = {nid: nid for nid in flow.nodes}

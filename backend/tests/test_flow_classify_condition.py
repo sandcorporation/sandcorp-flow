@@ -201,18 +201,18 @@ async def test_example_flow_runs_one_turn_up_to_the_contact_guide(tenant_with_ke
     nodes = [n for n in graph["nodes"] if n["id"] not in dropped]
     for n in nodes:  # 안내 노드로 가는 갈래도 함께 뺀다
         if n["id"] == "route":
-            n["config"]["branches"] = [b for b in n["config"]["branches"] if b["name"] != "contact"]
+            n["config"]["branches"] = [b for b in n["config"]["branches"] if b["name"] != "연락"]
     trimmed = {"nodes": nodes, "edges": [e for e in graph["edges"] if not dropped & {e["from"], e["to"]}]}
     fake_chat_llm.by_schema["GuardrailVerdict"] = lambda m, schema: schema(violates=False)
-    _classifier(fake_chat_llm, label="project_inquiry", confidence=0.9,
+    _classifier(fake_chat_llm, label="프로젝트문의", confidence=0.9,
                 fields={"requirements_complete": True})
     result, _ = await _turn(tenant, trimmed, "쇼핑몰 만들고 싶어요")
     assert [t["node_id"] for t in result["trace"]] == ["start", "classify", "route", "enough", "cases", "draft", "guard"]
 
-    _classifier(fake_chat_llm, label="project_inquiry", confidence=0.9, fields={"requirements_complete": False})
+    _classifier(fake_chat_llm, label="프로젝트문의", confidence=0.9, fields={"requirements_complete": False})
     result, _ = await _turn(tenant, trimmed, "쇼핑몰 만들고 싶어요")
     assert [t["node_id"] for t in result["trace"]] == ["start", "classify", "route", "enough", "ask"]
 
-    _classifier(fake_chat_llm, label="human_request", confidence=0.9, fields={"requirements_complete": False})
+    _classifier(fake_chat_llm, label="사람요청", confidence=0.9, fields={"requirements_complete": False})
     result, _ = await _turn(tenant, trimmed, "사람이랑 얘기하고 싶어요")
     assert [t["node_id"] for t in result["trace"]] == ["start", "classify", "route", "handoff"]

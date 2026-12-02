@@ -12,6 +12,15 @@ def format_wait(seconds: int) -> str:
     return f"{math.ceil(seconds / 3600)}시간"
 
 
+def format_wait_approx(seconds: int) -> str:
+    """하루 한도처럼 긴 기다림: 「약 N시간 M분」(1시간 미만은 「약 M분」, 1분 미만은 「약 1분」)."""
+    minutes = max(1, math.ceil(int(seconds) / 60))
+    hours, minutes = divmod(minutes, 60)
+    if hours == 0:
+        return f"약 {minutes}분"
+    return f"약 {hours}시간 {minutes}분" if minutes else f"약 {hours}시간"
+
+
 def retry_message(seconds: int, prefix: str = "") -> str:
     """「(앞 문장) N초 뒤에 다시 시도해 주세요.」"""
     return f"{prefix} {format_wait(seconds)} 뒤에 다시 시도해 주세요.".strip()

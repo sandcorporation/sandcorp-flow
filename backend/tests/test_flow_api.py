@@ -42,8 +42,11 @@ def admin_token(tenant_admin_token):
     return tenant_admin_token
 
 
-def new_flow(client, token, name="상담", ops=OPS):
+def new_flow(client, token, name="상담", ops=OPS, blank=False):
+    """``blank=True`` 면 그래프를 비워 검증에 걸리는 초안으로 만든다(새 흐름은 시작 단계가 들어 있어 이미 유효하다, #492)."""
     flow = jpost(client, BASE, {"name": name}, token).json()
+    if blank:
+        assert jpost(client, f"{BASE}{flow['id']}/draft/", {"graph": {"nodes": [], "edges": []}}, token, "put").status_code == 200
     if ops:
         assert jpost(client, f"{BASE}{flow['id']}/draft/", {"ops": ops}, token, "patch").status_code == 200
     return flow["id"]
@@ -199,7 +202,7 @@ def test_invalid_draft_cannot_become_a_version_or_deploy(client, admin_token, mo
     from apps.flows.schema import NodeKind
 
     monkeypatch.delitem(HANDLERS, NodeKind.HTTP_TOOL)  # 핸들러 없는 종류 흉내(이제 모든 종류에 핸들러가 있다)
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     r = jpost(client, f"{BASE}{fid}/versions/", {}, admin_token)
     assert r.status_code == 422 and r.json()["code"] == "flow_invalid" and r.json()["errors"]
 
@@ -314,7 +317,7 @@ def test_test_conversation_never_notifies_a_human(client, tenant_with_key, admin
 
 @pytest.mark.django_db(transaction=True)
 def test_test_conversation_reports_invalid_draft_in_done(client, admin_token, fake_chat_llm):
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     r = jpost(client, f"{BASE}{fid}/test/", {"message": "안녕"}, admin_token)
     events = sse_events(r)
     assert [n for n, _ in events] == ["start", "done"]

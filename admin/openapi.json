@@ -1504,6 +1504,24 @@
         "title": "MessageIn",
         "type": "object"
       },
+      "MessageSentOut": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message_id"
+        ],
+        "title": "MessageSentOut",
+        "type": "object"
+      },
       "OnboardingIn": {
         "properties": {
           "name": {
@@ -5057,7 +5075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionOut"
+                  "$ref": "#/components/schemas/MessageSentOut"
                 }
               }
             },
@@ -6470,7 +6488,7 @@
     },
     "/api/tenant/providers/quick-setup": {
       "post": {
-        "description": "OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).\n\n키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다\n(신규 테넌트엔 no-op).",
+        "description": "OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).\n\n키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다\n(신규 테넌트엔 no-op).",
         "operationId": "apps_tenants_api_provider_quick_setup",
         "parameters": [],
         "requestBody": {
@@ -6505,6 +6523,18 @@
               }
             },
             "description": "Bad Request"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [

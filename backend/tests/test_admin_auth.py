@@ -93,7 +93,34 @@ def test_deactivated_member_cannot_refresh(client, tenant_with_key):
     m.is_active = False
     m.save()
 
-    assert client.post("/api/tenant/members/auth/refresh").status_code == 401
+    r = client.post("/api/tenant/members/auth/refresh")
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "membership_inactive"}
+
+
+@pytest.mark.django_db
+def test_refresh_of_suspended_tenant_says_why(client, tenant_with_key):
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    _member_login(client, make_membership(tenant))
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=False)
+
+    r = client.post("/api/tenant/members/auth/refresh")
+
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "tenant_suspended"}
+
+
+@pytest.mark.django_db
+def test_refresh_with_unknown_session_is_session_invalid(client):
+    client.cookies["member_refresh"] = "not-a-real-session"
+
+    r = client.post("/api/tenant/members/auth/refresh")
+
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "session_invalid"}
 
 
 @pytest.mark.django_db

@@ -227,7 +227,7 @@ async def test_try_tenant_handoff_sends_no_human_notification(fake_chat_llm):
     tenant = await sync_to_async(_tenant)(created.tenant_id)
     events_before = await sync_to_async(Outbox.objects.count)()
     fake_chat_llm.by_schema["ClassifyResult"] = lambda messages, schema: schema(
-        label="human_request", confidence=0.9, fields={"order_no": None})
+        label="사람요청", confidence=0.9, fields={"order_no": None})
 
     graph = cast(dict, example_graph("shop_support"))  # 예제 JSON은 객체다
     result, session = await _turn(tenant, graph, "사람이랑 얘기할래요")
