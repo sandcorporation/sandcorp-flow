@@ -13,6 +13,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/setupTests.js',
+    // afterEach 를 등록한 순서대로 돌린다(기본 stack 은 거꾸로) — 시험 파일의 `afterEach(vi.unstubAllGlobals)` 보다 RTL 의 자동 cleanup(먼저 등록)이 앞서
+    // 화면이 치워진 뒤에 전역 대역이 풀린다. 거꾸로면 마운트 직후의 effect 가 풀린 EventSource 를 만나 간헐 실패했다(src/hookOrder.test.tsx).
+    sequence: { hooks: 'list' },
     // 빌드 때 받는 계정 화면 주소(VITE_ACCOUNT_URL, #465) — 시험은 기존 단언과 같은 값으로 고정한다.
     env: { VITE_ACCOUNT_URL: 'https://auth.sandcorp.co.kr/account' },
   },
