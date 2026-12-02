@@ -1,6 +1,7 @@
 // 11바퀴 어드민 화면: 폰 하단 시트와 진행 중 작업(#632). 배포·세션 같은 앞 단계는 화면이 아니라 시드·API 로 만든다.
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
+const { openVisitor } = require('./visitor')
 const { watchConsoleErrors, settled } = require('./settle')
 const { expectDocumentReady } = require('./documents')
 
@@ -361,5 +362,49 @@ test.describe('승인할 관리자가 없는 대기 요청(#635)', () => {
     test('터치: 이유를 알고 설정을 끈 뒤 다시 배포한다', async ({ page }) => {
       await recover(page, (target) => target.tap(), await stuck('Loop11 Shortage Touch'))
     })
+  })
+})
+
+test.describe('익명 손님 식별과 좁은 상세(#638)', () => {
+  test.use(PHONE)
+
+  /** 첫 말이 다른 익명 손님 둘. */
+  async function twoVisitors(name) {
+    const { tenant, api } = await prepare(name)
+    expect((await api.patch('/api/tenant/slug/', { data: { slug: uniqueSlug('visitors') } })).ok()).toBeTruthy()
+    const { slug } = await (await api.get('/api/tenant/config/')).json()
+    const tail = () => Math.random().toString(36).slice(2, 10)
+    for (const [id, text] of [[`anon-${tail()}1111`, '환불 문의'], [`anon-${tail()}2222`, '예약 변경']]) {
+      const visitor = await openVisitor(slug, id)
+      await visitor.say(text)
+      visitor.close()
+    }
+    await expect.poll(async () => (await (await api.get('/api/tenant/visitors/')).json()).filter((v) => v.first_message).length).toBe(2)
+    return tenant
+  }
+
+  /** 둘을 첫 말로 가리고 → 상세(전체 폭) → 목록의 그 줄로 돌아온다. */
+  async function walk(page, act, tenant) {
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/visitors')
+    const refund = page.getByRole('button', { name: /손님 · 1111.*첫 방문.*첫 말 「환불 문의」/ })
+    const booking = page.getByRole('button', { name: /손님 · 2222.*첫 방문.*첫 말 「예약 변경」/ })
+    await expect(refund).toBeVisible()
+    await act(booking)
+    const head = page.getByRole('heading', { name: '손님 · 2222' })
+    await expect(head).toBeFocused()
+    await expect(head.locator('..').getByText('첫 말 「예약 변경」')).toBeVisible()
+    await expect(refund).toBeHidden()
+    expect((await head.boundingBox()).width).toBeGreaterThan(300)
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/638-detail-390.png`, fullPage: true })
+    await act(page.getByRole('button', { name: '손님 목록' }))
+    await expect(booking).toBeFocused()
+  }
+
+  test('키보드: 두 손님을 첫 말로 가리고 상세에서 돌아오면 그 줄에 초점이 있다', async ({ page }) => {
+    await walk(page, (target) => target.press('Enter'), await twoVisitors('Loop11 Visitors Keys'))
+  })
+
+  test('터치: 상세가 전체 폭이고 목록으로 돌아온다', async ({ page }) => {
+    await walk(page, (target) => target.tap(), await twoVisitors('Loop11 Visitors Touch'))
   })
 })
