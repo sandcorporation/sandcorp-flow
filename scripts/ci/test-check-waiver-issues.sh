@@ -2,6 +2,7 @@
 # check-waiver-issues.sh 시험(#515) — 닫힌 이슈 번호가 든 면제는 실패하고, 열린 번호·번호 없음은 통과한다. 네트워크 없이 가짜 gh 로 돈다.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+unset WAIVER_ISSUES  # Actions 의 lint 잡은 WAIVER_ISSUES=require 를 준다 — 시험이 기대하는 「로컬」 동작이 흔들리지 않게(#521)
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/flow-waiver-issues.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 FAILS=0
