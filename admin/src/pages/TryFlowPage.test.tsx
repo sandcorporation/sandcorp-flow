@@ -94,11 +94,11 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     expect(screen.getByRole('button', { name: '버전 안내' })).toHaveAccessibleDescription(/배포·버전 저장은 가입한 뒤/)
   })
 
-  it('남은 턴을 보이고 「이 흐름으로 가입」은 옮기기 로그인으로 보낸다(#42)', async () => {
+  it('남은 턴을 보이고 「흐름 가져오기」는 옮기기 로그인으로 보낸다(#42)', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
     expect(await screen.findByText(/남은 대화 18번/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
+    expect(screen.getByRole('link', { name: '흐름 가져오기' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
   })
 
   it('시험 대화는 /api/try …/test/ 로 돌고 판단 기록을 그린다 — 저장된 판단 기록 API 는 부르지 않는다', async () => {

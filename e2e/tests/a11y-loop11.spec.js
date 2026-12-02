@@ -1,7 +1,7 @@
 // 11바퀴 어드민 화면: 폰 하단 시트와 진행 중 작업(#632). 배포·세션 같은 앞 단계는 화면이 아니라 시드·API 로 만든다.
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
-const { watchConsoleErrors } = require('./settle')
+const { watchConsoleErrors, settled } = require('./settle')
 const { expectDocumentReady } = require('./documents')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
@@ -251,5 +251,67 @@ test.describe('문서 상태와 전체 요약 상태(#640)', () => {
     await expect(page.getByRole('status').filter({ hasText: '전체 요약' })).toBeAttached()
     await expect(rebuild).toHaveCount(0)
     await api.dispose()
+  })
+})
+
+test.describe('체험 첫 진입(#641)', () => {
+  test.use(PHONE)
+
+  const enter = async (page) => {
+    await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
+    const chat = page.getByRole('dialog', { name: '시험 대화' })
+    await expect(chat).toBeFocused()
+    return chat
+  }
+  /** 캔버스 밖으로 나간 단계 카드. */
+  const outside = (page) => page.evaluate(() => {
+    const c = document.querySelector('[data-testid="flow-canvas"]').getBoundingClientRect()
+    return [...document.querySelectorAll('.react-flow__node')].filter((n) => {
+      const r = n.getBoundingClientRect()
+      return r.left < c.left - 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.bottom > c.bottom + 1
+    }).map((n) => n.dataset.id)
+  })
+  const zoomOf = (page) => page.evaluate(() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.react-flow__viewport')).transform).a)
+
+  test('시험 대화가 먼저 열리고, 닫으면 흐름 전체가 보이며 그 뒤의 확대는 시트를 오가도 남는다', async ({ page }) => {
+    const chat = await enter(page)
+    await expect(chat.getByRole('textbox', { name: '시험 메시지' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    const tab = page.getByRole('navigation', { name: '하단 탭' }).getByRole('button', { name: '시험 대화' })
+    await expect(tab).toBeFocused()
+    await expect.poll(() => outside(page)).toEqual([])
+    const fitted = await zoomOf(page)
+    await page.getByRole('button', { name: '확대' }).tap()
+    await expect.poll(() => zoomOf(page)).toBeGreaterThan(fitted)
+    await settled(page)
+    const zoomed = await zoomOf(page)
+    await tab.tap()
+    await page.getByRole('button', { name: '시트 닫기' }).tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await zoomOf(page)).toBeCloseTo(zoomed, 3)
+  })
+
+  test('키보드: 첫 질문 → 단계 편집 → 「흐름 가져오기」로 문서·연결 제외 화면에 닿는다', async ({ page }) => {
+    await page.route(/\/api\/auth\/authorize\/member\?then=try_claim$/, (route) =>
+      route.fulfill({ status: 302, headers: { location: `${ADMIN_URL}/admin-ui/try/claim` } }))
+    await page.route('**/api/auth/member/tenants', (route) => route.fulfill({ json: { name: '손', email: '', tenants: [] } }))
+    const chat = await enter(page)
+    await chat.getByRole('textbox', { name: '시험 메시지' }).focus()
+    await page.keyboard.type('안녕하세요')
+    await page.keyboard.press('Enter')
+    await expect(chat.locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('group', { name: '흐름 캔버스' }).focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Enter')
+    const config = page.getByRole('dialog', { name: '단계 설정' })
+    await config.getByLabel('이름', { exact: true }).fill('첫 단계')
+    await page.keyboard.press('Tab')
+    await expect(page.getByText('초안 저장됨')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('link', { name: '흐름 가져오기' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { level: 1, name: '흐름 가져오기' })).toBeVisible()
+    await expect(page.getByText('문서·연결 제외')).toBeVisible()
   })
 })

@@ -57,9 +57,15 @@ export default function FlowEditorPage() {
   const [schemas, setSchemas] = useState<Record<string, { config: object }>>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
-  // 흐름 목록에서 눌러 도착하면 누른 링크가 사라져 초점이 body 로 빠진다 — 제목(h1)으로 둔다. 옮기기 안내·사용자가 옮긴 초점은 그대로 둔다(#606).
-  useEffect(() => { if (loaded && !embed) focusSettled(titleRef.current, null) }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
+  // 폰 체험의 첫 진입(#641)은 시험 대화 시트가 먼저다 — 닫으면 흐름 전체가 보이는 편집기다. 남의 사이트에 붙인 화면은 초점을 가져오지 않는다.
+  const phoneTrial = narrow && backend.testChat && backend.firstTab === 'test'
+  // 흐름 목록에서 눌러 도착하면 누른 링크가 사라져 초점이 body 로 빠진다 — 제목(h1)으로 둔다. 옮기기 안내·사용자가 옮긴 초점은 그대로 둔다(#606).
+  useEffect(() => {
+    if (!loaded || embed) return
+    if (phoneTrial) setSheet('test') // 초점은 열린 시트가 받는다
+    else focusSettled(titleRef.current, null)
+  }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터. 체험에서 옮겨 온 흐름(?claimed=1)은 시험 대화부터 — 가입 직후 바로 확인해 보게(#577).
   const firstTab = searchParams.get('claimed') === '1' ? 'test' : backend.firstTab
   const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && firstTab ? firstTab : 'config')
@@ -256,6 +262,7 @@ export default function FlowEditorPage() {
       readOnly={readOnly || narrow}
       spotRef={spotRef}
       coverRef={narrow ? sheetRef : undefined}
+      openWhole={phoneTrial}
       activeNodeIds={activePath?.nodes}
       activeEdgeKeys={activePath?.edges}
       live={testSession.live}

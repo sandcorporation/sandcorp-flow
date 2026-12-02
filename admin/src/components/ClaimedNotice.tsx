@@ -4,7 +4,7 @@ import type { FlowGraph } from '@/lib/flowGraph'
 import { focusSettled } from '@/lib/focus'
 import { isDemoApiUrl } from '@/lib/httpToolWarn'
 
-/** 「이 흐름으로 가입」(#42)으로 체험에서 옮겨 온 흐름(?claimed=1)에 한 번 보이는 안내 — 초안이고, 지식은 비어 있고,
+/** 「흐름 가져오기」(#42)으로 체험에서 옮겨 온 흐름(?claimed=1)에 한 번 보이는 안내 — 초안이고, 지식은 비어 있고,
  *  가짜 API는 그대로라는 것. 지식·가짜 API 줄은 그 노드가 있을 때만 보인다. */
 export default function ClaimedNotice({ graph }: { graph: FlowGraph }) {
   const ref = useRef<HTMLDivElement>(null)

@@ -20,7 +20,7 @@ type Loaded =
   | { state: 'failed'; message: string } // 체험 세션을 확인하지 못했다(네트워크·서버) — 「없음」이 아니다
   | { state: 'ready'; who: string; admins: Tenant[] }
 
-/** /try/claim — 「이 흐름으로 가입」(#42) 로그인에서 돌아온 곳. 새 테넌트를 만들거나(기존 온보딩 그대로) Admin인
+/** /try/claim — 「흐름 가져오기」(#42) 로그인에서 돌아온 곳. 새 테넌트를 만들거나(기존 온보딩 그대로) Admin인
  *  테넌트를 골라(기존 선택 그대로) 그 세션으로 체험 사본을 옮기고, 그 테넌트 편집기의 새 흐름으로 간다. */
 export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => void }) {
   useDocumentTitle('체험 옮기기')
@@ -103,7 +103,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
     return (
       <div className="space-y-4 text-sm leading-relaxed">
         <p className="flex items-center gap-1 text-muted-foreground">
-          {who ? `${who}님 · ` : ''}<b className="text-ink">새 흐름(초안)</b>으로 옮기기
+          {who ? `${who}님 · ` : ''}<b className="text-ink">새 흐름(초안)</b>으로 옮기기 · 문서·연결 제외
           <InfoTip label="옮기기 안내">배포하기 전까지 손님에게는 보이지 않아요.</InfoTip>
         </p>
         {admins.length > 0 && (
@@ -151,7 +151,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
       <Card className="w-full max-w-sm min-w-0">
         <CardHeader>
           <FlowMark className="mb-2 h-10 w-10" />
-          <CardTitle as="h1" className="text-xl">이 흐름으로 가입</CardTitle>
+          <CardTitle as="h1" className="text-xl">흐름 가져오기</CardTitle>
         </CardHeader>
         <CardContent className="break-keep">{body()}</CardContent>
       </Card>

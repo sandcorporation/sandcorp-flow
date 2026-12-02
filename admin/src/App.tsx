@@ -242,8 +242,8 @@ export default function App() {
       {/* 로그인 없는 체험(#37): 인증 게이트·대시보드 셸 밖이다 */}
       <Route path="/try" element={<TryPage />} />
       <Route path="/try/flow/:id" element={<TryFlowPage />} />
-      {/* 「이 흐름으로 가입」(#42): 고객 로그인 뒤 체험 사본을 내 테넌트로 옮긴다 */}
-      {/* 세션 없이 「이 흐름으로 가입」(#198): 세션을 만든 뒤 로그인으로 — 색인 제외 */}
+      {/* 「흐름 가져오기」(#42): 고객 로그인 뒤 체험 사본을 내 테넌트로 옮긴다 */}
+      {/* 세션 없이 「흐름 가져오기」(#198): 세션을 만든 뒤 로그인으로 — 색인 제외 */}
       <Route path="/try/signup" element={<TrySignupPage />} />
       <Route path="/try/claim" element={<TryClaimPage onLogin={handleTenantLogin} />} />
       {/* 예전 「흐름 보기」 주소(#199): 같은 템플릿 편집기로 */}
