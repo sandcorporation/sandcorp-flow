@@ -137,10 +137,17 @@ def refetch_url_document(doc: Document) -> Document:
 
 def delete_document(doc: Document) -> None:
     """지식그래프 정리(출처에서 제거 후 고아 prune, 공유 Entity 보존) 뒤 문서 행을 지운다."""
+    from django.db import transaction
+
     from apps.rag.graph_store import GraphStore
 
-    GraphStore(str(doc.tenant_id)).delete_document(str(doc.id))
-    doc.delete()
+    # 문서 행을 잠그고 그래프 → 행 순으로 지운다. 처리 태스크의 그래프 쓰기는 같은 잠금(latest_label)을 먼저 잡으므로,
+    # 쓰기가 먼저면 이 삭제가 그 커밋 뒤에 그래프를 지우고, 삭제가 먼저면 쓰기가 사라진 문서를 보고 되돌려진다 —
+    # 고아 그래프가 남지 않는다(#458).
+    with transaction.atomic():
+        Document.objects.select_for_update().filter(pk=doc.pk).first()
+        GraphStore(str(doc.tenant_id)).delete_document(str(doc.id))
+        doc.delete()
 
 
 def start_graph_rebuild(tenant_id: uuid.UUID | str) -> None:

@@ -157,20 +157,24 @@ class DocumentPatchIn(Schema):
 @rag_router.patch("/{document_id}", response=DocumentOut)
 def update_document(request, document_id: str, body: DocumentPatchIn):
     tenant = request.auth.tenant
-    doc = get_object_or_404(Document, id=document_id, tenant_id=tenant.id)
 
     name = body.name.strip()
     if not name:
         raise HttpError(400, "name must not be empty")
 
+    from django.db import transaction
+
     from apps.rag.graph_store import GraphStore
 
-    doc.name = name
-    doc.error_message = ""
-    doc.save(update_fields=["name", "error_message", "updated_at"])
-
-    # GraphRAG: 레이블 변경은 대표 Entity 재시드 + 그래프 stale (청크 재임베딩 없음)
-    GraphStore(str(tenant.id)).reseed_document_label(str(doc.id), name)
+    # 문서 행을 잠근 채 이름 저장과 그래프 재시드를 함께 한다 — 동시 PATCH 둘이 저장은 한 순서로, 재시드는 뒤바뀐
+    # 순서로 끝나 그래프 대표 Entity 가 최종 이름과 어긋나는 것을 막는다. 같은 잠금을 처리 태스크의 그래프 쓰기
+    # (latest_label)와 삭제가 쓴다(#458). 이름 변경은 상태 칸(status·error_message)을 건드리지 않는다.
+    with transaction.atomic():
+        doc = get_object_or_404(Document.objects.select_for_update(), id=document_id, tenant_id=tenant.id)
+        doc.name = name
+        doc.save(update_fields=["name", "updated_at"])
+        # GraphRAG: 레이블 변경은 대표 Entity 재시드 + 그래프 stale (청크 재임베딩 없음)
+        GraphStore(str(tenant.id)).reseed_document_label(str(doc.id), name)
 
     return {
         "id": str(doc.id),

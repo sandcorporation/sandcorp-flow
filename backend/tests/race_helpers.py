@@ -29,6 +29,10 @@ class Worker:
         finally:
             connection.close()
 
+    @property
+    def done(self) -> bool:
+        return not self._thread.is_alive()
+
     def start(self) -> "Worker":
         self._thread.start()
         return self
@@ -92,6 +96,16 @@ def wait_for_lock_waiters(n: int = 1) -> None:
             return
         gate.wait(0.005)
     raise AssertionError(f"락을 기다리는 연결이 {n}개가 되지 않았다")
+
+
+def wait_blocked_or_done(worker: Worker) -> None:
+    """``worker`` 가 끝나거나 DB 락에 막힐 때까지 기다린다 — 잠금이 없는 구현은 끝나고, 잠금이 있는 구현은 막힌다."""
+    gate = threading.Event()
+    for _ in range(int(SAFETY_TIMEOUT / 0.005)):
+        if worker.done or lock_waiters() > 0:
+            return
+        gate.wait(0.005)
+    raise AssertionError("스레드가 끝나지도 락에 막히지도 않았다")
 
 
 class Rendezvous:
