@@ -1,4 +1,4 @@
-// 「이 흐름으로 가입」(#42): /try 고쳐 보기 → 가입 → (로그인 대역) → /try/claim → 옮긴 흐름이 테넌트 편집기에 초안으로.
+// 「흐름 가져오기」(#42): /try 고쳐 보기 → 가입 → (로그인 대역) → /try/claim → 옮긴 흐름이 테넌트 편집기에 초안으로.
 // sandcorp-auth 왕복(authorize → 동의 → callback)은 외부 경계라 대역이다: 콜백이 하는 일(member_ticket 쿠키 + /try/claim 착지)을
 // 시드 표(takeOnboardingTicket)와 authorize 주소 가로채기로 대신한다. 콜백 자체(then=try_claim → 표·착지)는 백엔드 시험 몫.
 // 옮기기(/api/try/claim/)·온보딩·편집기는 실제 스택이다. SHOTS_DIR 이 있으면 증거 사진을 남긴다.
@@ -27,10 +27,10 @@ const noOverflow = async (page) => {
   expect(wide).toEqual([])
 }
 
-/** 「이 흐름으로 가입」: 세션이 없으면 중간 페이지(/try/signup)로, 있으면 곧바로 로그인으로 가는 링크(#198). */
-const signupControl = (page) => page.getByRole('link', { name: '이 흐름으로 가입' })
+/** 「흐름 가져오기」: 세션이 없으면 중간 페이지(/try/signup)로, 있으면 곧바로 로그인으로 가는 링크(#198). */
+const signupControl = (page) => page.getByRole('link', { name: '흐름 가져오기' })
 
-/** 「이 흐름으로 가입」 → (sandcorp-auth·콜백 대역) → /try/claim. */
+/** 「흐름 가져오기」 → (sandcorp-auth·콜백 대역) → /try/claim. */
 async function signUpVia(page, onLoginRoute) {
   await page.route(/\/api\/auth\/authorize\/member\?then=try_claim$/, (route) =>
     route.fulfill({ status: 302, headers: { location: `${ADMIN_URL}/admin-ui/try/claim` } }))

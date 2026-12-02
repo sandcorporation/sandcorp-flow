@@ -100,7 +100,7 @@ test('①-나 iframe 안 시험 대화: 한 턴을 보내면 답이 온다', asy
   await expect(chat.locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
 })
 
-test('② 세션 없는 iframe 에서 「이 흐름으로 가입」: 새 탭이 signup 을 거쳐 authorize 에 닿고, 그 뒤 iframe 의 세션이 새 탭과 같다', async ({ page, context }) => {
+test('② 세션 없는 iframe 에서 「흐름 가져오기」: 새 탭이 signup 을 거쳐 authorize 에 닿고, 그 뒤 iframe 의 세션이 새 탭과 같다', async ({ page, context }) => {
   // sandcorp-auth 왕복은 외부 경계 — 새 탭이 닿는 authorize 주소를 가로채 같은 호스트의 빈 문서로 대신한다
   await context.route(/\/api\/auth\/authorize\/member/, (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>auth stub</title>' }))
@@ -108,7 +108,7 @@ test('② 세션 없는 iframe 에서 「이 흐름으로 가입」: 새 탭이 
   await expect(frame.locator('.react-flow__node').first()).toBeVisible()
   const inFrame = () => sessionOf(page.frame({ url: /flow\.flowtest\.test/ }))
   expect(await inFrame()).toBeNull() // 아무것도 고치지 않았다 — 세션 없음(#195)
-  const link = frame.getByRole('link', { name: '이 흐름으로 가입' })
+  const link = frame.getByRole('link', { name: '흐름 가져오기' })
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(link).toHaveAttribute('rel', 'noopener nofollow')
 

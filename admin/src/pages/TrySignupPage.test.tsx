@@ -5,7 +5,7 @@ import TrySignupPage from './TrySignupPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
 
-// 「이 흐름으로 가입」 중간 페이지(#198, ADR-0032 Q4): 세션이 없으면 만들고, 있으면 그대로, 어느 쪽이든 옮기기 로그인으로 간다.
+// 「흐름 가져오기」 중간 페이지(#198, ADR-0032 Q4): 세션이 없으면 만들고, 있으면 그대로, 어느 쪽이든 옮기기 로그인으로 간다.
 const GRAPH: FlowGraph = {
   nodes: [{ id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 0 }, config: {} }],
   edges: [],
@@ -38,7 +38,7 @@ describe('TrySignupPage', () => {
   it('제목이 h1 이다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderSignup()
-    expect(await screen.findByRole('heading', { level: 1, name: '이 흐름으로 가입' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '흐름 가져오기' })).toBeInTheDocument()
   })
 
   it('세션이 없으면 POST 한 번으로 만든 뒤 옮기기 로그인으로 location.replace 한다', async () => {

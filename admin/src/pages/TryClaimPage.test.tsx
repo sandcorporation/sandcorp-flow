@@ -6,7 +6,7 @@ import * as api from '../api'
 import { HttpError } from '../mutator'
 import TryClaimPage from './TryClaimPage'
 
-// 「이 흐름으로 가입」(#42) 옮기기 화면: 고객 로그인 뒤(표 ticket) 테넌트를 고르거나 만들고 체험 사본을 옮긴다.
+// 「흐름 가져오기」(#42) 옮기기 화면: 고객 로그인 뒤(표 ticket) 테넌트를 고르거나 만들고 체험 사본을 옮긴다.
 vi.mock('../api', async (orig) => {
   const real = await orig<typeof import('../api')>()
   return {
@@ -42,7 +42,7 @@ describe('TryClaimPage — 제목(#496)', () => {
   it('제목은 h1 이다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
     renderClaim()
-    expect(await screen.findByRole('heading', { level: 1, name: '이 흐름으로 가입' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '흐름 가져오기' })).toBeInTheDocument()
   })
 })
 

@@ -26,7 +26,7 @@ async function overflow(page) {
       page: de.scrollWidth > de.clientWidth,
       card: !!card && card.scrollWidth > card.clientWidth,
       preOutsideCard: !!card && !!pre && pre.getBoundingClientRect().right > card.getBoundingClientRect().right + 1,
-      preScrollsInside: !!pre && getComputedStyle(pre).overflowX === 'auto',
+      preCut: !!pre && pre.scrollWidth > pre.clientWidth, // 코드는 줄을 바꿔 전부 보인다(#637)
     }
   })
 }
@@ -81,7 +81,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
         expect(o.page).toBe(false)
         expect(o.card).toBe(false)
         expect(o.preOutsideCard).toBe(false)
-        expect(o.preScrollsInside).toBe(true)
+        expect(o.preCut).toBe(false)
         // #174: 접두 라벨 「/chatbot/」이 줄바꿈되지 않고(한 줄 높이), 입력칸은 쓸 만한 폭을 가진다.
         const row = await page.evaluate(() => {
           const label = [...document.querySelectorAll('span')].find(e => e.textContent === '/chatbot/')

@@ -101,6 +101,8 @@ export const nodeDomId = (id: string) => `flow-node-${id}`
 const FIT_MIN_ZOOM = 0.9
 /** 처음 열 때도 같은 배율을 지킨다 — 글자를 읽을 수 없게 줄여 다 보이게 하는 것보다 왼쪽(시작 단계)부터 읽히게 한다(#607, 전엔 #577 이 0.2 까지 줄였다). */
 const OPEN_MIN_ZOOM = FIT_MIN_ZOOM
+/** 폰 체험의 첫 진입은 글자 크기보다 흐름 전체의 모양이 먼저다(#641) — React Flow 의 가장 작은 배율까지 줄여 다 보인다. */
+const WHOLE_MIN_ZOOM = 0.1
 
 export type FlowCanvasProps = {
   graph: FlowGraph
@@ -122,6 +124,8 @@ export type FlowCanvasProps = {
   spotRef?: MutableRefObject<(() => { x: number; y: number }) | null>
   /** 폰: 캔버스 아래를 덮는 하단 시트(#150). 노드를 고르면 그 노드를 시트 위 남은 영역 안으로 옮긴다. 없으면(넓은 폭) 건드리지 않는다. */
   coverRef?: RefObject<HTMLElement | null>
+  /** 처음 열 때 흐름 전체가 보이게 맞춘다(#641). 한 번뿐이라 그 뒤의 확대·이동은 그대로 남는다. */
+  openWhole?: boolean
 }
 
 function Inner(p: FlowCanvasProps) {
@@ -262,7 +266,7 @@ function Inner(p: FlowCanvasProps) {
   useEffect(() => {
     if (!measured || !fitOnMount.current) return
     fitOnMount.current = false
-    fit(OPEN_MIN_ZOOM)
+    fit(p.openWhole ? WHOLE_MIN_ZOOM : OPEN_MIN_ZOOM)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measured])
 
@@ -364,7 +368,7 @@ function Inner(p: FlowCanvasProps) {
         nodesConnectable={!readOnly}
         elementsSelectable
         deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
-        minZoom={0.1}
+        minZoom={WHOLE_MIN_ZOOM}
         colorMode={theme}
         ariaLabelConfig={FLOW_ARIA_LABELS}
       >

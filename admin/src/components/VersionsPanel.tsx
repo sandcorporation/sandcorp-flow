@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Eye, RotateCcw, Rocket } from 'lucide-react'
 import { appsFlowsApiFlowsDeploy, appsFlowsApiFlowsRollback, appsFlowsApiFlowsSaveVersion } from '../generated/endpoints/flows/flows'
 import type { DeployRequestOut, VersionOut } from '../generated/model'
 import { HttpError } from '../mutator'
-import { focusSettled } from '@/lib/focus'
-import { deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
+import { focusResult } from '@/lib/focus'
+import { APPROVER_SHORTAGE, deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
 import { demoSteps, type DemoStep } from '@/lib/deployDemo'
+import { useVersionJobs, type VersionJobs } from '@/lib/useVersionJobs'
 import DeployConfirm from './DeployConfirm'
 import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
@@ -15,7 +16,7 @@ import { koreanDetail } from '@/lib/failure'
 import { iga } from '@/lib/josa'
 
 /** 왼쪽 아래 「버전 이력」: 저장(note) · 보기 · 배포(또는 배포 요청) · 되돌리기 · 이 흐름의 승인 대기 요청. */
-export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged, deployRequest, onDeployRequest, flush, deployOpener, onBusy, onOpenStep }: {
+export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged, deployRequest, onDeployRequest, flush, deployOpener, onOpenStep, jobs: shared }: {
   flowId: string
   versions: VersionOut[]
   deployedVersion: number | null
@@ -36,44 +37,37 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   deployOpener?: { current: HTMLElement | null }
   /** 확인창의 「단계 열기」 — 그 단계를 편집기에서 고르고 설정 머리로 초점을 옮긴다(#609). */
   onOpenStep?: (nodeId: string) => void
-  /** 처리 중(저장·배포·되돌리기)인지 알린다 — 머리 「배포」 단추가 같이 잠긴다(#602). */
-  onBusy?: (busy: boolean) => void
+  /** 진행 상태를 패널보다 오래 사는 곳(편집기)에서 쥔다 — 시트를 닫았다 열어도 같은 작업을 또 보내지 않는다(#632). */
+  jobs?: VersionJobs
 }) {
-  const [note, setNote] = useState('')
-  // 배포 확인창: 시험 대화가 없었거나(untested) 예제용 가짜 API 를 부르는 단계(demo)가 있으면 눌러서 한 번 더 확인한다(#502).
-  const [confirming, setConfirming] = useState<{ version: number; untested: boolean; demo: string[]; steps: DemoStep[] } | null>(null)
+  const own = useVersionJobs(pending)
+  const jobs = shared ?? own
+  const {
+    inFlight, busy, setBusy, note, setNote, error, setError, info, setInfo, finished, setFinished,
+    refreshFailed, setRefreshFailed, confirming, setConfirming, requestInfo,
+  } = jobs
   const openerRef = useRef<HTMLElement | null>(null) // 확인창을 연 단추 — 취소·Esc 뒤 초점이 돌아갈 곳(#537)
-  const requestInfo = useRef(false) // 지금 안내가 「배포를 요청했습니다」인가 — 요청이 닫히면 그 안내만 거둔다
-  const [busy, setBusy] = useState(false)
-  // 진행 중 표시 — 렌더된 busy state 는 같은 렌더 안의 두 번째 이벤트(연타·Enter 연타)가 못 본다. ref 는 바로 보인다(#602).
-  const inFlight = useRef(false)
-  useEffect(() => { onBusy?.(busy) }, [busy]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => onBusy?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [error, setError] = useState('')
-  const [info, setInfo] = useState('')
   const rootRef = useRef<HTMLElement>(null)
   const infoRef = useRef<HTMLParagraphElement>(null)
   const errorRef = useRef<HTMLParagraphElement>(null)
-  const [finished, setFinished] = useState(0) // 동작이 끝날 때마다 올라 — 결과 알림으로 초점을 둔다(#475)
-  const [refreshFailed, setRefreshFailed] = useState(false) // 동작은 됐는데 버전 목록 재조회만 실패했다
   const refresh = async () => {
     setRefreshFailed(false)
     try { await onChanged() } catch { setRefreshFailed(true) }
   }
 
-  // 대기 요청이 있다가 사라지면(거절·승인·취소) 「배포를 요청했습니다」 안내는 더는 사실이 아니다(#103).
-  const hadPending = useRef(false)
-  useEffect(() => {
-    if (hadPending.current && !pending && requestInfo.current) { setInfo(''); requestInfo.current = false }
-    hadPending.current = !!pending
-  }, [pending])
-
   // 눌린 단추가 사라지거나(배포 → 배포 중) 잠깐 비활성이 되면 초점이 body 로 빠진다 — 결과 알림으로 둔다.
-  useEffect(() => { if (finished > 0) focusSettled(error ? errorRef.current : infoRef.current, rootRef.current) }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 패널이 다시 나타난 것만으로는 옮기지 않는다(그 사이 끝난 동작은 시트가 초점을 쥔다).
+  const seenFinished = useRef(finished)
+  useEffect(() => {
+    if (seenFinished.current === finished) return
+    seenFinished.current = finished
+    focusResult(error ? errorRef.current : infoRef.current, rootRef.current, openerRef.current)
+  }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (job: () => Promise<string | void>, fail: string) => {
     if (inFlight.current) return
     inFlight.current = true
+    openerRef.current = null // 이 일은 패널 안에서 눌렀다 — 앞 확인의 단추는 상관없다
     setBusy(true)
     setError('')
     setInfo('')
@@ -102,9 +96,10 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     setConfirming(null)
     return run(async () => {
       const r = await appsFlowsApiFlowsDeploy(flowId, { version }) // failure-ok: run() 이 catch 해 문구를 보인다
-      const deployed = (r.data as unknown as { deployed: boolean }).deployed
+      const { deployed, request } = r.data as unknown as { deployed: boolean; request?: { approver_shortage?: boolean } | null }
       requestInfo.current = !deployed
-      return deployed ? `v${version} 배포를 마쳤습니다.` : `v${version} 배포를 요청했습니다. 다른 관리자의 승인을 기다립니다.`
+      if (deployed) return `v${version} 배포를 마쳤습니다.`
+      return `v${version} 배포를 요청했습니다. ${request?.approver_shortage ? APPROVER_SHORTAGE : '다른 관리자의 승인을 기다립니다.'}`
     }, '배포하지 못했습니다.')
   }
   // 배포할 버전에서 예제용 가짜 API 를 부르는 HTTP 도구 단계의 이름을 모은다. 서버도 막지 않으니(#131) 확인창이 알린다.
@@ -141,6 +136,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     inFlight.current = true
     void (async () => {
       const opener = deployOpener?.current ?? null
+      openerRef.current = opener
       setBusy(true); setError(''); setInfo('')
       try {
         await flush?.()
@@ -197,14 +193,14 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       {refreshFailed && <LoadError message="처리는 됐지만 버전 목록을 불러오지 못했어요." onRetry={refresh} />}
       {canDeploy && requiresApproval === null && <p className="text-xs text-muted-foreground">승인이 필요한지 확인하지 못했어요. 누르면 서버가 배포인지 요청인지 정합니다.</p>}
       {info && <p ref={infoRef} tabIndex={-1} role="status" className="text-xs text-muted-foreground">{info}</p>}
-      {pending && <DeployRequestCard request={pending} canApprove={canDeploy} me={me} onDecided={onChanged} onResult={decided} />}
+      {pending && <DeployRequestCard request={pending} canApprove={canDeploy} me={me} onDecided={onChanged} onResult={decided} job={jobs.request} />}
       {confirming !== null && (() => {
         const mode = requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '배포 요청' : '배포'
         return (
           <DeployConfirm version={confirming.version} mode={mode} demo={confirming.demo} steps={confirming.steps} untested={confirming.untested} busy={busy}
             onOpenStep={onOpenStep ? (id) => { setConfirming(null); onOpenStep(id) } : undefined}
             confirmLabel={confirming.demo.length > 0 ? `가짜 API 그대로 ${mode}` : `그래도 ${mode}`}
-            onConfirm={() => deploy(confirming.version)} onCancel={cancelConfirm} scope={rootRef.current} />
+            onConfirm={() => deploy(confirming.version)} onCancel={cancelConfirm} scope={rootRef.current} opener={openerRef.current} />
         )
       })()}
       {versions.length === 0 ? (

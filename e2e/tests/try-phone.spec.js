@@ -54,6 +54,8 @@ test.describe('폰 모드 — 실제 스택', () => {
     const nodes = page.locator('.react-flow__node')
     await expect(nodes.first()).toBeVisible()
     await expect(page.getByRole('navigation', { name: '하단 탭' })).toBeVisible()
+    // 폰 체험은 시험 대화 시트로 시작한다(#641) — 닫고 캔버스를 만진다
+    await page.getByRole('dialog', { name: '시험 대화' }).getByRole('button', { name: '시트 닫기' }).click()
     // 노드 추가 UI 없음
     await expect(page.getByText(/눌러서 더하거나/)).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'AI 답변', exact: true })).toHaveCount(0)

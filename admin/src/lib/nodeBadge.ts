@@ -5,7 +5,7 @@ import { formatCost, formatTokens, unpricedNote } from './testTrace'
 export type NodeBadge = {
   time: string | null // 「0.8초」「120ms」
   tokens: string | null // 「입력/출력」
-  cost: string | null // 「$0.0010」「금액 미포함」
+  cost: string | null // 「$0.0010」「단가 모름」
   costNote: string | null // 금액에 못 넣은 모델 — 툴팁(title)
   summary: string | null // 서버가 만든 핵심 결과
   times: string | null // 「×2」 — 한 턴에 여러 번 지났을 때
@@ -22,7 +22,7 @@ export function nodeBadge(node: LiveNode | undefined): NodeBadge | null {
   const end = node?.end
   if (!node || !end || node.status === 'error') return null
   const used = end.input_tokens + end.output_tokens > 0
-  const cost = used || Number(end.cost_usd) > 0 ? formatCost(end.cost_usd, used, end.unpriced_models) : null
+  const cost = used || Number(end.cost_usd) > 0 ? formatCost(end.cost_usd, used, [], (end.unpriced_models?.length ?? 0) > 0) : null
   const b = {
     time: formatDuration(end.duration_ms),
     tokens: used ? formatTokens(end.input_tokens, end.output_tokens) : null,

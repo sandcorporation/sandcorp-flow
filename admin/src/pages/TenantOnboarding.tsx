@@ -34,7 +34,7 @@ export function suggestSlug(name: string): string {
     .slice(0, 63)
 }
 
-/** `intro`·`submitLabel`·`loginHref`은 「이 흐름으로 가입」 옮기기 화면(#42)이 바꿔 쓴다. `onCreated`가 끝날 때까지 「만드는 중」. */
+/** `intro`·`submitLabel`·`loginHref`은 「흐름 가져오기」 옮기기 화면(#42)이 바꿔 쓴다. `onCreated`가 끝날 때까지 「만드는 중」. */
 export default function TenantOnboarding({ onCreated, intro, submitLabel = '조직 만들기', loginHref = memberLoginUrl() }: {
   onCreated: (who: string) => void | Promise<void>
   intro?: (who: string) => ReactNode

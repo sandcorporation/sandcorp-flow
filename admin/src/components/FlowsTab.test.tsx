@@ -218,3 +218,18 @@ describe('FlowsTab — 자기 설명 문구 없음(#498)', () => {
     expect(screen.queryByText(/지나가는 길|시험한 뒤 배포합니다/)).toBeNull()
   })
 })
+
+describe('FlowsTab — 승인할 관리자가 없는 요청(#635)', () => {
+  const stuck: FakeRequest = { id: 'r1', flow_id: 'f1', flow_name: '기본 흐름', version: 2, status: 'pending', requested_by_id: 'u-me', requested_by_name: '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z', approver_shortage: true }
+
+  it('관리자에게 부족한 이유와 설정으로 가는 링크를 보이고 본인 승인은 막은 채다', async () => {
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [stuck] })
+    renderList()
+    const approve = await screen.findByRole('button', { name: '승인' })
+    await waitFor(() => expect(approve).toHaveAccessibleDescription('요청자 말고 승인할 관리자가 없습니다.'))
+    expect(approve).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('link', { name: '「승인 필요」 설정 열기' })).toHaveAttribute('href', '/tenant/config?section=deploy')
+    await userEvent.click(approve)
+    expect(fake.calls.some((c) => c.path.includes('/approve/'))).toBe(false)
+  })
+})

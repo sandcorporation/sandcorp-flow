@@ -13,6 +13,7 @@ import TryClaimPage from './pages/TryClaimPage'
 import TryFlowPage, { TryViewRedirect } from './pages/TryFlowPage'
 import PublicFlowPage from './pages/PublicFlowPage'
 import NotFoundPage from './pages/NotFoundPage'
+import EmbedHelpPage from './pages/EmbedHelpPage'
 import TrialBanner from './components/TrialBanner'
 import DashboardLayout, { NavItem } from './components/DashboardLayout'
 import DocumentsTab from './components/DocumentsTab'
@@ -241,14 +242,15 @@ export default function App() {
       {/* 로그인 없는 체험(#37): 인증 게이트·대시보드 셸 밖이다 */}
       <Route path="/try" element={<TryPage />} />
       <Route path="/try/flow/:id" element={<TryFlowPage />} />
-      {/* 「이 흐름으로 가입」(#42): 고객 로그인 뒤 체험 사본을 내 테넌트로 옮긴다 */}
-      {/* 세션 없이 「이 흐름으로 가입」(#198): 세션을 만든 뒤 로그인으로 — 색인 제외 */}
+      {/* 「흐름 가져오기」(#42): 고객 로그인 뒤 체험 사본을 내 테넌트로 옮긴다 */}
+      {/* 세션 없이 「흐름 가져오기」(#198): 세션을 만든 뒤 로그인으로 — 색인 제외 */}
       <Route path="/try/signup" element={<TrySignupPage />} />
       <Route path="/try/claim" element={<TryClaimPage onLogin={handleTenantLogin} />} />
       {/* 예전 「흐름 보기」 주소(#199): 같은 템플릿 편집기로 */}
       <Route path="/try/view/:id" element={<TryViewRedirect />} />
       {/* 공개 흐름 보기(#39): 테넌트가 켠 공개 흐름의 배포 버전, 읽기 전용(:id = 테넌트 slug) */}
       <Route path="/flows/:id" element={<PublicFlowPage />} />
+      <Route path="/help/embed" element={<EmbedHelpPage />} />
 
       <Route path="/operator" element={operatorEl}>
         <Route index element={<Navigate to="tenants" replace />} />

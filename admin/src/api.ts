@@ -148,7 +148,7 @@ export async function deleteTenant(id: string) {
 export function memberLoginUrl(): string {
   return `${import.meta.env.VITE_API_BASE || ''}/api/auth/authorize/member`
 }
-// 「이 흐름으로 가입」(#42): 고객 로그인 뒤 옮기기 화면(/try/claim)으로 돌아온다 — 콜백은 언제나 표(ticket)를 준다.
+// 「흐름 가져오기」(#42): 고객 로그인 뒤 옮기기 화면(/try/claim)으로 돌아온다 — 콜백은 언제나 표(ticket)를 준다.
 export function claimLoginUrl(): string {
   return `${memberLoginUrl()}?then=try_claim`
 }

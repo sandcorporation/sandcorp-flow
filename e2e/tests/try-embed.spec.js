@@ -26,7 +26,7 @@ test('사이트에 붙이기 편집기: SPA 이동·새로고침에도 유지, �
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await expect(page.getByRole('banner')).toHaveCount(0)
   // 세션 없는 동안 가입 링크는 새 탭 중간 페이지(#198). 화면에서 첫 저장(노드 이름 바꾸기)으로 세션을 만든 뒤 다시 연다.
-  const pre = page.getByRole('link', { name: '이 흐름으로 가입' })
+  const pre = page.getByRole('link', { name: '흐름 가져오기' })
   await expect(pre).toHaveAttribute('href', '/admin-ui/try/signup?template=home')
   await expect(pre).toHaveAttribute('target', '_blank')
   await page.locator('[data-node-id="general"]').click()
@@ -35,7 +35,7 @@ test('사이트에 붙이기 편집기: SPA 이동·새로고침에도 유지, �
   await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/try/session/')).json())?.template)).toBe('sandcorp_home')
   await page.reload()
   await expect(page).toHaveURL(/\/try\?embed=1&template=home$/)
-  const signup = page.getByRole('link', { name: '이 흐름으로 가입' })
+  const signup = page.getByRole('link', { name: '흐름 가져오기' })
   await expect(signup).toHaveAttribute('target', '_blank')
   await expect(signup).toHaveAttribute('rel', /noopener/)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()

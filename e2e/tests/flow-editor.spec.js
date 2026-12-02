@@ -44,7 +44,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     // 새 흐름은 시작 단계로 시작한다(#492) — 노드 추가(AI 답변 → 사람 넘김 → 가드레일)
     await page.getByRole('button', { name: 'AI 답변', exact: true }).click()
     await page.getByRole('button', { name: '사람 넘김', exact: true }).click()
-    await page.getByRole('button', { name: '가드레일', exact: true }).click()
+    await page.getByRole('button', { name: '말 검사', exact: true }).click()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
     await expect(page.locator('.react-flow__node').filter({ hasText: 'AI 답변' })).toBeVisible()
     // 시작 외에 이어지지 않은 노드는 검증 오류로 표시된다
@@ -59,7 +59,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
       nodes: [
         { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 40 }, config: {} },
         { id: 'ai_answer_1', kind: 'ai_answer', code: 'N-02', name: 'AI 답변', position: { x: 260, y: 40 }, config: { instructions: '임시' } },
-        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '가드레일', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
+        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '말 검사', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
         { id: 'handoff_1', kind: 'handoff', code: 'N-04', name: '사람 넘김', position: { x: 780, y: 40 }, config: { reason: '필요' } },
       ],
       // 뒤쪽 선(AI 답변 → 가드레일 → 사람 넘김)은 API로 준비하고, 끌어 잇기는 시작 → AI 답변 한 번만 한다(#257: 3초 한도).
@@ -96,7 +96,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
       nodes: [
         { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 40 }, config: {} },
         { id: 'ai_answer_1', kind: 'ai_answer', code: 'N-02', name: 'AI 답변', position: { x: 260, y: 40 }, config: { instructions: '임시' } },
-        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '가드레일', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
+        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '말 검사', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
         { id: 'handoff_1', kind: 'handoff', code: 'N-04', name: '사람 넘김', position: { x: 780, y: 40 }, config: { reason: '필요' } },
       ],
       edges: [{ from: 'start', to: 'ai_answer_1' }, { from: 'ai_answer_1', to: 'guardrail_1' }, { from: 'guardrail_1', to: 'handoff_1' }],
@@ -107,12 +107,11 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
     await expect(page.locator('.react-flow__edge')).toHaveCount(3, { timeout: 15000 })
 
-    // 종류별 폼으로 설정: AI 답변 지침, 가드레일(처리=가리기 + 금지어 규칙·목록)
+    // 종류별 폼으로 설정: AI 답변 지침, 말 검사(처리=가리기 + 금지어 규칙·목록)
     await page.locator('[data-node-id="ai_answer_1"]').click()
     await page.getByLabel('답변 지침').fill('환불 규정을 안내한다')
     await page.getByLabel('답변 지침').blur()
     await page.locator('[data-node-id="guardrail_1"]').click()
-    await expect(page.getByText(/나가는 말을 바꾸거나 막을 수 있습니다/)).toBeVisible()
     await page.getByLabel('처리').selectOption('mask')
     await page.getByRole('checkbox', { name: '금지어' }).check()
     await page.getByLabel('금지어 목록').fill('환불 보장\n공짜')
