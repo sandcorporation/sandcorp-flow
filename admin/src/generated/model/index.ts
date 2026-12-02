@@ -147,6 +147,7 @@ export * from './memoryErrorOut';
 export * from './memoryIn';
 export * from './memoryOut';
 export * from './messageIn';
+export * from './messageSentOut';
 export * from './onboardingIn';
 export * from './onboardingOut';
 export * from './operatorUsageOut';

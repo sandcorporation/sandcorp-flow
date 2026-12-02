@@ -1504,6 +1504,24 @@
         "title": "MessageIn",
         "type": "object"
       },
+      "MessageSentOut": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message_id"
+        ],
+        "title": "MessageSentOut",
+        "type": "object"
+      },
       "OnboardingIn": {
         "properties": {
           "name": {
@@ -5057,7 +5075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionOut"
+                  "$ref": "#/components/schemas/MessageSentOut"
                 }
               }
             },

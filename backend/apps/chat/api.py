@@ -185,7 +185,7 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "메시지를 너무 빨리 보내고 있어요.")}
 
-    await ChatMessage.objects.acreate(
+    saved = await ChatMessage.objects.acreate(
         session=session,
         role=ChatMessage.ROLE_USER,
         content=body.content,
@@ -193,7 +193,9 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
 
     if session.is_hitl:
         from apps.chat.sse import publish_visitor_message
-        await sync_to_async(publish_visitor_message)(str(session.tenant_id), str(session.id), body.content)
+        await sync_to_async(publish_visitor_message)(
+            str(session.tenant_id), str(session.id), body.content, str(saved.id)
+        )
     else:
         from apps.chat.chat_task import dispatch_chat
         await dispatch_chat(str(session.id), body.content)  # taskiq 워커로 1턴 enqueue(issue 194/195)
