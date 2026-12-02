@@ -3,7 +3,7 @@
 
 export const API_BASE: string = import.meta.env.VITE_API_BASE || ''
 
-export type ResolveResult = 'valid' | 'notfound' | 'error'
+export type ResolveResult = 'valid' | 'notfound' | 'notready' | 'error'
 
 /** 흐름 키 주소면 `&flow=<key>`, 기존 주소(기본 흐름)면 빈 문자열(#246). */
 export const flowParam = (flowKey: string): string => (flowKey ? `&flow=${encodeURIComponent(flowKey)}` : '')
@@ -13,7 +13,11 @@ export const flowParam = (flowKey: string): string => (flowKey ? `&flow=${encode
 export async function resolveTenant(slug: string, flowKey = ''): Promise<ResolveResult> {
   try {
     const res = await fetch(`${API_BASE}/api/chat/resolve?slug=${encodeURIComponent(slug)}${flowParam(flowKey)}`)
-    if (res.ok) return 'valid'
+    if (res.ok) {
+      // 배포한 버전이 없는 흐름이면 ready=false(#463) — 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다.
+      const body = await res.json().catch(() => null) as { ready?: boolean } | null
+      return body?.ready === false ? 'notready' : 'valid'
+    }
     if (res.status === 404) return 'notfound'
     return 'error'
   } catch {
@@ -29,8 +33,8 @@ export interface EventSourceLike {
   onerror: ((ev: unknown) => void) | null
 }
 
-/** 'closed' = 세션의 흐름이 닫혀(임베드 꺼짐·보관) 메시지가 막혔다(백엔드 403, #246). */
-export type PostResult = void | 'closed'
+/** 'closed' = 세션의 흐름이 닫혀(임베드 꺼짐·보관) 메시지가 막혔다(백엔드 403, #246). 'notready' = 아직 배포한 버전이 없다(403 Flow not ready, #463). */
+export type PostResult = void | 'closed' | 'notready'
 
 export interface ChatTransport {
   createEventSource(url: string): EventSourceLike
@@ -47,7 +51,10 @@ export const realTransport: ChatTransport = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: sessionId, content }),
     })
-    if (res.status === 403) return 'closed'
+    if (res.status === 403) {
+      const body = await res.json().catch(() => null) as { detail?: string } | null
+      return body?.detail === 'Flow not ready' ? 'notready' : 'closed'
+    }
     if (!res.ok) throw new Error(`message post failed: ${res.status}`)
 
   },

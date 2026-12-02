@@ -1,0 +1,19 @@
+import { describe, it, expect } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import Terms from './Terms'
+import { PRICING_NOTICE } from './pricing'
+
+describe('Terms (이용약관) — 요금 조항 (#470)', () => {
+  it('「요금」 조항이 공유 문구 그대로 있고, 분쟁 해결 조항이 그 뒤에 온다', () => {
+    render(<Terms />)
+    const fee = screen.getByRole('heading', { name: '제9조 (요금)' })
+    expect(fee.nextElementSibling).toHaveTextContent(PRICING_NOTICE)
+    const dispute = screen.getByRole('heading', { name: /^제10조 \(분쟁 해결/ })
+    expect(fee.compareDocumentPosition(dispute) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('요금 문구는 약속이 되는 예고(「종료 전에 알립니다」 등)를 담지 않는다', () => {
+    render(<Terms />)
+    expect(screen.getByRole('main')).not.toHaveTextContent(/베타 종료|유료 전환/)
+  })
+})

@@ -32,6 +32,11 @@ class Escalation(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
+    # 끝난 방식(#471) — 값을 채우는 이전은 없다: 기존 행·이 칸을 쓰기 전의 resolved 는 null 이고 「handoff」로 읽는다.
+    RESOLUTION_HANDOFF = "handoff"  # AI에게 넘김 — 방문자는 AI 상담으로 이어진다
+    RESOLUTION_CLOSED = "closed"    # 사람이 대화를 마침 — 세션이 끝난다
+    RESOLUTION_CHOICES = [(RESOLUTION_HANDOFF, "Handoff"), (RESOLUTION_CLOSED, "Closed")]
+    resolution = models.CharField(max_length=10, choices=RESOLUTION_CHOICES, null=True, blank=True)
 
     class Meta:
         db_table = "escalations"

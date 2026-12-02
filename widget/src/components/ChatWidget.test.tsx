@@ -256,3 +256,155 @@ describe('ChatWidget — 화면 낭독기(#384)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('지금 열려 있지 않은 상담입니다.')
   })
 })
+
+describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
+  it('상담원이 답하기 전에는 「상담원 연결 중」, 답한 뒤에는 「상담원 상담 중」, 넘기면 「AI 상담」이다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+
+    act(() => { es.emit('hitl_start', {}) })
+    expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
+
+    act(() => { es.emit('hitl_message', { content: '안녕하세요' }) })
+    expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
+    expect(screen.queryByText('상담원 연결 중')).toBeNull()
+
+    act(() => { es.emit('hitl_end', {}) })
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+  })
+
+  it('브랜드 이름이 있는 머리말도 같고, 새로 상담원을 부르면 다시 「연결 중」이다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { es.emit('connected', { session_id: 's1', brand_name: '봄 카페' }) })
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_message', { content: '안녕하세요' }) })
+    expect(screen.getByText('봄 카페')).toBeInTheDocument()
+    expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
+
+    act(() => { es.emit('hitl_end', {}) })
+    act(() => { es.emit('hitl_start', {}) })
+    expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
+  })
+
+  it('새로고침해 열었는데 이미 상담원이 말한 대화면 처음부터 「상담원 상담 중」이다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => {
+      es.emit('connected', { session_id: 's1', is_hitl: true, history: [{ role: 'user', content: '도와주세요' }, { role: 'human_agent', content: '네' }] })
+    })
+    expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
+  })
+
+  it('입력칸에 초점이 가면 초점 링이 보이고, 벗어나면 사라진다', async () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    expect(textbox().style.boxShadow).toBe('')
+
+    await userEvent.click(textbox())
+    expect(textbox()).toHaveFocus()
+    expect(textbox().style.boxShadow).not.toBe('')
+    expect(textbox().style.borderColor).not.toBe('')
+
+    await userEvent.tab()
+    expect(textbox().style.boxShadow).toBe('')
+  })
+
+  it('답이 흐르는 도중 연결이 끊기면 반쯤 온 답·입력 중 표시를 거두고 연결 문구를 알린다', async () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    await userEvent.type(textbox(), '안녕{Enter}')
+    act(() => { es.emit('token', { content: '반쯤 온' }) })
+    expect(screen.getByText(/반쯤 온/)).toBeInTheDocument()
+
+    act(() => { es.disconnect() })
+
+    expect(screen.queryByText(/반쯤 온/)).toBeNull()
+    expect(screen.queryByText(/AI가 응답 중/)).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+  })
+
+  describe('처음부터 연결하지 못했을 때(신원 확인 값 hash)', () => {
+    it('주소에 hash 가 없으면 주소 설정을 알려 준다', () => {
+      const { es, transport } = makeTransport()
+      render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+      act(() => { es.disconnect() })
+      expect(screen.getByRole('alert')).toHaveTextContent('주소에 hash')
+      expect(screen.getByRole('alert')).not.toHaveTextContent('잠시 후')
+    })
+
+    it('hash 가 있어도 처음부터 못 붙으면 hash 값을 확인하라고 한다', () => {
+      const { es, transport } = makeTransport()
+      render(<ChatWidget slug="t" visitorId="v" hash="abc" transport={transport} />)
+      act(() => { es.disconnect() })
+      expect(screen.getByRole('alert')).toHaveTextContent('hash 값')
+    })
+
+    it('한 번 붙었다가 끊기면 기존 연결 문구다', () => {
+      const { es, transport } = makeTransport()
+      renderConnected(transport, es)
+      act(() => { es.disconnect() })
+      expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊어졌습니다. 새로고침해 주세요.')
+    })
+  })
+})
+
+describe('ChatWidget — 사람이 대화를 마침(#471)', () => {
+  it('hitl_closed 가 오면 「대화를 마쳤습니다.」를 남기고 입력·전송을 막는다', async () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_message', { content: '안녕하세요' }) })
+
+    act(() => { es.emit('hitl_closed', {}) })
+
+    expect(screen.getByRole('log')).toHaveTextContent('대화를 마쳤습니다.')
+    expect(screen.getByText('대화 종료')).toBeInTheDocument()
+    expect(textbox()).toBeDisabled()
+    expect(screen.getByRole('button', { name: '전송' })).toBeDisabled()
+    expect(screen.queryByText(/AI 상담으로 전환/)).toBeNull()
+  })
+
+  it('끝난 뒤에는 imperative send 로도 보내지 않는다', () => {
+    const { es, sent, transport } = makeTransport()
+    const ref = renderConnected(transport, es)
+    act(() => { es.emit('hitl_closed', {}) })
+
+    act(() => { ref.current!.send('아직 있어요') })
+
+    expect(sent).toEqual([])
+  })
+
+  it('AI 로 넘김(hitl_end)과 구별된다: hitl_end 는 입력을 계속 열어 둔다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_end', {}) })
+
+    expect(textbox()).toBeEnabled()
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+  })
+})
+
+describe('ChatWidget — 배포 전 흐름(#463)', () => {
+  it('전송이 notready 로 막히면 「아직 준비 중입니다」를 알리고 입력을 막는다', async () => {
+    const es = new MockEventSource()
+    renderConnected({ createEventSource: () => es, postMessage: async () => 'notready' }, es)
+
+    await userEvent.type(textbox(), '안녕{Enter}')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('아직 준비 중입니다')
+    expect(textbox()).toBeDisabled()
+  })
+
+  it('closed 로 막히면 기존 「지금 열려 있지 않은 상담입니다」다', async () => {
+    const es = new MockEventSource()
+    renderConnected({ createEventSource: () => es, postMessage: async () => 'closed' }, es)
+
+    await userEvent.type(textbox(), '안녕{Enter}')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('지금 열려 있지 않은 상담입니다')
+  })
+})
+

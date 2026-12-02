@@ -90,3 +90,12 @@ describe('흐름 키 주소 /chatbot/<slug>/<key>/ (#246)', () => {
     expect(calls).toEqual([['shop', '']])
   })
 })
+
+describe('배포 전 흐름(#463)', () => {
+  it('아직 배포 버전이 없는 기본 흐름 주소는 「아직 준비 중」을 보이고 입력이 없다', async () => {
+    setPath('/chatbot/shop/')
+    render(<App transport={mockTransport} resolveTenant={async () => 'notready'} />)
+    expect(await screen.findByText(/아직 준비 중입니다/)).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('메시지를 입력하세요...')).toBeNull()
+  })
+})

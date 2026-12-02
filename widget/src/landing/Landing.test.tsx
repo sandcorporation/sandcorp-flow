@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import Landing from './Landing'
+import { PRICING_NOTICE } from './pricing'
 
 describe('Landing (흐름 챗봇 소개)', () => {
   beforeEach(() => {
@@ -36,11 +37,31 @@ describe('Landing (흐름 챗봇 소개)', () => {
     ])
   })
 
-  it('운영자·테넌트 로그인 링크가 각 진입 경로를 가리킨다', () => {
+  it('「내 조직 로그인」이 먼저·크게, 「운영자 로그인」은 그 아래 작은 보조 줄이다 (#469)', () => {
     render(<Landing />)
     const sec = screen.getByRole('region', { name: '로그인' })
-    expect(within(sec).getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
-    expect(within(sec).getByRole('link', { name: /^테넌트 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
+    const org = within(sec).getByRole('link', { name: /^내 조직 로그인/ })
+    const op = within(sec).getByRole('link', { name: /^운영자 로그인/ })
+    expect(org).toHaveAttribute('href', '/admin-ui/tenant')
+    expect(op).toHaveAttribute('href', '/admin-ui/')
+    // 문서 순서: 조직 로그인이 먼저, 운영자 로그인이 뒤
+    expect(org.compareDocumentPosition(op) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 조직 로그인은 큰 링크 줄(.row-main), 운영자 로그인은 줄이 아닌 작은 보조 줄(.login-sub)
+    expect(org).toHaveClass('row-main')
+    expect(op.closest('.login-sub')).not.toBeNull()
+    expect(op).not.toHaveClass('row')
+    expect(within(sec).queryByText(/테넌트/)).toBeNull()
+  })
+
+  it('체험에서 「이 흐름으로 가입」으로 이어지는 길이 랜딩에 보인다 (#469)', () => {
+    render(<Landing />)
+    expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/try')
+  })
+
+  it('요금 안내 한 줄이 공유 문구 그대로 있다 (#470)', () => {
+    render(<Landing />)
+    expect(PRICING_NOTICE).toBe('현재 무료 베타 — 요금제는 준비 중')
+    expect(within(screen.getByRole('region', { name: '요금' })).getByText(PRICING_NOTICE)).toBeInTheDocument()
   })
 
   it('실제 있는 기능만 소개한다: 흐름 편집·시험 대화·판단 기록·HTTP 도구', () => {

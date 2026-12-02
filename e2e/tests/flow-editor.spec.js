@@ -2,7 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
-const { settled, trackRequests } = require('./settle')
+const { settled, trackRequests, watchConsoleErrors } = require('./settle')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -28,7 +28,7 @@ async function connect(page, from, to) {
 test.describe('흐름 편집기 — 실제 스택', () => {
   test('목록에서 새 흐름 만들기 → 노드 추가(이어지지 않은 노드는 검증 오류)', async ({ page }) => {
     const net = trackRequests(page)
-    page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log('[console]', m.type(), m.text().slice(0, 300)) })
+    const consoleErrors = watchConsoleErrors(page)
     const tenant = await provisionTenant(`Flow Editor ${Date.now()}`)
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/flows')
 
@@ -50,6 +50,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await expect(page.getByText('N-02', { exact: true })).toBeVisible()
     // 시작 외에 이어지지 않은 노드는 검증 오류로 표시된다
     await expect(page.getByLabel(/N-02 오류 \d건/)).toBeVisible({ timeout: 10000 })
+    expect(consoleErrors).toEqual([])
   })
 
   test('선 잇기 → 새로고침해도 노드·선이 남는다', async ({ page }) => {

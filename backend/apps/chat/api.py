@@ -118,7 +118,17 @@ def resolve_widget(request, slug: str, flow: str = ""):
         return 404, {"detail": "Not found"}
     tenant, chat_flow = resolved
     config = getattr(tenant, "config", None)
-    return 200, {"brand_name": (config.brand_name if config else ""), "flow_name": chat_flow.name if chat_flow else ""}
+    return 200, {
+        "brand_name": (config.brand_name if config else ""),
+        "flow_name": chat_flow.name if chat_flow else "",
+        # 배포한 버전이 없는 기본 흐름이면 false — 위젯은 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다(#463).
+        "ready": _flow_ready(chat_flow),
+    }
+
+
+def _flow_ready(flow: "Flow | None") -> bool:
+    """답할 배포 버전이 있는가. 흐름이 아예 없는 옛 조직은 늘 플랫폼 기본 흐름으로 답하므로 준비된 것으로 본다."""
+    return flow is None or flow.deployed_version_id is not None
 
 
 def _flow_closed(session: ChatSession) -> bool:
@@ -129,6 +139,20 @@ def _flow_closed(session: ChatSession) -> bool:
         return False
     flow = Flow.objects.filter(pk=session.flow_id).first()
     return flow is None or not flow.embeddable
+
+
+def _flow_not_ready(session: ChatSession) -> bool:
+    """아직 배포한 버전이 없는 흐름의 세션인가(#463). 이미 버전에 고정된 대화·시험 세션은 막지 않는다."""
+    from apps.flows.models import Flow
+
+    if session.flow_version_id is not None or session.is_test:
+        return False
+    flow = (
+        Flow.objects.filter(pk=session.flow_id).first()
+        if session.flow_id is not None
+        else Flow.default_for(session.tenant_id)
+    )
+    return not _flow_ready(flow)
 
 
 @chat_router.post("/message", response={202: dict, 403: dict, 404: dict, 429: dict})
@@ -145,6 +169,8 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
         return 404, {"detail": "Session not found"}
     if await sync_to_async(_flow_closed)(session):
         return 403, {"detail": "Flow not open"}  # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다
+    if await sync_to_async(_flow_not_ready)(session):
+        return 403, {"detail": "Flow not ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
 
     if not await sync_to_async(allow_message)(
         str(session.tenant_id),

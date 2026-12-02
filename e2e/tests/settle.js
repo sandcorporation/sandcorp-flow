@@ -59,4 +59,20 @@ function trackRequests(page) {
   }
 }
 
-module.exports = { settled, trackRequests, frames }
+/**
+ * 브라우저 콘솔 error·잡히지 않은 페이지 예외·서버 오류(5xx) 응답을 모은다(#454) — 디버그로 찍어 두는 대신
+ * 시험 끝에 `expect(errors).toEqual([])` 로 단언한다. 반환한 배열에 계속 쌓인다.
+ * 브라우저가 4xx 응답마다 남기는 "Failed to load resource" 줄은 뺀다 — 첫 화면의 로그인 확인(401)이나
+ * 일부러 거절당하게 하는 동작(403)이 모두 이 줄을 남긴다. 서버 잘못(5xx)은 응답으로 따로 잡는다.
+ */
+function watchConsoleErrors(page) {
+  const errors = []
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(`console.error: ${m.text().slice(0, 300)}`)
+  })
+  page.on('pageerror', (e) => errors.push(`pageerror: ${String(e.message || e).slice(0, 300)}`))
+  page.on('response', (r) => { if (r.status() >= 500) errors.push(`HTTP ${r.status()}: ${r.url().slice(0, 200)}`) })
+  return errors
+}
+
+module.exports = { settled, trackRequests, frames, watchConsoleErrors }

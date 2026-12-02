@@ -6,6 +6,7 @@ import pytest
 from apps.escalation.transitions import (
     ALREADY_CLAIMED,
     ALREADY_ESCALATED,
+    ADMIN_ONLY,
     ALREADY_RESOLVED,
     CLAIMED_BY_OTHER,
     NOT_ASSIGNEE,
@@ -52,6 +53,12 @@ TABLE = {
         "admin":    (NOT_FOUND, NOT_CLAIMED, OK, ALREADY_RESOLVED),
         "other":    (NOT_FOUND, NOT_CLAIMED, NOT_ASSIGNEE, ALREADY_RESOLVED),
     },
+    # 대화 끝내기(#471): resolve 와 같되, pending 은 Admin 만 수락 없이 끝낼 수 있다.
+    "close": {
+        "assignee": (NOT_FOUND, ADMIN_ONLY, OK, ALREADY_RESOLVED),
+        "admin":    (NOT_FOUND, OK, OK, ALREADY_RESOLVED),
+        "other":    (NOT_FOUND, ADMIN_ONLY, NOT_ASSIGNEE, ALREADY_RESOLVED),
+    },
 }
 CASES = [
     (action, status, who, row[i])
@@ -73,11 +80,12 @@ def test_table_covers_every_action():
     from apps.escalation.transitions import Action
 
     assert set(TABLE) == set(get_args(Action))
-    assert len(CASES) == 6 * 4 * 3
+    assert len(CASES) == 7 * 4 * 3
 
 
 def test_denied_codes():
     assert NOT_ASSIGNEE.code == 403
+    assert ADMIN_ONLY.code == 403
     assert NOT_FOUND.code == 404
     assert {d.code for d in (ALREADY_CLAIMED, ALREADY_RESOLVED, ALREADY_ESCALATED, NOT_CLAIMED, CLAIMED_BY_OTHER)} == {409}
 
@@ -484,3 +492,142 @@ def test_list_marks_claimed_by_me(client, tenant_with_key):
 
     assert flags(a_tok) == {str(mine.id): True, str(waiting.id): False}
     assert flags(b_tok) == {str(mine.id): False, str(waiting.id): False}
+
+
+# ── 대화 끝내기(#471) ────────────────────────────────────────────────────
+
+
+@pytest.mark.django_db
+def test_assignee_close_ends_session_and_records_closed(client, tenant_with_key):
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (a, a_tok), _, _ = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+
+    resp = _post(client, a_tok, esc, "close")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "closed"}
+    esc.refresh_from_db()
+    esc.session.refresh_from_db()
+    assert esc.status == Escalation.STATUS_RESOLVED
+    assert esc.resolution == Escalation.RESOLUTION_CLOSED
+    assert esc.resolved_at is not None
+    assert esc.session.ended_at is not None
+    assert esc.session.is_hitl is False
+    # 끝난 세션이라 두 번째는 409, 방문자의 다음 메시지는 받지 않는다(404)
+    assert _post(client, a_tok, esc, "close").status_code == 409
+
+
+@pytest.mark.django_db
+def test_resolve_records_handoff_and_keeps_session_open(client, tenant_with_key):
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (a, a_tok), _, _ = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+
+    assert _post(client, a_tok, esc, "resolve").status_code == 200
+    esc.refresh_from_db()
+    esc.session.refresh_from_db()
+    assert esc.resolution == Escalation.RESOLUTION_HANDOFF
+    assert esc.session.ended_at is None
+
+
+@pytest.mark.django_db
+def test_close_by_non_assignee_member_is_403_and_changes_nothing(client, tenant_with_key):
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (a, _), (_, b_tok), _ = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+
+    assert _post(client, b_tok, esc, "close").status_code == 403
+    esc.refresh_from_db()
+    esc.session.refresh_from_db()
+    assert esc.status == Escalation.STATUS_CLAIMED
+    assert esc.resolution is None
+    assert esc.session.ended_at is None and esc.session.is_hitl is True
+
+
+@pytest.mark.django_db
+def test_admin_can_close_pending_without_claiming(client, tenant_with_key):
+    from apps.escalation.models import Escalation, EscalationClaim
+
+    tenant, _ = tenant_with_key
+    _, _, (_, admin_tok) = _members(tenant)
+    esc = _escalation(tenant, "pending")
+
+    assert _post(client, admin_tok, esc, "close").status_code == 200
+    esc.refresh_from_db()
+    esc.session.refresh_from_db()
+    assert esc.status == Escalation.STATUS_RESOLVED
+    assert esc.resolution == Escalation.RESOLUTION_CLOSED
+    assert esc.session.ended_at is not None
+    assert not EscalationClaim.objects.filter(escalation=esc).exists()
+
+
+@pytest.mark.django_db
+def test_member_cannot_close_pending(client, tenant_with_key):
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (_, a_tok), _, _ = _members(tenant)
+    esc = _escalation(tenant, "pending")
+
+    resp = _post(client, a_tok, esc, "close")
+
+    assert resp.status_code == 403
+    esc.refresh_from_db()
+    assert esc.status == Escalation.STATUS_PENDING and esc.resolution is None
+
+
+@pytest.mark.django_db
+def test_admin_can_close_another_agents_claim(client, tenant_with_key):
+    tenant, _ = tenant_with_key
+    (a, _), _, (_, admin_tok) = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+
+    assert _post(client, admin_tok, esc, "close").status_code == 200
+
+
+@pytest.mark.django_db
+def test_close_unknown_is_404(client, tenant_with_key):
+    from types import SimpleNamespace
+
+    tenant, _ = tenant_with_key
+    _, _, (_, admin_tok) = _members(tenant)
+
+    assert _post(client, admin_tok, SimpleNamespace(id=uuid.uuid4()), "close").status_code == 404
+
+
+@pytest.mark.django_db
+def test_visitor_message_after_close_is_rejected(client, tenant_with_key):
+    """끝난 세션에는 방문자가 더 보낼 수 없다(404) — 위젯은 입력을 막고 새로고침하면 새 세션이다."""
+    tenant, _ = tenant_with_key
+    (a, a_tok), _, _ = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+    assert _post(client, a_tok, esc, "close").status_code == 200
+
+    resp = client.post(
+        "/api/chat/message", data={"session_id": str(esc.session_id), "content": "아직 있어요"}, content_type="application/json",
+    )
+
+    assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+def test_takeover_of_closed_session_is_410_and_creates_nothing(client, tenant_with_key):
+    """사람이 마친 세션은 다시 잡을 수 없다(#471) — 방문자가 보낼 길이 없다."""
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (a, a_tok), (_, b_tok), _ = _members(tenant)
+    esc = _escalation(tenant, "claimed", claimed_by=a)
+    assert _post(client, a_tok, esc, "close").status_code == 200
+
+    resp = _takeover(client, b_tok, esc.session)
+
+    assert resp.status_code == 410
+    assert Escalation.objects.filter(session=esc.session).count() == 1

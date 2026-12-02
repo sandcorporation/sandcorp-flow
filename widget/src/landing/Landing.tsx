@@ -1,6 +1,7 @@
 import SiteFooter from './SiteFooter'
 import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
+import { PRICING_NOTICE } from './pricing'
 
 // 랜딩: 흐름 챗봇 소개 + /try 체험 + 로그인. 경로는 같은 호스트의 admin 앱(basename /admin-ui).
 const TRY = '/try' // 짧은 주소(#165) — 운영 nginx 가 /admin-ui/try 로 301 (쿼리 보존)
@@ -49,6 +50,7 @@ export default function Landing() {
             <a className="btn" href="#login">로그인</a>
           </div>
           <p className="hero-note">가입 없이 템플릿을 고쳐 보고 시험 대화까지 해 볼 수 있습니다.</p>
+          <p className="hero-note">고친 흐름이 마음에 들면 체험 화면에서 <a href={TRY}>이 흐름으로 가입</a>해 그대로 내 조직에서 이어 갑니다.</p>
         </section>
 
         <section className="container section" role="region" aria-label="기능">
@@ -84,20 +86,22 @@ export default function Landing() {
           <h2>로그인</h2>
           <ul className="rows">
             <li>
-              <a className="row" href="/admin-ui/">
-                <span className="row-title">운영자 로그인</span>
-                <span className="row-desc">테넌트와 사용량을 관리합니다.</span>
-                <span className="row-go" aria-hidden="true">→</span>
-              </a>
-            </li>
-            <li>
-              <a className="row" href="/admin-ui/tenant">
-                <span className="row-title">테넌트 로그인</span>
+              <a className="row row-main" href="/admin-ui/tenant">
+                <span className="row-title">내 조직 로그인</span>
                 <span className="row-desc">우리 회사의 흐름·문서·상담을 관리합니다.</span>
                 <span className="row-go" aria-hidden="true">→</span>
               </a>
             </li>
           </ul>
+          <p className="login-sub">
+            <a href="/admin-ui/">운영자 로그인</a>
+            <span>조직과 사용량 관리</span>
+          </p>
+        </section>
+
+        <section className="container section" role="region" aria-label="요금">
+          <h2>요금</h2>
+          <p className="sub">{PRICING_NOTICE}</p>
         </section>
 
         <section className="container section inquiry">

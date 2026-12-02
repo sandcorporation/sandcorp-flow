@@ -37,7 +37,7 @@ PR → Actions PR 검사(pr-check.yml) 전 잡 초록 → main 병합
 - 이미지 태그 = **git SHA**(불변 핀). `:latest`는 더 올리지 않는다 — 운영 compose는 `IMAGE_TAG`로 셋을 고정하니,
   oracle에서 compose를 손으로 부를 때도 `IMAGE_TAG=<sha>`를 준다(안 주면 옛 `:latest`를 받는다).
 - 자동 롤백: 배포 스크립트가 실패하면(롤링·스모크) 직전 성공 빌드의 sha 이미지로 되돌린다. migrate는 되돌리지 않는다 —
-  파괴적 migrate(열·표 지우기·바꾸기, null 불가 새 열에 `db_default` 없음)는 PR 검사가 막는다(jenkins-shared README).
+  파괴적 migrate(열·표 지우기·바꾸기, null 불가 새 열에 `db_default` 없음)는 PR 검사가 막는다(원본 README).
 - **작업 규칙**: PR은 `gh pr checks <PR> --watch`로 Actions 전 잡이 초록일 때만 병합한다. 병합 뒤 release가 검사·굽기·승격을 마치고(10분 남짓)
   Jenkins가 배포하므로 `wait-deploy.py --job sandcorp-flow --pr <PR> --start-timeout 30`으로 기다린다(Jenkins는 병합 시각 뒤 첫 빌드 = production push 빌드,
   GitHub 길은 병합 커밋의 `deploy` 상태 — production 머리가 병합 sha와 같으니 둘 다 맞는다. 기본 10분이면 승격 전에 NO_BUILD로 끝날 수 있다).
@@ -48,11 +48,12 @@ PR → Actions PR 검사(pr-check.yml) 전 잡 초록 → main 병합
 GitHub Actions 워크플로 [.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml)(#317·#320)이 `staging` 대상이 아닌 PR의 열기·push마다(`pull_request.branches-ignore: [staging]`, #367 — staging→main PR은 전체 검사를 돈다. 그리고 main push에는 release.yml이 workflow_call로 불러)
 GitHub 호스팅 실행기에서 PR 머지 결과로 잡을 나란히 돌린다: ① lint·deploy.sh·runtime-config·promote.sh(`CHECK_ONLY=lint`) · ② backend pytest(`backend`) ·
 ③ admin·widget vitest·typecheck(`vitest`) · ④ OpenAPI·orval 드리프트(`openapi`) · ⑤ nginx 계약 시험(`nginx`) · ⑥ e2e(`e2e`) ·
-파괴적 migrate 검사([scripts/ci/migrate-guard.sh](../scripts/ci/migrate-guard.sh) — 비공개 jenkins-shared 것의 사본) · admin·widget `vite build`.
+파괴적 migrate 검사([scripts/ci/migrate-guard.sh](../scripts/ci/migrate-guard.sh)·`.py` — 원본의 사본) · admin·widget `vite build`.
 각 잡은 `scripts/ci/check.sh`를 `CHECK_ONLY`로 부르고, compose 프로젝트를 실행마다 따로(`flow-check-…`) 띄우고 끝나면 지운다.
 ① 잡의 첫 단계는 PR 출발 갈래가 `exp/`로 시작하면 실패시킨다(실험 갈래는 병합하지 않는다 — 운영에 들이기로 정해졌으면 평소 갈래에서 PR을 다시 낸다, #364). main push(release의 workflow_call)에서는 건너뛴다.
 backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=gha`(이미지별 scope `flow-*`, `mode=max`)로 받는다 — 실행기 docker에 containerd 이미지 저장소를 켜고(기본 docker 드라이버가 gha 캐시를 쓰게), `docker/bake-action`이 `docker-compose.test.yml`을 읽어 데몬의 빌드 캐시를 데우면 `check.sh`의 `compose build`가 같은 데몬에서 맞힌다. e2e의 backend 서비스 넷(api·worker·chat-worker·events)은 api-e2e가 구운 이미지 하나(`E2E_BACKEND_IMAGE`, `check.sh`가 실행마다 이름을 주고 끝에 지운다)를 함께 쓴다(#332). 캐시 저장은 PR이 아닌 실행(release의 workflow_call = main push)에서만, PR은 main 캐시를 복원만 한다. 첫 저장(main run 42560000966) 뒤 저장소 캐시 합계는 약 2.0GB다(한도 10GB). `gh cache list`·`gh api repos/{owner}/{repo}/actions/cache/usage`로 본다.
 ⑥ e2e 잡은 Playwright `--shard`(`E2E_SHARD=i/2`, `e2e/playwright.config.js`)로 실행기 2대에 나눠 돌리고 워커는 `E2E_WORKERS: 2`다 — 4 vCPU 실행기 실측에서 나누지 않은 워커 2는 잡 341초, 워커 4는 3초 한도 초과 40건, 2조각·워커 2는 287초·259초로 초과가 없었다. 시험 한도는 그대로다. 조각은 파일이 아니라 시험 단위로 나눈다(`fullyParallel: true`, #333) — 파일 단위일 때는 137건/70건(잡 3:43/2:22)으로 기울었고, 시험 단위로 104/103건(2:59/2:27)이 됐다. 3조각(69/69/69건)은 e2e 잡이 2:09~2:45로 줄지만 벽시계는 ② backend pytest(약 3분)가 정해 2조각과 같아서 2조각을 둔다. 리포터는 `list`라 잡 로그에 시험마다 걸린 시간이 찍힌다(2초 넘는 시험 찾기). 영상 녹화는 기본으로 끈다(`E2E_VIDEO`로 켠다 — `retain-on-failure`도 모든 시험을 녹화·인코딩한 뒤 버려 CPU를 먹었고 CI는 결과물을 올리지 않는다), `e2e/global-setup.js`가 판 첫머리에 admin `/try` 편집기·widget·api를 한 번 데워 새 스택 첫 시험의 첫 화면 로드를 시험 시간 밖으로 뺀다(#343).
+파괴적 migrate 검사는 원본의 **사본**이다(#455). 두 파일 머리말(`# 사본` 두 줄)에 원본 커밋과 머리말을 뺀 본문의 sha256 이 적혀 있고, ① 잡의 `scripts/ci/test-migrate-guard-copy.sh` 가 본문 해시가 머리말과 같은지 본다 — 사본을 손으로 고치면 실패한다(원본을 먼저 고친다). CI 는 원본에 접근하지 않는다. 원본이 바뀌면 원본에 접근할 수 있는 사람이 `bash scripts/ci/sync-migrate-guard.sh <원본 폴더> <원본 커밋>` 으로 받아 머리말을 새로 쓴다(`--check` 는 해시만 본다).
 트리거는 `pull_request`·`workflow_call`(release)뿐(`pull_request_target` 금지), 권한 `contents: read`, secrets 없음, 액션은 커밋 SHA 고정이다.
 `sandcorp-authkit`은 공개 sandcorp-auth에서 git+https로 받으므로 자격이 필요 없다. 병합 조건은 **전 잡 초록**(`gh pr checks <PR> --watch`).
 로컬에서 `bash scripts/ci/check.sh`, 일부만 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.

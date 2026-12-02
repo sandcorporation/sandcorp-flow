@@ -101,6 +101,7 @@ export * from './embedIn';
 export * from './embedOriginsIn';
 export * from './escalationMessageOut';
 export * from './escalationOut';
+export * from './escalationOutClaimedByName';
 export * from './escalationOutFlowId';
 export * from './escalationOutFlowName';
 export * from './flowCreateIn';
