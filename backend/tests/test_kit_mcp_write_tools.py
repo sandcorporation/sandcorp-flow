@@ -267,6 +267,25 @@ def test_long_arguments_are_cut_to_the_cap(engine: str, signer: Signer, seen: Se
     assert len(json.dumps(event.arguments, ensure_ascii=False)) < 4200
 
 
+def test_nul_in_arguments_kit_audits_with_marker_legacy_fails_closed(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """키트 #141 — 인자에 NUL(\\u0000)이 든 쓰기 호출. kit은 감사에 `\\u0000` 표지로 바꿔 1행을 남기고 응답은 그대로(500 아님), legacy는 쓰기 실패라 -32603(fail-closed)."""
+    token = admin_token(signer)
+
+    response = post(rpc("tools/call", {"name": "test_watch_write", "arguments": {"text": "a\u0000b"}}), token)
+
+    body = response.json()
+    if engine == "legacy":
+        assert body["error"]["code"] == -32603
+        assert seen.effects == [] and rows() == []
+        return
+    assert response.status_code == 200
+    assert body["result"]["isError"] is False
+    assert seen.effects == ["a\u0000b"]  # 도구는 원래 값을 받는다
+    [event] = rows()
+    assert event.result_code == "ok"
+    assert event.arguments["text"] == "a\\u0000b"  # 저장값은 NUL 대신 `\u0000` 표지
+
+
 # ── 2단계 확인 ───────────────────────────────────────────────────────────────
 
 

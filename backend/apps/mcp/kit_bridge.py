@@ -28,6 +28,7 @@ from apps.mcp.protocol import run_two_step
 from apps.mcp.registry import JSONObject, Tool, ToolContext, ToolError, all_tools
 from apps.tenants.models import Membership
 from sandcorp_authkit.tokens import AccessToken
+from sandcorp_kit.audit.record import without_nul
 from sandcorp_kit.core.errors import KitError
 from sandcorp_kit.core.logs import redact
 from sandcorp_kit.core.principal import Principal
@@ -168,6 +169,7 @@ class FlowCallAudit:
         if entry.confirm == "app" and context.confirm_token is not None:  # 토큰 값은 기록하지 않는다
             recorded[CONFIRM_FIELD] = "[redacted]"
         recorded = redact(recorded)  # type: ignore[assignment]  # 키트의 비밀 필드 가림(flow 쓰기 인자에는 해당 이름이 없다)
+        recorded = without_nul(recorded)  # type: ignore[assignment,arg-type]  # jsonb 는 NUL 을 못 받는다 — 키트 감사와 같이 `\\u0000` 표지로(키트 #141). legacy 길은 그대로 -32603
         tenant = arguments.get("tenant")
         event_id = audit.write_begin(entry.name, token, settings.AUTH_ISSUER, recorded)  # type: ignore[arg-type]
         return _AuditHandle(event_id, tenant, _stage_of(entry, context))
