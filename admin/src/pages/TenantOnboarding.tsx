@@ -94,7 +94,7 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
       <div className="space-y-2">
         <div className="flex items-center gap-1">
           <Label htmlFor="org-slug">공개 주소</Label>
-          <InfoTip label="공개 주소 안내">손님이 챗봇을 여는 주소입니다. 한글·영문·숫자와 하이픈(-)을 쓸 수 있어요.</InfoTip>
+          <InfoTip label="챗봇 주소 안내">손님이 챗봇을 여는 주소입니다. 한글·영문·숫자와 하이픈(-)을 쓸 수 있어요.</InfoTip>
         </div>
         <div className="flex min-w-0 items-center rounded-md border border-input bg-background focus-within:ring-1 focus-within:ring-ring">
           <span className="shrink-0 pl-3 text-xs text-muted-foreground">/chatbot/</span>

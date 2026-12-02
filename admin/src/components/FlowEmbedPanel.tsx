@@ -112,7 +112,7 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
         <div className="flex items-center gap-1">
           <Button size="sm" variant="outline" type="button" disabled={busy || !deployed}
             onClick={() => run(() => appsFlowsApiFlowsSetDefault(flow.id), '기본 흐름을 바꾸지 못했습니다.', () => '기본 흐름으로 바꿨습니다.', 'notice')}>기본 흐름으로</Button>
-          <InfoTip label="기본 흐름으로 바꾸면">위젯 기본 주소가 이 흐름으로 돕니다. 지금의 기본 흐름은 해제됩니다. 열려 있던 대화는 끊기지 않습니다.</InfoTip>
+          <InfoTip label="전환 안내">위젯 기본 주소가 이 흐름으로 돕니다. 지금의 기본 흐름은 해제됩니다. 열려 있던 대화는 끊기지 않습니다.</InfoTip>
         </div>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

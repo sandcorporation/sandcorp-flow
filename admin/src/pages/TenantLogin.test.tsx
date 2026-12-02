@@ -212,6 +212,6 @@ describe('TenantLogin — 정지 사유·일시 오류·제목·링크 이름(#5
     at('')
     render(<TenantLogin onLogin={vi.fn()} />)
     expect(screen.queryByText(/sandcorp 계정으로 로그인합니다/)).toBeNull()
-    expect(screen.getByRole('button', { name: '초대 링크를 받았다면' })).toHaveAccessibleDescription(/그 링크를 열어 로그인하세요/)
+    expect(screen.getByRole('button', { name: '초대받았다면' })).toHaveAccessibleDescription(/그 링크를 열어 로그인하세요/)
   })
 })

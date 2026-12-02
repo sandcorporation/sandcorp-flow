@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import CreatedNotice from './components/CreatedNotice'
+import { MANY_TENANTS_KEY } from './lib/tenantMark'
 import { useAgentRole } from './lib/useAgentRole'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
@@ -34,7 +35,7 @@ import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
 import SessionEndedNotice from './components/SessionEndedNotice'
 import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
-import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberTenants, memberLoginUrl, ACCOUNT_URL } from './api'
+import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
 const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'
@@ -113,7 +114,8 @@ export default function App() {
 
   // 초대로 합류한 직후(콜백이 ?joined=1 을 붙인다)에만 한 번 「○○ 조직에 합류했어요」를 보인다. 인증 게이트가 쿼리를 지우기 전에 읽는다.
   // 조직 구분 표식(#e8fd0ec4)은 고를 조직이 둘 이상일 때만 머리띠에 보인다 — 조직이 하나면 뜻 모를 표식일 뿐이다(#545).
-  const [manyTenants, setManyTenants] = useState(false)
+  // 조직 선택 화면(TenantLogin)이 고른 뒤 이 탭에 표시를 남긴다. 조직 목록 API 는 부르지 않는다 — 로그인 표(쿠키)용이라 세션 중에 부르면 401 이 와 세션을 흔든다.
+  const manyTenants = (() => { try { return sessionStorage.getItem(MANY_TENANTS_KEY) === '1' } catch { return false } })()
   const [justCreated, setJustCreated] = useState(false) // 조직을 막 만들었다 — 첫 화면에서 한 번 알린다(#544)
   const [joined, setJoined] = useState(() => new URLSearchParams(window.location.search).get('joined') === '1')
 
@@ -130,9 +132,6 @@ export default function App() {
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
       })
       .catch(() => {}) // failure-ok: 조직·내 이름 표시만 빠진다 — 역할은 roleStore 가 쓰기 403 때 다시 읽는다
-    memberTenants()
-      .then((r) => setManyTenants(r.tenants.length > 1))
-      .catch(() => {}) // failure-ok: 조직 구분 표식만 빠진다
   }, [agentAuthed])
 
   // 로그아웃 계열은 서버 결과를 본다(#424). api 는 결과와 무관하게 이 기기 access 를 지운다(#413).
@@ -165,6 +164,7 @@ export default function App() {
     setAgentAuthed(true)
   }
   const endAgentSession = () => {
+    try { sessionStorage.removeItem(MANY_TENANTS_KEY) } catch { /* 저장소 불가 */ }
     setRole(null)
     localStorage.removeItem('agent_username')
     setAgentAuthed(false)

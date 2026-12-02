@@ -249,7 +249,7 @@ export default function ConfigTab() {
             <Label htmlFor="system-prompt">기본 지시문</Label>
             <Textarea id="system-prompt" data-testid="system-prompt-input" className="min-h-[200px] font-mono text-xs"
               value={config.system_prompt} onChange={e => setConfig(c => ({ ...c, system_prompt: e.target.value }))} />
-            <InfoTip label="기본 지시문 예시">예: "친절한 쇼핑몰 상담원처럼 존댓말로 답하라."</InfoTip>
+            <InfoTip label="지시문 예시">예: "친절한 쇼핑몰 상담원처럼 존댓말로 답하라."</InfoTip>
           </div>
           <div className="space-y-2">
             <Label htmlFor="agent-display-name">상담원 표시 이름</Label>
@@ -279,7 +279,7 @@ export default function ConfigTab() {
                   <Input aria-label="거절 문구" value={config.scope_refusal_message || ''}
                     onChange={e => setConfig(c => ({ ...c, scope_refusal_message: e.target.value }))}
                     placeholder="비우면 응대 범위를 인용한 표준 문구로 거절" />
-                  <InfoTip label="거절 문구 안내">비우면 응대 범위를 인용한 표준 문구로 자동으로 만들어 줍니다.</InfoTip>
+                  <InfoTip label="자동 문구 안내">비우면 응대 범위를 인용한 표준 문구로 자동으로 만들어 줍니다.</InfoTip>
                 </div>
               </div>
             )}
@@ -350,7 +350,7 @@ export default function ConfigTab() {
               <Label>대화 모델 API 키</Label>
               <Input type="password" aria-label="대화 모델 API 키" value={config.llm_api_key || ''}
                 onChange={e => setConfig(c => ({ ...c, llm_api_key: e.target.value }))} placeholder="설정됨이면 ******** (변경할 때만 입력)" />
-              <InfoTip label="API 키 안내">AI 서비스에서 발급받은 비밀 키입니다. 모르면 담당 개발자에게 「OpenAI(또는 Claude) API 키」를 요청하세요.</InfoTip>
+              <InfoTip label="키 안내">AI 서비스에서 발급받은 비밀 키입니다. 모르면 담당 개발자에게 「OpenAI(또는 Claude) API 키」를 요청하세요.</InfoTip>
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -486,7 +486,7 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, hitl_enabled: e.target.checked }))} />
               사람 상담 사용
             </label>
-            <InfoTip label="사람 상담 사용 안내">끄면 AI 전용으로 운영되며 사람 상담 넘김이 일어나지 않습니다.</InfoTip>
+            <InfoTip label="사용 안내">끄면 AI 전용으로 운영되며 사람 상담 넘김이 일어나지 않습니다.</InfoTip>
           </div>
           <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-6 border-0 p-0" data-testid="webhook-fieldset">
           <div className="space-y-2">
@@ -495,7 +495,7 @@ export default function ConfigTab() {
               onChange={e => setConfig(c => ({ ...c, webhook_type: e.target.value }))}>
               {WEBHOOK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </Select>
-            <InfoTip label="알림 주소 안내">상담 요청이 생기면 Slack·Discord 등으로 알림을 보낼 곳입니다(선택).</InfoTip>
+            <InfoTip label="알림 안내">상담 요청이 생기면 Slack·Discord 등으로 알림을 보낼 곳입니다(선택).</InfoTip>
           </div>
           {config.webhook_type && (
             <div className="space-y-2">
@@ -622,7 +622,7 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, public_flow_view: e.target.checked }))} />
               공개 흐름 보기
             </label>
-            <InfoTip label="공개 흐름 보기 안내">켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·요청 헤더·본문·금지어는 보이지 않습니다.</InfoTip>
+            <InfoTip label="열람 안내">켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·요청 헤더·본문·금지어는 보이지 않습니다.</InfoTip>
             {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
             {config.public_flow_view && slug && (
               <code className="block truncate rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>

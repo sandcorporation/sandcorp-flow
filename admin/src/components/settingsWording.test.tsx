@@ -80,7 +80,7 @@ describe('설정 화면 낱말(#499)', () => {
     renderConfig('security')
     const hint = await screen.findByText(/https:\/\/내사이트\.com 꼴/)
     expect(hint.textContent).not.toMatch(/scheme|iframe/)
-    const tip = within(hint).getByRole('button', { name: '허용 사이트 형식 안내' })
+    const tip = within(hint).getByRole('button', { name: '형식 안내' })
     expect(tip).toHaveAccessibleDescription(/localhost·127\.0\.0\.1 만 됩니다/)
   })
 })

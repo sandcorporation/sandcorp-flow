@@ -58,14 +58,14 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
           </div>
           <p className={`${hint} flex items-center gap-1`}>
             한 줄에 하나씩, https://내사이트.com 꼴로 20개까지.
-            <InfoTip label="허용 사이트 형식 안내">하위 주소 전부는 https://*.내사이트.com 으로 적습니다. 주소 앞에 https:// 를 붙이고, http 는 localhost·127.0.0.1 만 됩니다.</InfoTip>
+            <InfoTip label="형식 안내">하위 주소 전부는 https://*.내사이트.com 으로 적습니다. 주소 앞에 https:// 를 붙이고, http 는 localhost·127.0.0.1 만 됩니다.</InfoTip>
           </p>
         </>
       ) : origins.length > 0 ? (
         <ul className="space-y-0.5">{origins.map((o) => <li key={o} className="break-all font-mono text-xs">{o}</li>)}</ul>
       ) : null}
       {origins.length === 0 && <p className={hint}>{emptyHint}</p>}
-      <InfoTip label="허용 사이트가 막는 것">다른 사이트가 붙이기 코드로 붙이는 것만 막습니다. 주소를 직접 여는 것은 막지 않습니다.</InfoTip>
+      <InfoTip label="막는 범위 안내">다른 사이트가 붙이기 코드로 붙이는 것만 막습니다. 주소를 직접 여는 것은 막지 않습니다.</InfoTip>
       {!canManage && <p className={hint}>허용 사이트는 관리자만 바꿀 수 있습니다.</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>

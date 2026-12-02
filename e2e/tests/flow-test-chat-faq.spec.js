@@ -37,9 +37,9 @@ test.describe('시험 대화 — FAQ 는 답으로, 상담원 요청은 사람 �
 
     await aside.getByRole('tab', { name: '판단 기록' }).click()
     const log = aside.getByRole('region', { name: '판단 기록' })
-    await expect(log.getByText('N-13 정책 찾기')).toBeVisible()
-    await expect(log.getByText('N-14 배송·반품 안내')).toBeVisible()
-    await expect(log.getByText('N-15 사람 넘김')).toHaveCount(0)
+    await expect(log.getByText('정책 찾기', { exact: true })).toBeVisible()
+    await expect(log.getByText('배송·반품 안내', { exact: true })).toBeVisible()
+    await expect(log.getByText('사람 넘김', { exact: true })).toHaveCount(0) // N-코드는 화면에 없다(#501) — 이름으로 본다
   })
 
   test('「상담원 연결해 주세요」는 사람 넘김으로 끝난다', async ({ page }) => {

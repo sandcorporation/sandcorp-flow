@@ -30,9 +30,9 @@ export default function InfoTip({ label, children, className = '' }: { label: st
         onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setPinned(false); setHover(false) } }}>
         <Info className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
-      {/* 닫혀 있어도 설명은 DOM 에 있어 낭독기가 단추의 설명으로 읽는다 */}
-      <span id={id} role="tooltip" data-open={open || undefined}
-        className={open ? 'absolute left-0 top-full z-30 mt-1 w-max max-w-[min(18rem,calc(100vw-2rem))] border border-line-soft bg-raised p-2 text-xs font-normal text-ink shadow-md' : 'sr-only'}>
+      {/* 닫혀 있어도(hidden) 설명은 DOM 에 있어 aria-describedby 가 단추의 설명으로 읽는다. sr-only 가 아니라 hidden 인 것은 390폭 가로 넘침 검사가 1px 로 잘린 글을 넘침으로 읽지 않게 하려는 것(#467 과 같다) */}
+      <span id={id} role="tooltip" data-open={open || undefined} hidden={!open}
+        className="absolute left-0 top-full z-30 mt-1 w-max max-w-[min(18rem,calc(100vw-2rem))] border border-line-soft bg-raised p-2 text-xs font-normal text-ink shadow-md">
         {children}
       </span>
     </span>

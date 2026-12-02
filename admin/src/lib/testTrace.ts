@@ -50,10 +50,10 @@ export function parseSse(buffer: string): { events: SseEvent[]; rest: string } {
 }
 
 /** 판단 기록 항목의 이름. 내부 끝 노드는 「끝」, 흐름 노드는 단계 이름. */
-export function entryLabel(e: Pick<TraceEntry, 'node_id'>, graph: FlowGraph): string {
+export function entryLabel(e: Pick<TraceEntry, 'node_id'>, graph: FlowGraph, titles?: Map<string, string>): string {
   if (e.node_id === FINISH_NODE) return '끝'
   const n = graph.nodes.find((x) => x.id === e.node_id)
-  return n ? n.name || kindLabel(n.kind) : e.node_id
+  return n ? titles?.get(n.id) ?? (n.name || kindLabel(n.kind)) : e.node_id // titles: 같은 이름 단계에 꼬리표가 붙은 이름(#538)
 }
 
 /** 한 턴이 지나간 노드 id 집합과 선 키(`from:handle`) 집합 — 캔버스 강조용. */

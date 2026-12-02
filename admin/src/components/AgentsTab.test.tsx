@@ -157,7 +157,7 @@ describe('AgentsTab — 역할 차이 안내(#546)', () => {
   it('역할 고르기 곁 ⓘ 단추가 팀원·관리자의 차이를 설명으로 읽어 준다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     render(<AgentsTab />)
-    const tip = await screen.findByRole('button', { name: '역할 차이' })
+    const tip = await screen.findByRole('button', { name: '팀원·관리자 차이' })
     expect(tip).toHaveAccessibleDescription(/팀원: 상담·문서·인사말·지시문.*관리자: .*팀·키·배포·주소/)
   })
 })

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { appsMemoryApiGetSessionDecisionTraces } from '../generated/endpoints/sessions/sessions'
 import { appsTenantsApiGetTrial } from '../generated/endpoints/tenant/tenant'
 import { HttpError } from '../mutator'
-import { handleLabel, type FlowError, type FlowGraph } from '@/lib/flowGraph'
+import { displayTitles, handleLabel, type FlowError, type FlowGraph } from '@/lib/flowGraph'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { tryRefusal, type TryRefusal } from '@/lib/tryRefusal'
 import {
@@ -195,6 +195,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
   turns: TestTurn[]; graph: FlowGraph; onFocus: (turn: TestTurn, nodeId: string | null) => void
 }) {
   const ran = turns.filter((t) => t.entries.length > 0)
+  const titles = displayTitles(graph)
   return (
     <section className="space-y-3 font-mono text-[0.78rem]" aria-label="판단 기록">
       {ran.length === 0 && <p className="font-sans text-sm text-muted-foreground">시험 대화를 돌리면 단계마다 무엇을 보고 왜 갈렸는지, 토큰·비용·시간이 여기 쌓입니다.</p>}
@@ -218,7 +219,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
                   <li key={i}>
                     <button type="button" disabled={internal} className="block w-full px-2 py-1.5 text-left hover:bg-raised disabled:cursor-default disabled:hover:bg-transparent" onClick={() => onFocus(t, e.node_id)}>
                       <span className="flex flex-wrap items-baseline gap-x-3">
-                        <span className="font-semibold text-ink">{entryLabel(e, graph)}</span>
+                        <span className="font-semibold text-ink">{entryLabel(e, graph, titles)}</span>
                         <span className="text-muted-foreground">{handleLabel(e.handle)}</span>
                         <span className="ml-auto text-muted-foreground">{hasUsage && <span>{formatTokens(e.input_tokens, e.output_tokens)}</span>}</span>
                         {hasUsage && <span title={note ?? undefined}>{formatCost(pricing.known, hasUsage, pricing.unpriced, pricing.partial)}</span>}

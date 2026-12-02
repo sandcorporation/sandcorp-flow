@@ -151,7 +151,7 @@ export default function AgentsTab() {
               <option value="member">팀원</option>
               <option value="admin">관리자</option>
             </select>
-            <InfoTip label="역할 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
+            <InfoTip label="팀원·관리자 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
             <Button type="submit" disabled={loading}>초대 링크 만들기</Button>
             <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
           </form>

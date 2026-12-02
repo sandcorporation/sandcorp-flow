@@ -71,7 +71,7 @@ export default function DashboardLayout({
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground md:h-screen md:flex-row">
       {/* 첫 Tab 은 본문 건너뛰기 — 화면마다 메뉴 11~13번을 지나지 않게(#545) */}
-      <a href="#main-content" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:left-2 focus-visible:top-2 focus-visible:z-50 focus-visible:bg-raised focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-ink focus-visible:shadow-md"
+      <a href="#main-content" className="fixed left-2 top-0 z-50 -translate-y-full bg-raised px-3 py-1.5 text-sm text-ink shadow-md focus-visible:translate-y-2"
         onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>본문으로 건너뛰기</a>
       <aside className="flex flex-shrink-0 flex-col md:overflow-y-auto border-b border-border bg-surface md:w-60 md:border-b-0 md:border-r">
         <div className="flex min-h-12 items-center gap-2 border-b-2 border-ink bg-head px-5 font-cond text-base font-semibold tracking-[0.02em] text-head-foreground">

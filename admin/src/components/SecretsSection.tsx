@@ -61,7 +61,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
     <section aria-label="허용 도메인" className="space-y-3">
       <h3 className="flex items-center gap-1 text-sm font-semibold">
         허용 도메인
-        <InfoTip label="허용 도메인 안내">외부 API 단계가 호출해도 되는 외부 주소입니다. 목록에 없는 도메인은 호출하지 않습니다.</InfoTip>
+        <InfoTip label="도메인 안내">외부 API 단계가 호출해도 되는 외부 주소입니다. 목록에 없는 도메인은 호출하지 않습니다.</InfoTip>
       </h3>
       {items === undefined ? null : items.length === 0
         ? <p className={hint}>등록된 도메인이 없습니다.</p>
@@ -159,7 +159,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
               placeholder="값 (8자 이상)" onChange={e => setValue(e.target.value)} />
             <Button size="sm" onClick={save} disabled={!name.trim() || !value}>비밀 저장</Button>
           </div>
-          <InfoTip label="비밀 이름 규칙">이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</InfoTip>
+          <InfoTip label="규칙 안내">이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</InfoTip>
         </div>
       ) : <p className={hint}>비밀 추가·교체·삭제는 관리자만 할 수 있습니다.</p>}
       {error && <p role="alert" className={errorCls}>{error}</p>}

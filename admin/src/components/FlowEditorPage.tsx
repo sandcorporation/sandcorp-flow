@@ -54,7 +54,7 @@ export default function FlowEditorPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
-  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.firstTab ?? 'config')
+  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && backend.firstTab ? backend.firstTab : 'config') // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터
   const [sheet, setSheet] = useState<'config' | 'test' | 'log' | 'versions' | null>(null)
   const [highlight, setHighlight] = useState<{ nodes: Set<string>; edges: Set<string> } | null>(null)
   const [save, setSave] = useState<{ state: SaveState; message: string }>({ state: 'saved', message: '' })
@@ -201,7 +201,7 @@ export default function FlowEditorPage() {
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
   ) : (
-    <div className="flex items-center gap-1"><span className="hmi-label">버전 이력</span><InfoTip label="버전 안내">{backend.versionsNote}</InfoTip></div>
+    <InfoTip label="버전 안내">{backend.versionsNote}</InfoTip>
   )
   const panelBody = (
     <>
@@ -306,8 +306,8 @@ export default function FlowEditorPage() {
             {canvas}
           </div>
           {/* 폰에는 단계 목록이 없다 — 보기·시험만 두고, 더할 수 없는 까닭은 한 줄로 알린다(#553) */}
-          {isAdmin && !viewing && <p className="text-xs text-muted-foreground">단계 더하기는 넓은 화면에서</p>}
-          <div className="h-12" aria-hidden="true" />
+          {/* 아래 탭 높이(3rem)만큼 비워 둔 자리에 두면 문서가 길어져 세로로 넘치지 않는다 */}
+          {isAdmin && !viewing ? <p className="h-12 text-xs text-muted-foreground">단계 더하기는 넓은 화면에서</p> : <div className="h-12" aria-hidden="true" />}
           {sheet && (
             <section ref={sheetRef} role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onSheetKeyDown} aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg outline-none">
               <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">

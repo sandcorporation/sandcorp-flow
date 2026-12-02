@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import TenantOnboarding from './TenantOnboarding'
 import FlowMark from '../components/FlowMark'
-import { tenantMark } from '@/lib/tenantMark'
+import { tenantMark, MANY_TENANTS_KEY } from '@/lib/tenantMark'
 
 // 고객(팀원) 로그인(#56). 비밀번호 폼 없이 sandcorp-auth로 보낸다. 콜백이 돌려보낸 쿼리로 다음 걸음을 정한다:
 // ?select_tenant=1 → 조직 선택, ?onboarding=1 → 조직 없음, ?login_error=<사유> → 사유별 문구.
@@ -51,6 +51,7 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
     setError('')
     try {
       await selectTenant(t.tenant_id)
+      try { sessionStorage.setItem(MANY_TENANTS_KEY, (tenants?.length ?? 0) > 1 ? '1' : '') } catch { /* 저장소 불가 — 표식만 빠진다 */ }
       onLogin(who)
     } catch (e) {
       // 일시 오류(서버 5xx·연결 끊김)를 권한 거절처럼 말하지 않는다(#544)
@@ -99,7 +100,7 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
               <Button asChild className="w-full">
                 <a href={memberLoginUrl()}>{loginError ? '다시 로그인' : 'sandcorp 계정으로 로그인'}</a>
               </Button>
-              {!loginError && <InfoTip label="초대 링크를 받았다면">팀 초대 링크를 받았다면 그 링크를 열어 로그인하세요.</InfoTip>}
+              {!loginError && <InfoTip label="초대받았다면">팀 초대 링크를 받았다면 그 링크를 열어 로그인하세요.</InfoTip>}
             </>
           )}
 

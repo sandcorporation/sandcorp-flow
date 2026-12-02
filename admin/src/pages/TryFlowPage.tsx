@@ -54,8 +54,9 @@ function TryEditorShell({ backend, left, signup, onTrialChanged, notice, stayOnL
 
   const right = (
     <>
-      <span className="hmi-label !text-head-foreground">24시간 뒤 사라짐</span>
-      {left !== null && <span className="hmi-label flex items-center gap-1.5 !text-head-foreground" role="status"><span className={`lamp ${left > 0 ? 'lamp-ok' : 'lamp-alarm'}`} />남은 대화 {left}번</span>}
+      {left !== null
+        ? <span className="hmi-label flex items-center gap-1.5 !text-head-foreground" role="status"><span className={`lamp ${left > 0 ? 'lamp-ok' : 'lamp-alarm'}`} />남은 대화 {left}번 · 24시간 뒤 사라짐</span>
+        : <span className="hmi-label !text-head-foreground">24시간 뒤 사라짐</span>}
       {signup}
     </>
   )
