@@ -185,7 +185,7 @@ describe('ConfigTab — AI 모델', () => {
     await screen.findByLabelText('LLM Provider 타입')   // config 로딩 완료 대기
     await userEvent.click(screen.getByRole('button', { name: 'LLM 모델 불러오기' }))
     await screen.findByRole('option', { name: 'gpt-4o' })
-    await userEvent.selectOptions(screen.getByLabelText('AI 모델'), 'gpt-4o')
+    await userEvent.selectOptions(screen.getByLabelText('AI 모델', { selector: 'select, input' }), 'gpt-4o')
     await save()
     await waitFor(() => expect(api.updateTenantConfig).toHaveBeenCalledWith(
       expect.objectContaining({ model_id: 'gpt-4o' }),
@@ -196,13 +196,13 @@ describe('ConfigTab — AI 모델', () => {
 describe('ConfigTab — 고급 설정(자료 정리 모델)', () => {
   it('기본적으로 자료 정리 모델은 접혀 있다(비개발자 단순 뷰)', async () => {
     renderConfig('ai')
-    await screen.findByLabelText('AI 모델')
+    await screen.findByLabelText('AI 모델', { selector: 'select, input' }) // 탭 패널도 「AI 모델」이라는 이름을 가진다(aria-labelledby)
     expect(screen.queryByLabelText('자료 정리 모델')).toBeNull()
   })
 
   it('고급 설정을 펼쳐 자료 정리 모델을 지정하면 extraction_model로 저장한다', async () => {
     renderConfig('ai')
-    await screen.findByLabelText('AI 모델')
+    await screen.findByLabelText('AI 모델', { selector: 'select, input' }) // 탭 패널도 「AI 모델」이라는 이름을 가진다(aria-labelledby)
     await userEvent.click(screen.getByRole('button', { name: /자료 정리 모델/ }))
     await userEvent.type(screen.getByLabelText('자료 정리 모델 직접 입력'), 'extract-model')
     await save()

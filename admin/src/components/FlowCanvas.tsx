@@ -13,12 +13,12 @@ import {
 } from '@/lib/flowGraph'
 
 /** 카드 한 장. 가드레일=황·흑 경고띠 머리, 사람 넘김=적색 점선 테두리(시안 .node.guard / .node.human). */
-type CardData = { node: FlowNodeJson; errors: FlowError[]; active: boolean; selected: boolean; readOnly: boolean; live: LiveStatus | null; badge: NodeBadge | null }
+type CardData = { node: FlowNodeJson; errors: FlowError[]; active: boolean; selected: boolean; readOnly: boolean; live: LiveStatus | null; badge: NodeBadge | null; cursor: boolean }
 
 const LIVE_LABEL: Record<LiveStatus, string> = { running: '실행 중', done: '끝남', error: '오류' }
 
 function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
-  const { node, errors, active, selected, readOnly, live, badge } = data
+  const { node, errors, active, selected, readOnly, live, badge, cursor } = data
   const style = nodeStyle(node.kind)
   const handles = outHandles(node)
   const bar = style === 'guard' ? 'hazard-stripe text-[#121412]' : style === 'human' ? 'bg-alarm text-white' : 'bg-head text-head-foreground'
@@ -29,9 +29,10 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
       : live === 'running' ? 'live-pulse outline outline-[3px] outline-run'
       : live === 'error' ? 'outline outline-[3px] outline-alarm'
       : selected ? 'outline outline-2 outline-offset-2 outline-ink' : '',
+    cursor ? 'ring-2 ring-ring ring-offset-2 ring-offset-background' : '', // 키보드 커서(#476) — 캔버스가 초점을 가졌을 때만
   ].join(' ')
   return (
-    <div className={box} data-node-id={node.id} data-style={style} data-active={active ? "true" : undefined} data-live={live ?? undefined} style={{ minHeight: handles.length > 1 ? undefined : 78 }}>
+    <div id={nodeDomId(node.id)} className={box} data-node-id={node.id} data-style={style} data-active={active ? "true" : undefined} data-live={live ?? undefined} style={{ minHeight: handles.length > 1 ? undefined : 78 }}>
       {badge && (
         // 카드 위에 뜨는 작은 표. 클릭·끌기·연결을 막지 않게 pointer-events 를 끄고, 폰 폭에서는 감춘다(#241).
         <div
@@ -93,6 +94,8 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
 }
 
 const nodeTypes = { flow: FlowNodeCard }
+/** 키보드 커서(aria-activedescendant)가 가리키는 카드의 DOM id. */
+export const nodeDomId = (id: string) => `flow-node-${id}`
 /** 맞춤 보기가 내려가는 가장 작은 배율. 노드 카드 글자(13.5px 안팎)가 10px 아래로 줄지 않게 한다. */
 const FIT_MIN_ZOOM = 0.75
 
@@ -141,6 +144,39 @@ function Inner(p: FlowCanvasProps) {
       return { x: Math.round(tl.x) + (k % 6) * 30, y: Math.round(tl.y) + (k % 6) * 30 }
     }
   }, [p.spotRef, rf])
+  // 키보드(#476): 캔버스 전체가 tab stop 하나다. 안의 노드·선은 tab stop 이 아니고, 방향키로 커서(aria-activedescendant)를 옮겨
+  // Enter 로 고른다. 노드마다 tab stop 이면 노드가 많을수록 편집기 Tab 이 수십 번이 된다.
+  const [focused, setFocused] = useState(false)
+  const [cursor, setCursor] = useState<string | null>(null)
+  useEffect(() => { if (selectedId) setCursor(selectedId) }, [selectedId])
+  const readingOrder = useMemo(() => [...graph.nodes].sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y).map((n) => n.id), [graph.nodes])
+  const cursorId = cursor && readingOrder.includes(cursor) ? cursor : null
+  const onCanvasKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || readingOrder.length === 0) return
+    const i = cursorId ? readingOrder.indexOf(cursorId) : -1
+    let next: number | null = null
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = i < 0 ? 0 : Math.min(i + 1, readingOrder.length - 1)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = i < 0 ? readingOrder.length - 1 : Math.max(i - 1, 0)
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = readingOrder.length - 1
+    else if ((e.key === 'Enter' || e.key === ' ') && cursorId) { e.preventDefault(); p.onSelect(cursorId); return }
+    else return
+    e.preventDefault()
+    setCursor(readingOrder[next])
+  }
+  // 커서가 화면 밖 노드로 가면 보이게 옮긴다.
+  useEffect(() => {
+    if (!focused || !cursorId) return
+    const el = wrap.current
+    const node = el?.querySelector(`.react-flow__node[data-id="${CSS.escape(cursorId)}"]`)
+    if (!el || !node) return
+    const c = el.getBoundingClientRect()
+    const move = panIntoView(node.getBoundingClientRect(), { left: c.left, right: c.right, top: c.top, bottom: c.bottom }, 12)
+    if (!move) return
+    const v = rf.getViewport()
+    void rf.setViewport({ x: v.x + move.dx, y: v.y + move.dy, zoom: v.zoom }, { duration: 150 })
+  }, [cursorId, focused, rf])
+
   const byNode = useMemo(() => errorsByNode(errors), [errors])
   const path = useMemo(() => (selectedId ? pathTo(graph, selectedId) : { nodes: new Set<string>(), edges: new Set<string>() }), [graph, selectedId])
   const activeNodes = p.activeNodeIds ?? path.nodes
@@ -156,15 +192,16 @@ function Inner(p: FlowCanvasProps) {
         type: 'flow',
         position: old?.dragging ? old.position : n.position,
         draggable: !readOnly,
+        focusable: false, // 노드마다 tab stop 이 되지 않게 — 캔버스 전체가 하나(#476)
         selected: n.id === selectedId,
-        data: { node: n, errors: byNode.get(n.id) ?? [], active: activeNodes.has(n.id) && p.activeNodeIds !== undefined, selected: n.id === selectedId, readOnly, live: p.live?.nodes[n.id]?.status ?? null, badge: nodeBadge(p.live?.nodes[n.id]) },
+        data: { cursor: focused && n.id === cursorId, node: n, errors: byNode.get(n.id) ?? [], active: activeNodes.has(n.id) && p.activeNodeIds !== undefined, selected: n.id === selectedId, readOnly, live: p.live?.nodes[n.id]?.status ?? null, badge: nodeBadge(p.live?.nodes[n.id]) },
       }
     })
   const [rfNodes, setRfNodes] = useState<Node<CardData>[]>(() => build([])) // 첫 그림부터 노드가 있어야 맞춤 보기가 맞게 계산된다
   useEffect(() => {
     setRfNodes(build)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, byNode, selectedId, readOnly, activeNodes, p.activeNodeIds, p.live])
+  }, [graph, byNode, selectedId, readOnly, activeNodes, p.activeNodeIds, p.live, focused, cursorId])
 
   // 크기는 재었는데 손잡이 자리(handleBounds)가 비어 버린 노드를 다시 재게 한다(#128).
   // 카드 데이터를 새로 만드는 것(build)과 React Flow의 측정 갱신이 한 렌더 안에서 겹치면, 측정값 없는 옛 노드가 한 번 채택되며
@@ -199,6 +236,7 @@ function Inner(p: FlowCanvasProps) {
           style: { stroke: color, strokeWidth: on ? 3 : passed ? 2.5 : 1.5, strokeDasharray: human ? '7 4' : undefined },
           markerEnd: { type: MarkerType.ArrowClosed, color },
           deletable: !readOnly,
+          focusable: false,
         }
       }),
     [graph, activeEdges, readOnly, liveEdges, p.livePending],
@@ -266,7 +304,14 @@ function Inner(p: FlowCanvasProps) {
   return (
     <div
       ref={wrap}
-      className="h-full w-full"
+      className="h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      tabIndex={0}
+      role="group"
+      aria-label="흐름 캔버스 (방향키로 노드 이동, Enter 로 선택)"
+      aria-activedescendant={cursorId ? nodeDomId(cursorId) : undefined}
+      onFocus={(e) => { if (e.target === e.currentTarget) setFocused(true) }}
+      onBlur={(e) => { if (e.target === e.currentTarget) setFocused(false) }}
+      onKeyDown={onCanvasKeyDown}
       onDragOver={(e) => { if (!readOnly) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
       onDrop={(e) => {
         const kind = e.dataTransfer.getData('application/x-flow-kind')

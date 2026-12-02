@@ -20,6 +20,7 @@ import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
+import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
 const WEEKDAYS: [string, string][] = [
@@ -47,6 +48,8 @@ const SECTIONS = [
   { id: 'billing', label: '요금', intro: '요금제와 이 조직의 체험 상태를 봅니다.' },
 ]
 
+const SECTION_IDS = SECTIONS.map(s => s.id)
+
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
 
@@ -54,6 +57,7 @@ export default function ConfigTab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const section = searchParams.get('section') || 'general'
   const setSection = (id: string) => setSearchParams({ section: id }, { replace: true })
+  const tabCurrent = SECTION_IDS.includes(section) ? section : SECTION_IDS[0] // 모르는 값이어도 tab stop 하나는 남긴다
 
   const [config, setConfig] = useState<TenantConfigOut>({
     model_id: '', system_prompt: '', agent_display_name: '상담원',
@@ -203,13 +207,15 @@ export default function ConfigTab() {
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {SECTIONS.map(s => (
-          <button key={s.id} role="tab" aria-selected={section === s.id} onClick={() => setSection(s.id)}
+          <button key={s.id} type="button" {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
+            onKeyDown={e => tabsKeyDown(e, SECTION_IDS, tabCurrent, setSection, 'config')}
             className={cn('shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors',
               section === s.id ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
             {s.label}
           </button>
         ))}
       </div>
+      <div {...panelProps('config', tabCurrent)}>
       {intro && <p className="mb-5 mt-3 text-xs text-muted-foreground">{intro}</p>}
 
       {/* ── 일반 ─────────────────────────────────────────── */}
@@ -652,6 +658,8 @@ export default function ConfigTab() {
           )}
         </div>
       )}
+
+      </div>
 
       {/* 항상 보이는 atomic 저장 (Slug 저장·키 재발급은 별도) */}
       {section !== 'billing' && section !== 'secrets' && (
