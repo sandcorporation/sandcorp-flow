@@ -17,17 +17,23 @@ export const CLOSED_NOTICE = '지금 열려 있지 않은 상담입니다.'
 export const NOT_READY_NOTICE = '아직 준비 중입니다. 조금 뒤에 다시 와 주세요.'
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
+// 턴 오류는 서버 문장이 아니라 code 로 위젯 낱말표에서 고른다 — 모르는 code·code 없음은 일반 문구(#549).
+export const TURN_ERRORS: Record<string, string> = {
+  turn_failed: TURN_FAILED_NOTICE,
+  llm_unavailable: 'AI 모델이 지금 답하지 못합니다. 잠시 뒤 다시 시도해 주세요.',
+  rate_limited: '요청이 많습니다. 잠시 뒤 다시 시도해 주세요.',
+}
 const ENDED_NOTICE = '대화를 마쳤습니다.'
 const JOINED_NOTICE = '상담원이 들어왔어요'
 const WAITING_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
 // 말한 사람은 화면에서는 좌우·색으로 가르지만 낭독으로는 모른다 — 말풍선마다 시각 숨김 라벨을 붙인다(#509).
 const SPEAKER: Record<string, string> = { user: '나', assistant: 'AI', human_agent: '상담원', system: '안내' }
 const srOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
-const Speaker = ({ role }: { role: string }) => <span style={srOnly}>{SPEAKER[role] ?? role}: </span>
+const Speaker = ({ role, name }: { role: string; name?: string }) => <span style={srOnly}>{(role === 'human_agent' && name) || SPEAKER[role] || role}: </span>
 const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
-// 처음부터 못 붙은 연결은 주소 설정 탓일 수 있다 — 신원 확인을 켠 조직의 챗봇 주소에는 hash 가 있어야 한다(서버는 401).
-const NEVER_CONNECTED_NO_HASH_NOTICE = '연결하지 못했습니다. 이 챗봇 주소에 hash 가 있어야 하는지 확인해 주세요(신원 확인을 쓰는 조직은 주소 끝에 ?hash=값 이 필요합니다).'
-const NEVER_CONNECTED_NOTICE = '연결하지 못했습니다. 주소의 hash 값이 맞는지 확인해 주세요.'
+// 처음부터 못 붙은 연결: 신원 확인을 쓰는 조직인데 주소에 hash 가 없을 때만 주소 탓이다(서버는 401). 그 밖은 손님이 할 일이 「잠시 뒤 다시」뿐이다(#549).
+const NEVER_CONNECTED_ADDRESS_NOTICE = '이 주소로는 상담을 열 수 없습니다. 사이트 관리자에게 알려 주세요.'
+const NEVER_CONNECTED_NOTICE = '연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'
 
 /** 서버가 `event: error` 로 보낸 턴 실패인가. 연결 오류의 error 이벤트에는 data 가 없다. */
 const isServerError = (ev: unknown): boolean =>
@@ -39,6 +45,10 @@ interface ChatWidgetProps {
   hash?: string
   /** 흐름 키 주소(/chatbot/<slug>/<key>/)의 키. 없으면 기본 흐름(#246). */
   flowKey?: string
+  /** resolve 가 준 가게 이름 — 연결 전부터 머리에 보인다(#549). */
+  brandName?: string
+  /** 신원 확인을 쓰는 조직인가(resolve) — 첫 연결 실패 문구를 가른다. */
+  identityRequired?: boolean
   /** 주입 가능한 트랜스포트(기본=실제 백엔드). 랜딩 데모는 mock으로 토큰 스트리밍을 연출한다. */
   transport?: ChatTransport
 }
@@ -49,7 +59,7 @@ export interface ChatWidgetHandle {
 }
 
 const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWidget(
-  { slug, visitorId, hash = '', flowKey = '', transport = realTransport }, ref
+  { slug, visitorId, hash = '', flowKey = '', brandName: initialBrand = '', identityRequired = false, transport = realTransport }, ref
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -67,7 +77,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [closedNotice, setClosedNotice] = useState(CLOSED_NOTICE)
   const [inputFocused, setInputFocused] = useState(false)
   const connectedOnce = useRef(false)
-  const [brandName, setBrandName] = useState('')
+  const [brandName, setBrandName] = useState(initialBrand)
   const [typingActor, setTypingActor] = useState<TypingActor>(null)
   const [errorNotice, setErrorNotice] = useState('')
   // 연결을 다시 맺는 사건(「다시 연결」·「새 대화 시작」·브라우저 online). 타이머 재시도는 쓰지 않는다(#508).
@@ -198,8 +208,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       clearTimeout(typingTimerRef.current)
       setStreamingText('')
       setErrorNotice('')
-      setMessages(msgs => [...msgs, { role: 'system', content: ENDED_NOTICE }])
-      setStatus('ended')
+      setStatus('ended') // 「대화를 마쳤습니다.」는 로그 줄이 아니라 status 로 한 번 읽힌다(#549)
+
     })
 
     // 턴 실패: 연결은 살아 있으니 반쯤 온 답을 버리고 입력만 다시 연다.
@@ -207,7 +217,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       if (!isServerError(e)) return
       setTypingActor(null)
       setStreamingText('')
-      setErrorNotice(JSON.parse(e.data).message || TURN_FAILED_NOTICE)
+      const code = (JSON.parse(e.data) as { code?: string }).code
+      setErrorNotice((code && TURN_ERRORS[code]) || TURN_FAILED_NOTICE)
       setStatus('ready')
     })
 
@@ -217,7 +228,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       if (statusRef.current === 'ended') { es.close(); return }
       setTypingActor(null)
       setStreamingText('')
-      setErrorNotice(connectedOnce.current ? DISCONNECTED_NOTICE : hash ? NEVER_CONNECTED_NOTICE : NEVER_CONNECTED_NO_HASH_NOTICE)
+      setErrorNotice(connectedOnce.current ? DISCONNECTED_NOTICE : identityRequired && !hash ? NEVER_CONNECTED_ADDRESS_NOTICE : NEVER_CONNECTED_NOTICE)
       setStatus('error')
       es.close()
     }
@@ -226,7 +237,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       es.close()
       clearTimeout(typingTimerRef.current)
     }
-  }, [slug, visitorId, hash, flowKey, transport, connectEpoch])
+  }, [slug, visitorId, hash, flowKey, transport, connectEpoch, identityRequired])
+
+  // 탭 제목은 가게 이름이다.
+  useEffect(() => { if (brandName) document.title = brandName }, [brandName])
 
   useEffect(() => {
     // 위젯 내부 메시지 영역만 맨 아래로 — scrollIntoView는 임베드 시 호스트 페이지까지 스크롤해
@@ -317,27 +331,28 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
   return (
     <div style={styles.container}>
-      <div style={styles.header}>
+      <header style={styles.header}>
         <div style={styles.headerDot(status)} />
         {brandName ? (
           <div style={styles.headerTitles}>
-            <span style={styles.brandTitle}>{brandName}</span>
+            <h1 style={styles.brandTitle}>{brandName}</h1>
             <span style={styles.statusSub}>{headerStatus}</span>
           </div>
         ) : (
-          <span>{headerStatus}</span>
+          <h1 style={styles.brandTitle}>{headerStatus}</h1>
         )}
-      </div>
+      </header>
 
       {/* 흘러오는 답은 토큰마다 읽지 않게 busy 로 둔다. */}
       <div style={styles.messages} ref={messagesRef} role="log" aria-label="대화" aria-busy={!!streamingText}>
         {messages.map((msg, i) => (
           <div key={i} style={styles.message(msg.role)}>
             {msg.role === 'human_agent' && (
-              <div style={styles.agentName}>{msg.agentName}</div>
+              // 보이는 이름은 낭독에서 뺀다 — 같은 이름이 숨은 화자 접두어로 한 번 읽힌다(#549).
+              <div style={styles.agentName} aria-hidden="true">{msg.agentName}</div>
             )}
             <div data-role={msg.role} style={styles.bubble(msg.role)}>
-              <Speaker role={msg.role} />
+              <Speaker role={msg.role} name={msg.agentName} />
               {msg.role === 'assistant' ? <Markdown>{msg.content}</Markdown> : msg.content}
             </div>
           </div>
@@ -362,6 +377,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           </div>
         )}
         {status === 'closed' && <div role="status" style={styles.closedNotice}>{closedNotice}</div>}
+        {status === 'ended' && <div role="status" style={styles.closedNotice}>{ENDED_NOTICE}</div>}
       </div>
 
       {errorNotice && (
@@ -431,6 +447,7 @@ const styles = {
     lineHeight: 1.2,
   } as CSSProperties,
   brandTitle: {
+    margin: 0,
     fontWeight: 600,
     fontSize: '15px',
   } as CSSProperties,

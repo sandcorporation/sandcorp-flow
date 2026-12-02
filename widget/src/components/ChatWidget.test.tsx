@@ -328,20 +328,31 @@ describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('연결이 끊겼습니다.')
   })
 
-  describe('처음부터 연결하지 못했을 때(신원 확인 값 hash)', () => {
-    it('주소에 hash 가 없으면 주소 설정을 알려 준다', () => {
+  describe('처음부터 연결하지 못했을 때(신원 확인 값 hash, #549)', () => {
+    const ADDRESS = '이 주소로는 상담을 열 수 없습니다. 사이트 관리자에게 알려 주세요.'
+    const RETRY = '연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'
+
+    it('신원 확인을 쓰는 조직인데 주소에 hash 가 없을 때만 주소 문구다', () => {
+      const { es, transport } = makeTransport()
+      render(<ChatWidget slug="t" visitorId="v" identityRequired transport={transport} />)
+      act(() => { es.disconnect() })
+      expect(screen.getByRole('alert')).toHaveTextContent(ADDRESS)
+      expect(screen.getByRole('alert')).not.toHaveTextContent('hash')
+    })
+
+    it('신원 확인을 쓰지 않는 조직이면 hash 가 없어도 「잠시 뒤 다시」다(주소 탓이 아니다)', () => {
       const { es, transport } = makeTransport()
       render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
       act(() => { es.disconnect() })
-      expect(screen.getByRole('alert')).toHaveTextContent('주소에 hash')
-      expect(screen.getByRole('alert')).not.toHaveTextContent('잠시 후')
+      expect(screen.getByRole('alert')).toHaveTextContent(RETRY)
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/hash|주소/)
     })
 
-    it('hash 가 있어도 처음부터 못 붙으면 hash 값을 확인하라고 한다', () => {
+    it('hash 가 있으면 신원 확인 조직이어도 「잠시 뒤 다시」다', () => {
       const { es, transport } = makeTransport()
-      render(<ChatWidget slug="t" visitorId="v" hash="abc" transport={transport} />)
+      render(<ChatWidget slug="t" visitorId="v" hash="abc" identityRequired transport={transport} />)
       act(() => { es.disconnect() })
-      expect(screen.getByRole('alert')).toHaveTextContent('hash 값')
+      expect(screen.getByRole('alert')).toHaveTextContent(RETRY)
     })
 
     it('한 번 붙었다가 끊기면 기존 연결 문구다', () => {
@@ -696,5 +707,66 @@ describe('ChatWidget — 연결 상태(#548)', () => {
 
     await waitFor(() => expect(textbox()).toHaveFocus())
     expect(textbox()).toBeEnabled()
+  })
+})
+
+describe('ChatWidget — 문구·낭독(#549)', () => {
+  it('상담원 말은 이름 한 번만 읽힌다 — 보이는 이름은 낭독에서 빠지고 숨은 화자 접두어가 이름이다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_message', { content: '안녕하세요', agent_display_name: '김하늘' }) })
+
+    const bubble = screen.getByText('안녕하세요', { exact: false }).closest('[data-role="human_agent"]')!
+    expect(bubble.textContent).toBe('김하늘: 안녕하세요')
+    expect(screen.getByText('김하늘', { selector: '[aria-hidden="true"]' })).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/상담원\s*상담원/)
+  })
+
+  it('이름이 없는 상담원 말(history)은 「상담원: 」 접두어 한 번이다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { es.emit('connected', { session_id: 's1', is_hitl: true, history: [{ role: 'human_agent', content: '네' }] }) })
+    expect(document.querySelector('[data-role="human_agent"]')!.textContent).toBe('상담원: 네')
+  })
+
+  it('머리에 가게 이름이 제목(h1)이고, 가게 이름이 없으면 상태가 제목이다', () => {
+    const { es, transport } = makeTransport()
+    const { container, unmount } = render(<ChatWidget slug="t" visitorId="v" brandName="봄 카페" transport={transport} />)
+    expect(container.querySelector('header')).not.toBeNull()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('봄 카페')
+    unmount()
+    render(<ChatWidget slug="t" visitorId="v" transport={makeTransport().transport} />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI 상담')
+    void es
+  })
+
+  it('가게 이름을 알면 탭 제목이 된다', () => {
+    render(<ChatWidget slug="t" visitorId="v" brandName="봄 카페" transport={makeTransport().transport} />)
+    expect(document.title).toBe('봄 카페')
+  })
+
+  it('턴 오류는 서버 문장이 아니라 code 낱말표로, 모르는 code 는 일반 문구로 보인다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('error', { code: 'rate_limited', message: 'Traceback: boom' }) })
+    expect(screen.getByRole('alert')).toHaveTextContent('요청이 많습니다. 잠시 뒤 다시 시도해 주세요.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Traceback')
+
+    act(() => { es.emit('error', { code: 'mystery', message: 'Traceback: boom' }) })
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILED_TURN)
+    act(() => { es.emit('error', { message: 'Traceback: boom' }) })
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILED_TURN)
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Traceback')
+  })
+
+  it('끝남은 로그 줄이 아니라 status 로 한 번, 머리말은 「대화 종료」다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_closed', {}) })
+
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('대화를 마쳤습니다.')
+    expect(screen.getAllByText('대화를 마쳤습니다.')).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('대화 종료')
   })
 })
