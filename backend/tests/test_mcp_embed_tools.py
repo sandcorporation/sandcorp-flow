@@ -16,7 +16,8 @@ from apps.mcp import registry
 from apps.mcp.models import McpAuditEvent
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
     flow_validator,
@@ -26,13 +27,11 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     post,
     rpc,
     signer,
+    step_up_header,
     tool_text,
 )
 from authkit_fakes import Signer
 from test_mcp_flow_tools import SIMPLE_OPS, new_flow
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 FULL = "flow.read flow.write flow.deploy flow.admin"
 DEPLOY = "flow.read flow.write flow.deploy"
@@ -261,7 +260,7 @@ def test_set_flow_embed_unknown_flow_and_missing_args(signer: Signer) -> None:
     token = mcp_token(signer, scope=DEPLOY)
 
     assert "flow_not_found" in err(call(token, "set_flow_embed", {"flow_id": "00000000-0000-0000-0000-000000000000", "enabled": True}))
-    assert "invalid_arguments" in err(call(token, "set_flow_embed", {"flow_id": "x"}))
+    assert invalid_fields(call(token, "set_flow_embed", {"flow_id": "x"})) == {"enabled": ["invalid_args"]}
 
 
 # ── set_default_flow ─────────────────────────────────────────────────────────
@@ -419,7 +418,7 @@ def test_flow_write_only_token_is_403_asking_for_flow_deploy(signer: Signer, too
     )
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.deploy"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.deploy")
 
 
 @pytest.mark.django_db

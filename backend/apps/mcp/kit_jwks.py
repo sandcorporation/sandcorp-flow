@@ -1,4 +1,4 @@
-"""키트 관문이 `AUTH_JWKS_URL`을 가져올 수 있는지 보는 것(`FLOW_MCP_TOKEN=kit` 전환 전 확인, #428).
+"""키트 관문이 `AUTH_JWKS_URL`을 가져올 수 있는지 보는 것(#428).
 
 키트 검증기는 JWKS를 관문 전송기로만 받는다(`sandcorp_kit.auth.outbound.jwks_transmitter`): JWKS 주소가 issuer와 같은 출처면 그 출처만
 허용하는 전송기(사설 주소 허용, 리다이렉트를 따라가지 않음), 다른 출처면 공용 전송기(https 443만, 사설 주소 거부)다.
@@ -48,16 +48,14 @@ def _origin(url: str) -> str | None:
 
 @register()
 def check_jwks_origin(app_configs: object = None, **kwargs: object) -> list[CheckMessage]:
-    """키트 검증기를 쓰는데 JWKS 주소가 issuer와 다른 출처이거나 관문이 해석하지 못하는 주소면 경고 — 공용 전송기라 https 443·공용 주소만 받는다."""
-    if getattr(settings, "FLOW_MCP_TOKEN", "kit") != "kit":
-        return []
+    """JWKS 주소가 issuer와 다른 출처이거나 관문이 해석하지 못하는 주소면 경고 — 공용 전송기라 https 443·공용 주소만 받는다."""
     jwks_origin, issuer_origin = _origin(settings.AUTH_JWKS_URL), _origin(settings.AUTH_ISSUER)
     if jwks_origin is not None and jwks_origin == issuer_origin:
         return []
     return [
         Warning(
             "AUTH_JWKS_URL 이 AUTH_ISSUER 와 다른 출처이거나 키트 관문이 해석하지 못하는 주소다 — 키트 관문은 공용 전송기로 받아 https 443·공용 주소만 되고, 못 받으면 정상 토큰도 401이다",
-            hint="전환 전에 `python manage.py check_mcp_jwks` 로 운영 네트워크에서 받아 본다. 이상하면 FLOW_MCP_TOKEN=authkit",
+            hint="`python manage.py check_mcp_jwks` 로 운영 네트워크에서 받아 본다. 못 받으면 AUTH_JWKS_URL 을 issuer 와 같은 출처의 https 주소로 고친다",
             id="flow_mcp.W001",
         )
     ]

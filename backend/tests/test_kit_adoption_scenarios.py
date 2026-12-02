@@ -1,8 +1,6 @@
-"""F04(#432)·F09(#437) — 시나리오 묶음(스펙 #428 §4.1·§4.2). `FLOW_MCP_TOKEN` 두 값(authkit|kit)과 `FLOW_MCP_ENGINE` 두 값(legacy|kit) 모두에서 같은 결과여야 하고,
-의도된 차이(D3–D16)는 kit 엔진에서 새 동작으로 못박는다(아래 「단계 B」).
+"""F04(#432)·F09(#437) — 시나리오 묶음(스펙 #428 §4.1·§4.2). 의도된 차이(D3–D16)는 키트 엔진의 새 동작으로 못박는다(아래 「단계 B」).
 
-기본값이 `kit`으로 바뀌는 곳이라(운영 효과 첫 지점) 사람 시나리오를 처음부터 끝까지 본다: 같은 토큰을 두 검증기가 모두 받고(실토큰 모양),
-`aud`·issuer 규칙이 그대로이며, 멤버십·권한 비트·감사는 토큰 검증 방식과 무관하게 같다. 외부 경계(JWKS·시계)만 대역이다.
+사람 시나리오를 처음부터 끝까지 본다: 실토큰 모양을 받고, `aud`·issuer 규칙이 그대로이며, 멤버십·권한 비트·감사가 규칙대로 돈다. 외부 경계(JWKS·시계)만 대역이다.
 """
 
 from __future__ import annotations
@@ -16,12 +14,10 @@ from django.conf import settings
 from django.http import HttpResponse
 from django.test import RequestFactory
 
-import config.settings.base as base_settings
 from apps.mcp import registry, views
 from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership, User
 from authkit_fakes import ISSUER, MEMBER_SUB, OWNER, FixedClock, Signer
-from kit_fakes import ENGINES, TOKEN_MODES, engine, mode  # noqa: F401 — mode·engine 은 픽스처
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
     API,
     MCP,
@@ -32,11 +28,9 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     make_tenant,
     mcp_token,
     member_of,
-    owner_token,
     post,
     rpc,
     signer,
-    tool_text,
 )
 from sandcorp_authkit.resource import metadata_url
 from sandcorp_authkit.tokens import AccessToken
@@ -47,19 +41,15 @@ pytestmark = pytest.mark.django_db
 OTHER_MEMBER_SUB = "m_01JB2Z3Y4X5W6V7T8S9R0Q1P2P"
 
 
-def assert_step_up(response, scope: str, engine: str) -> None:
-    """S4·S7b·D14 — 403 + `WWW-Authenticate`(`error`·`scope`은 두 엔진 같고 kit만 `resource_metadata`가 더해진다)."""
+def assert_step_up(response, scope: str) -> None:
+    """S4·S7b·D14 — 403 + `WWW-Authenticate`(`error`·`scope`·`resource_metadata`)와 JSON-RPC -32003."""
     base = f'Bearer error="insufficient_scope", scope="{scope}"'
-    if engine == "kit":
-        assert response["WWW-Authenticate"] == f'{base}, resource_metadata="{metadata_url(settings.AUTH_MCP_RESOURCE)}"'
-        assert response.json()["error"] == {
-            "code": -32003,
-            "message": "insufficient_scope",
-            "data": {"error": "insufficient_scope", "scope": scope},
-        }
-    else:
-        assert response["WWW-Authenticate"] == base
-        assert response.json() == {"error": "forbidden"}
+    assert response["WWW-Authenticate"] == f'{base}, resource_metadata="{metadata_url(settings.AUTH_MCP_RESOURCE)}"'
+    assert response.json()["error"] == {
+        "code": -32003,
+        "message": "insufficient_scope",
+        "data": {"error": "insufficient_scope", "scope": scope},
+    }
 
 
 def _tool_call(token: str, name: str, arguments: dict[str, object] | None = None):
@@ -69,7 +59,7 @@ def _tool_call(token: str, name: str, arguments: dict[str, object] | None = None
 # ── S3b · S3c ─────────────────────────────────────────────────────────────────
 
 
-def test_s3b_social_session_owner_with_admin_membership_edits_flow(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s3b_social_session_owner_with_admin_membership_edits_flow(signer: Signer) -> None:  # noqa: F811
     """소셜 세션(`amr: ["fed"]`) 소유자 — Operator 기능은 닫혀도 MCP는 멤버십대로 쓴다."""
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_ADMIN, sub=OWNER)
@@ -81,7 +71,7 @@ def test_s3b_social_session_owner_with_admin_membership_edits_flow(mode: str, en
     assert result["valid"] is True  # 거절하지 않는다 — 멤버십(Admin)대로 편집된다
 
 
-def test_s3c_plain_member_lists_own_memberships(mode: str, signer: Signer) -> None:  # noqa: F811
+def test_s3c_plain_member_lists_own_memberships(signer: Signer) -> None:  # noqa: F811
     """일반 멤버(`acct: member`, `User`만 있고 `Operator` 없음)는 자기 멤버십 목록을 본다."""
     mine = make_tenant("acme")
     member_of(mine, Membership.ROLE_MEMBER)
@@ -97,16 +87,16 @@ def test_s3c_plain_member_lists_own_memberships(mode: str, signer: Signer) -> No
 # ── S4 · S5 · S5b ─────────────────────────────────────────────────────────────
 
 
-def test_s4_member_without_deploy_scope_gets_403_step_up(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s4_member_without_deploy_scope_gets_403_step_up(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_MEMBER)
 
     response = _tool_call(mcp_token(signer, scope="flow.read flow.write"), "deploy_version", {"flow_id": str(uuid.uuid4()), "version": 1})
 
     assert response.status_code == 403
-    assert_step_up(response, "flow.deploy", engine)
+    assert_step_up(response, "flow.deploy")
 
 
-def test_s5_member_with_deploy_scope_lacks_the_bit(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s5_member_with_deploy_scope_lacks_the_bit(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_MEMBER)
 
     body = call(mcp_token(signer, scope="flow.read flow.deploy"), "deploy_version", {"flow_id": str(uuid.uuid4()), "version": 1})
@@ -114,20 +104,20 @@ def test_s5_member_with_deploy_scope_lacks_the_bit(mode: str, engine: str, signe
     assert err(body).startswith("admin_required")
 
 
-def test_s5b_missing_base_scope_is_403_before_any_tool(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s5b_missing_base_scope_is_403_before_any_tool(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
 
     response = _tool_call(mcp_token(signer, scope="flow.write"), "create_flow", {"name": "x"})
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.read"'  # 기본 스코프는 flow 뷰가 먼저 본다 — 두 엔진 같다
+    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.read"'  # 기본 스코프는 flow 뷰가 먼저 본다
     assert not McpAuditEvent.objects.exists()  # 도구 단계까지 가지 않았다
 
 
 # ── S6 ────────────────────────────────────────────────────────────────────────
 
 
-def test_s6_admin_update_flow_leaves_one_audit_row(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s6_admin_update_flow_leaves_one_audit_row(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope="flow.read flow.write")
     flow_id = new_flow(token)
@@ -142,7 +132,7 @@ def test_s6_admin_update_flow_leaves_one_audit_row(mode: str, engine: str, signe
 # ── S9 ────────────────────────────────────────────────────────────────────────
 
 
-def test_s9_expired_token_is_401_pointing_at_mcp_metadata(mode: str, engine: str, signer: Signer, clock: FixedClock) -> None:  # noqa: F811
+def test_s9_expired_token_is_401_pointing_at_mcp_metadata(signer: Signer, clock: FixedClock) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope="flow.read", exp=int(clock.now().timestamp()) + 60)
     clock.advance(60 + 31)
@@ -156,7 +146,7 @@ def test_s9_expired_token_is_401_pointing_at_mcp_metadata(mode: str, engine: str
 # ── S11 · S12 · S13 ───────────────────────────────────────────────────────────
 
 
-def test_s11_deactivated_admin_has_no_membership_at_once(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s11_deactivated_admin_has_no_membership_at_once(signer: Signer) -> None:  # noqa: F811
     tenant = make_tenant("acme")
     membership = member_of(tenant, Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope="flow.read")
@@ -167,7 +157,7 @@ def test_s11_deactivated_admin_has_no_membership_at_once(mode: str, engine: str,
     assert err(call(token, "list_flows")).startswith("no_membership")  # 토큰은 그대로 유효하다
 
 
-def test_s12_two_memberships_need_a_tenant_and_reject_others(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s12_two_memberships_need_a_tenant_and_reject_others(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
     member_of(make_tenant("beta"), Membership.ROLE_MEMBER)
     make_tenant("stranger")  # 멤버십 없음
@@ -178,7 +168,7 @@ def test_s12_two_memberships_need_a_tenant_and_reject_others(mode: str, engine: 
     assert ok(call(token, "list_flows", {"tenant": "beta"}))["flows"] == []
 
 
-def test_s13_valid_idp_token_without_flow_user_sees_everything_empty(mode: str, engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s13_valid_idp_token_without_flow_user_sees_everything_empty(signer: Signer) -> None:  # noqa: F811
     """flow `User`가 없는 처음 연결: 200 전 도구 목록 / 빈 `list_tenants` / `no_membership`. 사용자 행은 안 생긴다."""
     make_tenant("acme")
     token = mcp_token(signer, scope="flow.read flow.write")
@@ -190,13 +180,13 @@ def test_s13_valid_idp_token_without_flow_user_sees_everything_empty(mode: str, 
 
     assert listed.status_code == 200
     names = [t["name"] for t in listed.json()["result"]["tools"]]
-    assert names == (sorted if engine == "kit" else list)([t.name for t in registry.all_tools()])  # D6: kit은 이름 순
+    assert names == sorted(t.name for t in registry.all_tools())  # D6: 이름 순
     assert tenants == {"tenants": []}
     assert err(tenant_tool).startswith("no_membership")
     assert not User.objects.exists()
 
 
-# ── 같은 토큰을 두 검증기가 받는다 · aud·issuer 불변 ─────────────────────────────
+# ── 실토큰 모양 · aud·issuer 불변 ────────────────────────────────────────────────
 
 
 async def _flow_mcp_token(token: str) -> AccessToken:
@@ -207,8 +197,8 @@ async def _flow_mcp_token(token: str) -> AccessToken:
     return result
 
 
-async def test_same_token_accepted_by_both(signer: Signer, clock: FixedClock, settings) -> None:  # noqa: F811
-    """sandcorp-auth 실토큰 모양(헤더 `typ: JWT`·EdDSA·`kid`, `scope` 문자열, `acct`/`amr`)을 두 검증기가 같은 결과로 받는다."""
+async def test_real_token_shapes_are_accepted(signer: Signer) -> None:  # noqa: F811
+    """sandcorp-auth 실토큰 모양(헤더 `typ: JWT`·EdDSA·`kid`, `scope` 문자열, `acct`/`amr`)을 받는다."""
     tokens = {
         "owner": signer.token(aud=MCP, scope="flow.read flow.write flow.deploy flow.admin"),
         "owner_social": signer.token(aud=MCP, scope="flow.read flow.write", amr=["fed"]),
@@ -218,21 +208,15 @@ async def test_same_token_accepted_by_both(signer: Signer, clock: FixedClock, se
         header = jwt.get_unverified_header(raw)
         assert (header["typ"], header["alg"], header["kid"]) == ("JWT", "EdDSA", signer.jwks.key.kid)
 
-    seen: dict[str, dict[str, AccessToken]] = {name: {} for name in tokens}
-    for mode_name in TOKEN_MODES:
-        settings.FLOW_MCP_TOKEN = mode_name
-        for name, raw in tokens.items():
-            seen[name][mode_name] = await _flow_mcp_token(raw)
+    seen = {name: await _flow_mcp_token(raw) for name, raw in tokens.items()}
 
-    for name, by_mode in seen.items():
-        assert by_mode["authkit"] == by_mode["kit"], name
-    assert seen["owner"]["kit"].acct is None and seen["owner"]["kit"].via_social is False
-    assert seen["owner_social"]["kit"].via_social is True
-    assert seen["member"]["kit"].acct == "member"
+    assert seen["owner"].acct is None and seen["owner"].via_social is False
+    assert seen["owner_social"].via_social is True
+    assert seen["member"].acct == "member"
 
 
-def test_aud_issuer_unchanged(mode: str, engine: str, signer: Signer, settings) -> None:  # noqa: F811
-    """MCP 리소스(`aud`)와 issuer는 그대로다 — 다른 리소스(API) 토큰·다른 issuer 토큰은 두 값 모두 401."""
+def test_aud_issuer_unchanged(signer: Signer, settings) -> None:  # noqa: F811
+    """MCP 리소스(`aud`)와 issuer는 그대로다 — 다른 리소스(API) 토큰·다른 issuer 토큰은 401."""
     assert settings.AUTH_ISSUER == ISSUER == "https://auth.sandcorp.co.kr"
     assert settings.AUTH_MCP_RESOURCE == MCP == "https://flow.sandcorp.co.kr/mcp"
     invalid = MCP_METADATA + ', error="invalid_token"'
@@ -250,14 +234,8 @@ def test_aud_issuer_unchanged(mode: str, engine: str, signer: Signer, settings) 
     assert post(rpc("tools/list"), mcp_token(signer, scope="flow.read")).status_code == 200
 
 
-def test_default_token_validator_is_kit() -> None:
-    """F04 — 기본값이 `kit`이다(운영 효과 첫 지점). 롤백은 환경변수 `FLOW_MCP_TOKEN=authkit` 재배포."""
-    assert base_settings.FLOW_MCP_TOKEN == "kit"
-    assert base_settings.FLOW_MCP_ENGINE == "kit"  # 엔진 기본값도 kit(F09). 롤백은 `FLOW_MCP_ENGINE=legacy` 재배포
-
-
 # ═══════════════════════════════════════════════════════════════════════════════
-# 단계 B(F09) — S7·S7b·S8 두 엔진, D3–D16 kit 엔진, 롤백 동일 응답
+# 단계 B(F09) — S7·S7b·S8, D3–D16
 # ═══════════════════════════════════════════════════════════════════════════════
 
 ALL_SCOPES = "flow.read flow.write flow.deploy flow.admin"
@@ -274,8 +252,8 @@ def _kit_security_rows():
     return list(AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY))
 
 
-def test_s7_audit_write_failure_stops_the_write(engine: str, signer: Signer) -> None:  # noqa: F811
-    """S7 — 감사 행을 못 쓰면(칸 길이를 넘는 `client_id`) 도구를 실행하지 않고 HTTP 200 `error.code=-32603`. 두 엔진 같다."""
+def test_s7_audit_write_failure_stops_the_write(signer: Signer) -> None:  # noqa: F811
+    """S7 — 감사 행을 못 쓰면(칸 길이를 넘는 `client_id`) 도구를 실행하지 않고 HTTP 200 `error.code=-32603`. """
     from apps.flows.models import Flow
 
     token = _admin_token(signer, client_id="c" * 300)
@@ -287,22 +265,22 @@ def test_s7_audit_write_failure_stops_the_write(engine: str, signer: Signer) -> 
     assert not Flow.objects.exists() and not McpAuditEvent.objects.exists()
 
 
-def test_s7b_read_only_token_on_write_tool_is_403_and_one_audit_row(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s7b_read_only_token_on_write_tool_is_403_and_one_audit_row(signer: Signer) -> None:  # noqa: F811
     """S7b — 토큰이 `flow.read`뿐인 Admin의 쓰기 도구: 403 step-up + `McpAuditEvent` 한 줄(`insufficient_scope`, 멤버십 기록).
-    kit 엔진은 키트 보안 행(SECURITY)도 정확히 1(D10), legacy는 0."""
+    키트 보안 행(SECURITY)도 정확히 1(D10)."""
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_ADMIN)
 
     response = _tool_call(mcp_token(signer, scope="flow.read"), "create_flow", {"name": "nope"})
 
     assert response.status_code == 403
-    assert_step_up(response, "flow.write", engine)
+    assert_step_up(response, "flow.write")
     [event] = McpAuditEvent.objects.all()
     assert (event.tool, event.result_code, event.tenant_id) == ("create_flow", "insufficient_scope", tenant.id)
-    assert len(_kit_security_rows()) == (1 if engine == "kit" else 0)
+    assert len(_kit_security_rows()) == 1
 
 
-def test_s8_two_step_tool_preview_run_and_single_use(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_s8_two_step_tool_preview_run_and_single_use(signer: Signer) -> None:  # noqa: F811
     """S8 — 2단계 도구: 토큰 없이 → 미리보기+`confirm_token`(300초) → 실행 → 같은 토큰 다시는 `confirm_token_used`. 감사에 단계가 남는다."""
     from test_mcp_deploy_decisions import setup as deploy_setup
 
@@ -324,16 +302,10 @@ def test_s8_two_step_tool_preview_run_and_single_use(engine: str, signer: Signer
     ]
 
 
-# ── §4.2 의도된 차이 — kit 엔진의 새 동작 ───────────────────────────────────────────
+# ── §4.2 의도된 차이 — 키트 엔진의 동작 ───────────────────────────────────────────
 
 
-@pytest.fixture
-def kit_engine(settings) -> str:
-    settings.FLOW_MCP_ENGINE = "kit"
-    return "kit"
-
-
-def test_d3_batch_without_header_or_2025_03_26_is_answered_per_request(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d3_batch_without_header_or_2025_03_26_is_answered_per_request(signer: Signer) -> None:  # noqa: F811
     token = _admin_token(signer)
 
     plain = post([rpc("ping", id=1), rpc("ping", id=2)], token)
@@ -345,7 +317,7 @@ def test_d3_batch_without_header_or_2025_03_26_is_answered_per_request(kit_engin
     assert with_init.status_code == 400  # `initialize` 포함 배치는 거절
 
 
-def test_d4_d5_invalid_arguments_and_unknown_keys_are_invalid_args(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d4_d5_invalid_arguments_and_unknown_keys_are_invalid_args(signer: Signer) -> None:  # noqa: F811
     token = _admin_token(signer)
 
     wrong_type = call(token, "get_flow", {"flow_id": "x", "version": "abc"})
@@ -360,7 +332,7 @@ def test_d4_d5_invalid_arguments_and_unknown_keys_are_invalid_args(kit_engine: s
     assert unknown_key["error"]["data"]["fields"] == {"surprise": ["invalid_args"]}
 
 
-def test_d6_tools_list_is_name_sorted_with_closed_schemas(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d6_tools_list_is_name_sorted_with_closed_schemas(signer: Signer) -> None:  # noqa: F811
     tools = post(rpc("tools/list"), _admin_token(signer)).json()["result"]["tools"]
 
     assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
@@ -369,7 +341,7 @@ def test_d6_tools_list_is_name_sorted_with_closed_schemas(kit_engine: str, signe
     assert all(t["annotations"]["openWorldHint"] is False for t in tools)
 
 
-def test_d7_d8_tool_error_and_unknown_tool_shapes(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d7_d8_tool_error_and_unknown_tool_shapes(signer: Signer) -> None:  # noqa: F811
     token = _admin_token(signer)
 
     failed = call(token, "get_flow", {"flow_id": str(uuid.uuid4())})["result"]
@@ -381,13 +353,13 @@ def test_d7_d8_tool_error_and_unknown_tool_shapes(kit_engine: str, signer: Signe
     assert unknown["error"] == {"code": -32602, "message": "Unknown tool: no_such_tool", "data": {"error": "unknown_tool"}}
 
 
-def test_d9_server_info_is_unchanged(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d9_server_info_is_unchanged(signer: Signer) -> None:  # noqa: F811
     result = post(rpc("initialize", {"protocolVersion": "2025-06-18"}), _admin_token(signer)).json()["result"]
 
     assert result["serverInfo"] == {"name": "sandcorp-flow", "version": "0.1.0"}
 
 
-def test_d10_d14_scope_denied_leaves_one_security_row_and_a_step_up_header(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d10_d14_scope_denied_leaves_one_security_row_and_a_step_up_header(signer: Signer) -> None:  # noqa: F811
     """D10 — 키트 SECURITY 1행(action=도구 스코프·meta 고정), CHANGE 0행. D14 — `resource_metadata` 값은 flow `metadata_url(AUTH_MCP_RESOURCE)`와 같다."""
     from sandcorp_kit.audit.models import AuditEvent
 
@@ -396,14 +368,14 @@ def test_d10_d14_scope_denied_leaves_one_security_row_and_a_step_up_header(kit_e
     response = _tool_call(mcp_token(signer, scope="flow.read flow.write"), "deploy_version", {"flow_id": str(uuid.uuid4()), "version": 1})
 
     assert response.status_code == 403
-    assert_step_up(response, "flow.deploy", "kit")
+    assert_step_up(response, "flow.deploy")
     [row] = _kit_security_rows()
     assert (row.action, row.result) == ("flow.deploy", AuditEvent.Result.DENIED)
     assert row.meta == {"tool": "deploy_version", "via": "mcp", "outcome": "denied", "reason": "scope"}
     assert AuditEvent.objects.filter(kind=AuditEvent.Kind.CHANGE).count() == 0
 
 
-def test_d11_to_d13_transport_errors(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d11_to_d13_transport_errors(signer: Signer) -> None:  # noqa: F811
     token = _admin_token(signer)
     padding = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"pad": "x" * (1024 * 1024)}}).encode()
 
@@ -417,7 +389,7 @@ def test_d11_to_d13_transport_errors(kit_engine: str, signer: Signer) -> None:  
     assert version.json()["error"] == {"code": -32600, "message": "Unsupported MCP-Protocol-Version"}
 
 
-def test_d15_handler_exception_is_a_hidden_internal_error_result(kit_engine: str, signer: Signer, settings) -> None:  # noqa: F811
+def test_d15_handler_exception_is_a_hidden_internal_error_result(signer: Signer, settings) -> None:  # noqa: F811
     from mcp_helpers import enable_kit_testing, temp_tool
     from apps.mcp.access import TenantArgs
 
@@ -438,7 +410,7 @@ def test_d15_handler_exception_is_a_hidden_internal_error_result(kit_engine: str
     assert "secret-internal-detail" not in response.content.decode()
 
 
-def test_d16_malformed_requests_and_unknown_methods(kit_engine: str, signer: Signer) -> None:  # noqa: F811
+def test_d16_malformed_requests_and_unknown_methods(signer: Signer) -> None:  # noqa: F811
     token = _admin_token(signer)
     invalid = {"code": -32600, "message": "Invalid Request"}
 
@@ -448,43 +420,3 @@ def test_d16_malformed_requests_and_unknown_methods(kit_engine: str, signer: Sig
     assert post({"jsonrpc": "2.0", "id": 1, "result": {}}, token).status_code == 202  # 응답 객체
     unknown = post(rpc("no/such_method"), token).json()
     assert unknown["error"] == {"code": -32601, "message": "Method not found: no/such_method"}
-
-
-# ── 롤백 ─────────────────────────────────────────────────────────────────────────
-
-
-def _normalized_result(body: dict) -> dict:
-    """엔진 간 의도된 차이(D7 `structuredContent` 오류 칸)만 지운 `tools/call` 결과."""
-    result = dict(body["result"])
-    if result.get("isError"):
-        result.pop("structuredContent", None)
-    return result
-
-
-def test_engine_legacy_rollback_same_responses(settings, signer: Signer) -> None:  # noqa: F811
-    """롤백(`FLOW_MCP_ENGINE=legacy`)의 응답 동일성 — 같은 호출 순서가 두 엔진에서 같은 결과(`content`·`isError`·도구 결과)를 낸다.
-    같은 `McpAuditEvent` 칸이 남는지는 `test_kit_mcp_write_tools.py::test_audit_columns_equal`이 맡는다."""
-    tenant = make_tenant("acme")
-    member_of(tenant, Membership.ROLE_ADMIN)
-    token = mcp_token(signer, scope=ALL_SCOPES)
-    bogus = str(uuid.UUID(int=1))
-
-    def run() -> list[object]:
-        flow_id = new_flow(token)
-        out = [
-            _normalized_result(call(token, "list_tenants")),
-            _normalized_result(call(token, "update_flow", {"flow_id": flow_id, "ops": SIMPLE_OPS})),
-            _normalized_result(call(token, "get_flow", {"flow_id": bogus})),
-            _normalized_result(call(token, "list_flows", {"tenant": "nope"})),
-        ]
-        return [json.loads(json.dumps(o).replace(flow_id, "<flow>")) for o in out]
-
-    answers: dict[str, list[object]] = {}
-    for name in ("kit", "legacy"):
-        settings.FLOW_MCP_ENGINE = name
-        answers[name] = run()
-        from apps.flows.models import Flow
-
-        Flow.objects.all().delete()
-
-    assert answers["kit"] == answers["legacy"]

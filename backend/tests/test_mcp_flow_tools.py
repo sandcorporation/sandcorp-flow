@@ -13,7 +13,8 @@ import pytest
 from django.conf import settings
 
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
     flow_validator,
@@ -24,9 +25,6 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     tool_text,
 )
 from authkit_fakes import Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 EXAMPLE = Path(settings.BASE_DIR) / "apps" / "flows" / "examples" / "sandcorp_home.json"
 WRITE_TOOLS = ["create_flow", "update_flow", "save_version", "deploy_version", "test_turn", "archive_flow"]
@@ -170,10 +168,10 @@ def test_unapplicable_op_is_a_tool_error_and_changes_nothing(signer: Signer) -> 
         {"op": "delete_node", "id": "answer"},
         {"op": "disconnect", "from": "ghost"},
     ]}))
-    malformed = err(call(token, "update_flow", {"flow_id": flow_id, "ops": [{"op": "rename", "id": "x"}]}))
+    malformed = call(token, "update_flow", {"flow_id": flow_id, "ops": [{"op": "rename", "id": "x"}]})
 
     assert "invalid_patch" in text and "ops[1]" in text
-    assert "invalid_arguments" in malformed
+    assert invalid_fields(malformed)  # 모양이 틀린 op 는 키트 인자 검사에서 막힌다
     nodes = ok(call(token, "get_flow", {"flow_id": flow_id}))["draft"]["graph"]["nodes"]
     assert [n["id"] for n in nodes] == ["start", "answer"]
 

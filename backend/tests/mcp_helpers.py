@@ -40,7 +40,7 @@ def signer(clock: FixedClock) -> Signer:
 
 @pytest.fixture(autouse=True)
 def flow_validator(monkeypatch: pytest.MonkeyPatch, signer: Signer, clock: FixedClock) -> Iterator[None]:
-    """MCP 토큰 검증기 두 개(`FLOW_MCP_TOKEN` authkit|kit)가 보는 외부 경계 — 같은 키·같은 시계의 JWKS 대역."""
+    """MCP 토큰 검증기가 보는 외부 경계 — 같은 키·같은 시계의 JWKS 대역(authkit 쪽은 운영자 API 등이 쓴다)."""
     use_fake_jwks(monkeypatch, signer.jwks, clock)
     with kit_jwks(signer.jwks, clock):
         yield
@@ -105,6 +105,21 @@ def enable_kit_testing(settings) -> None:
 @pytest.fixture
 def kit_testing(settings) -> None:
     enable_kit_testing(settings)
+
+
+def invalid_fields(body: dict) -> dict:
+    """키트 엔진의 인자 검증 거부(D4·D5) — JSON-RPC `-32602`·`invalid_args`이고, 어느 칸이 틀렸는지를 `fields`로 돌려준다."""
+    assert body["error"]["code"] == -32602, body
+    assert body["error"]["data"]["error"] == "invalid_args", body
+    return body["error"]["data"]["fields"]
+
+
+def step_up_header(scope: str) -> str:
+    """스코프 부족 403의 `WWW-Authenticate` — 키트 엔진은 리소스 메타데이터 주소를 함께 건넨다."""
+    from django.conf import settings
+    from sandcorp_authkit.resource import metadata_url
+
+    return f'Bearer error="insufficient_scope", scope="{scope}", resource_metadata="{metadata_url(settings.AUTH_MCP_RESOURCE)}"'
 
 
 @contextmanager
