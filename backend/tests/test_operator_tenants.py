@@ -24,6 +24,8 @@ def _rows_left(tenant_id) -> dict[str, int]:
     if Tenant.objects.filter(pk=tenant_id).exists():
         left["tenants"] = 1
     for model in apps.get_models():
+        if not model.__module__.startswith("apps."):  # 키트(sandcorp_kit) 표는 flow 요청이 행을 만들지 않고, 기본 매니저가 테넌트 문맥을 요구한다
+            continue
         if model is EventStore or "tenant_id" not in {f.attname for f in model._meta.concrete_fields}:
             continue
         n = model._default_manager.filter(tenant_id=tenant_id).count()
