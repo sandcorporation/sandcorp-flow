@@ -26,6 +26,8 @@ class ChatState(TypedDict):
     topic_scope_enabled: bool
     scope_description: str
     scope_refusal_message: str
+    # 턴을 시작할 때의 세션 넘김 전이 표지(escalation.locks.transition_marker). 없으면(옛 체크포인트·시험) 견주지 않는다(#457).
+    handoff_marker: str
 
 
 def _build_conninfo() -> str:
@@ -131,6 +133,7 @@ def _load_chat_inputs(session, user_message: str):
     from apps.tenants import business_hours
     from apps.memory.manager import get_visitor_memories
     from apps.agent.providers import chat_provider
+    from apps.escalation.locks import transition_marker
 
     config = TenantConfig.objects.get(tenant_id=session.tenant_id)
     provider = chat_provider(config)
@@ -161,5 +164,6 @@ def _load_chat_inputs(session, user_message: str):
         "topic_scope_enabled": config.topic_scope_enabled,
         "scope_description": config.scope_description or "",
         "scope_refusal_message": config.scope_refusal_message or "",
+        "handoff_marker": transition_marker(session.id),
     }
     return initial_state, effective_hitl, provider

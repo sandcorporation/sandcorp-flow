@@ -8,6 +8,7 @@ import type {
   AppsTenantsApiProviderModels400,
   AppsTenantsApiProviderQuickSetup400,
   AppsTenantsApiUpdateConfig400,
+  AppsTenantsApiUpdateSlug409,
   ProviderModelsIn,
   ProviderModelsOut,
   QuickSetupIn,
@@ -234,13 +235,20 @@ export type appsTenantsApiUpdateSlugResponse200 = {
   data: SlugIn
   status: 200
 }
+
+export type appsTenantsApiUpdateSlugResponse409 = {
+  data: AppsTenantsApiUpdateSlug409
+  status: 409
+}
     
 export type appsTenantsApiUpdateSlugResponseSuccess = (appsTenantsApiUpdateSlugResponse200) & {
   headers: Headers;
 };
-;
+export type appsTenantsApiUpdateSlugResponseError = (appsTenantsApiUpdateSlugResponse409) & {
+  headers: Headers;
+};
 
-export type appsTenantsApiUpdateSlugResponse = (appsTenantsApiUpdateSlugResponseSuccess)
+export type appsTenantsApiUpdateSlugResponse = (appsTenantsApiUpdateSlugResponseSuccess | appsTenantsApiUpdateSlugResponseError)
 
 export const getAppsTenantsApiUpdateSlugUrl = () => {
 

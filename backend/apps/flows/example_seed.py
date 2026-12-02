@@ -37,6 +37,15 @@ class PlatformProviderError(Exception):
 OPENAI_EMBED_DIMS = {"text-embedding-3-small": 1536, "text-embedding-3-large": 3072, "text-embedding-ada-002": 1536}
 
 
+# apply_platform_providers 가 쓰는 칸 — 호출한 쪽이 이 칸만 저장해 다른 경로가 바꾼 칸을 되돌리지 않는다(#456).
+PLATFORM_PROVIDER_FIELDS = (
+    "llm_provider_type", "embed_provider_type", "ocr_provider_type",
+    "llm_base_url", "embed_base_url", "ocr_base_url",
+    "llm_api_key", "embed_api_key", "ocr_api_key",
+    "model_id", "ocr_model", "extraction_model", "embed_model", "embed_dim",
+)
+
+
 def apply_platform_providers(config) -> bool:
     """플랫폼 키가 있으면 LLM·임베딩·OCR Provider를 그 키로 맞추고 True(키가 비면 아무것도 안 하고 False).
 
@@ -147,7 +156,7 @@ def seed_sandcorp_tenant(*, update_flow: bool = False) -> SandcorpSeed:
         old_embed = (config.embed_provider_type, config.embed_base_url, config.embed_model, config.embed_dim)
         providers = apply_platform_providers(config)
         config.public_flow_view = True
-        config.save()
+        config.save(update_fields=[*PLATFORM_PROVIDER_FIELDS, "public_flow_view", "updated_at"])
         embed_changed = old_embed != (config.embed_provider_type, config.embed_base_url, config.embed_model,
                                       config.embed_dim)
         flow = Flow.objects.for_tenant(tenant.id).filter(name=SANDCORP_FLOW_NAME).first()

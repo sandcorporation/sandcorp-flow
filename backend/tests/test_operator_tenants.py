@@ -44,8 +44,9 @@ def _rows_left(tenant_id) -> dict[str, int]:
     return left
 
 
-def _fill(tenant):
-    """대화(메시지·Escalation·판단 기록)·배포 흐름·기억·문서·사용량·지식 그래프·멤버를 가진 테넌트로 만든다."""
+def _fill(tenant, flow=None):
+    """대화(메시지·Escalation·판단 기록)·배포 흐름·기억·문서·사용량·지식 그래프·멤버를 가진 테넌트로 만든다.
+    ``flow``(배포 중 버전이 있는 흐름)를 안 주면 기본 흐름을 만든다."""
     from apps.chat.models import ChatMessage, ChatSession
     from apps.escalation.models import Escalation
     from apps.flows.defaults import ensure_default_flow
@@ -56,7 +57,7 @@ def _fill(tenant):
     from apps.usage.recording import record_usage
     from tests.utils import make_membership
 
-    flow = ensure_default_flow(tenant.id)
+    flow = flow or ensure_default_flow(tenant.id)
     assert flow.deployed_version is not None
     session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-1", flow=flow,
                                          flow_version=flow.deployed_version)
@@ -113,14 +114,23 @@ def test_deleting_one_tenant_leaves_another_tenants_rows(client, operator_token,
 
 @pytest.mark.django_db
 def test_try_tenant_delete_uses_the_same_cleanup():
-    """체험 삭제도 같은 정리 함수를 거쳐 고아가 남지 않는다."""
-    from apps.chat.models import ChatSession
+    """체험 삭제도 같은 정리 함수를 거쳐 고아가 남지 않는다 — 배포 중 버전·대화·기억·문서·그래프·사용량까지 갖춘 체험 테넌트로.
+
+    (비어 있는 체험 테넌트로는 정리 코드를 깨도 통과했다 — 정리 단계마다 지울 행이 실제로 있어야 이 시험이 막는다, #461.)
+    """
+    from apps.flows import services
+    from apps.flows.models import Flow
     from apps.tenants import try_tenant
-    from apps.usage.recording import record_usage
+    from apps.tenants.models import Tenant
 
     created = try_tenant.create_try_tenant("shop_support")
-    ChatSession.objects.create(tenant_id=created.tenant_id, visitor_id="v", flow_id=created.flow_id)
-    record_usage(created.tenant_id, "chat", "m", input_tokens=1)
+    tenant = Tenant.objects.get(pk=created.tenant_id)
+    version = services.save_version(tenant.id, created.flow_id).version
+    Flow.objects.filter(pk=created.flow_id).update(deployed_version=version)  # 배포 경로는 체험을 거부한다 — 행으로 직접 둔다
+    _fill(tenant, Flow.objects.get(pk=created.flow_id))
+    filled = _rows_left(tenant.id)
+    assert {"tenants", "flows", "chat_sessions", "documents", "visitor_memories", "token_usage", "kg_text_unit", "kg_text_unit_vec_d4"} <= filled.keys(), filled
+    assert len(filled) >= 10, filled
 
     try_tenant.delete_try_tenant(created.tenant_id)
 

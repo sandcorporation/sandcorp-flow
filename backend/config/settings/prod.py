@@ -1,4 +1,8 @@
 from .base import *
+from .required import check_required_env
+
+# 인증·계정 주소는 기본값이 없다 — 빠졌으면 여기서 부팅을 막는다(#465).
+check_required_env(os.environ)
 
 DEBUG = False
 # 공개 API 문서(/api/docs·/api/openapi.json)는 운영에서 끈다(#301).

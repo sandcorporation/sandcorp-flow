@@ -2,8 +2,14 @@
 import uuid
 
 from django.db import transaction
+from django.db.models import ProtectedError
 
 from apps.tenants.models import Tenant
+
+
+# 지우는 사이 새 세션이 커밋되면(위젯 방문) 그 세션이 흐름 버전을 PROTECT 로 잡아 마지막 삭제가 ProtectedError 가 된다.
+# 한 번 더 돌면 그 세션도 지워진다 — 이 횟수까지 다시 시도하고도 겹치면 올린다(#459).
+PURGE_ATTEMPTS = 3
 
 
 def purge_tenant(tenant_id: uuid.UUID | str) -> None:
@@ -22,12 +28,18 @@ def purge_tenant(tenant_id: uuid.UUID | str) -> None:
     from apps.rag.models import Document
     from apps.usage.models import TokenUsage
 
-    with transaction.atomic():
-        ChatSession.objects.filter(tenant_id=tenant_id).delete()
-        VisitorMemory.objects.filter(tenant_id=tenant_id).delete()
-        TokenUsage.objects.filter(tenant_id=tenant_id).delete()
-        Document.objects.filter(tenant_id=tenant_id).delete()
-        GraphStore(str(tenant_id)).delete_tenant()
-        # 배포 중 버전(Flow.deployed_version)도 PROTECT다 — 같은 연쇄 안에서도 Django가 막으니 먼저 푼다.
-        Flow.objects.filter(tenant_id=tenant_id).update(deployed_version=None)
-        Tenant.objects.filter(pk=tenant_id).delete()
+    for attempt in range(PURGE_ATTEMPTS):
+        try:
+            with transaction.atomic():
+                ChatSession.objects.filter(tenant_id=tenant_id).delete()
+                VisitorMemory.objects.filter(tenant_id=tenant_id).delete()
+                TokenUsage.objects.filter(tenant_id=tenant_id).delete()
+                Document.objects.filter(tenant_id=tenant_id).delete()
+                GraphStore(str(tenant_id)).delete_tenant()
+                # 배포 중 버전(Flow.deployed_version)도 PROTECT다 — 같은 연쇄 안에서도 Django가 막으니 먼저 푼다.
+                Flow.objects.filter(tenant_id=tenant_id).update(deployed_version=None)
+                Tenant.objects.filter(pk=tenant_id).delete()
+            return
+        except ProtectedError:
+            if attempt == PURGE_ATTEMPTS - 1:
+                raise

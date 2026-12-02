@@ -479,11 +479,54 @@ class GraphStore:
             pass  # vec 테이블 미존재면 지울 것 없음
 
     def reseed_document_label(self, document_id: str, new_label: str) -> None:
-        self.upsert_mention(
-            f"{document_id}:{new_label}", new_label, "document",
-            f"Source document: {new_label}", source_document_id=document_id,
-        )
-        self.set_freshness("stale")
+        """문서 레이블이 바뀌었을 때 대표 Mention 을 새 레이블로 옮긴다(재임베딩은 하지 않는다).
+
+        옛 레이블의 대표 Mention(``Source document: …``)은 지우고 그 엣지는 새 대표로 옮긴다 — 안 그러면 옛 이름이
+        그래프에 남는다(#458). 호출자는 문서 행을 잠근 트랜잭션 안에서 부른다(동시 수정의 재시드 순서가 뒤바뀌지 않게).
+        """
+        from django.db import connection, transaction
+
+        new_id = f"{document_id}:{new_label}"
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT mention_id FROM kg_mention WHERE tenant_id=%s AND source_document_id=%s "
+                    "AND entity_type='document' AND description LIKE 'Source document: %%' AND mention_id <> %s "
+                    "FOR UPDATE",
+                    [self.tenant_id, document_id, new_id],
+                )
+                old_ids = [r[0] for r in cur.fetchall()]
+            self.upsert_mention(
+                new_id, new_label, "document", f"Source document: {new_label}", source_document_id=document_id,
+            )
+            if old_ids:
+                with connection.cursor() as cur:
+                    # 옛 대표가 가진 엣지는 새 대표로 옮긴다(자기 자신을 가리키는 것·이미 있는 것은 뺀다).
+                    cur.execute(
+                        "INSERT INTO kg_relation (tenant_id, source_id, target_id, description, source_document_id) "
+                        "SELECT tenant_id, %s, target_id, description, source_document_id FROM kg_relation "
+                        "WHERE tenant_id=%s AND source_id = ANY(%s) AND target_id <> %s ON CONFLICT DO NOTHING",
+                        [new_id, self.tenant_id, old_ids, new_id],
+                    )
+                    cur.execute(
+                        "INSERT INTO kg_relation (tenant_id, source_id, target_id, description, source_document_id) "
+                        "SELECT tenant_id, source_id, %s, description, source_document_id FROM kg_relation "
+                        "WHERE tenant_id=%s AND target_id = ANY(%s) AND source_id <> %s ON CONFLICT DO NOTHING",
+                        [new_id, self.tenant_id, old_ids, new_id],
+                    )
+                    cur.execute(
+                        "DELETE FROM kg_relation WHERE tenant_id=%s AND (source_id = ANY(%s) OR target_id = ANY(%s))",
+                        [self.tenant_id, old_ids, old_ids],
+                    )
+                    cur.execute(
+                        "DELETE FROM kg_same_as WHERE tenant_id=%s AND (a = ANY(%s) OR b = ANY(%s))",
+                        [self.tenant_id, old_ids, old_ids],
+                    )
+                    cur.execute(
+                        "DELETE FROM kg_mention WHERE tenant_id=%s AND mention_id = ANY(%s)", [self.tenant_id, old_ids],
+                    )
+                self._safe_delete_vec(self._m_vec(), "mention_id", old_ids)
+            self.set_freshness("stale")
 
     def recreate_vector_indexes(self, dimensions: int) -> None:
         """새 차원 vec 테이블을 보장하고 이 tenant의 임베딩을 비운다(메타데이터는 보존).

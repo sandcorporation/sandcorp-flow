@@ -16,6 +16,16 @@ def lock_session(session_id, *, tenant_id=None) -> ChatSession | None:
     return qs.filter(id=session_id).first()
 
 
+def transition_marker(session_id) -> str:
+    """그 세션의 넘김 전이 상태 표지 — 마지막(만든 차례) 넘김의 ``id:status``, 넘김이 없으면 빈 문자열.
+
+    AI 턴이 시작할 때 이 표지를 state 에 담고 넘김을 만들 때(세션 잠금 뒤) 다시 읽어 견준다 — 턴이 도는 사이
+    takeover → 「AI에게 넘기기」 가 지나갔으면 표지가 달라져 늦은 AI 턴의 넘김을 버린다(#457). 새 칼럼 없이 기존 행으로 만든다.
+    """
+    row = Escalation.objects.filter(session_id=session_id).order_by("-created_at", "-id").values_list("id", "status").first()
+    return f"{row[0]}:{row[1]}" if row else ""
+
+
 def active_escalation(session: ChatSession) -> Escalation | None:
     """잠근 세션의 활성 넘김(pending·claimed). 하나만 있어야 한다."""
     return (

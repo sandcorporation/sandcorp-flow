@@ -17,6 +17,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 
+from apps.core.db_errors import violated_constraint
 from apps.tenants.models import Membership, Tenant, User
 from apps.tenants.slug import is_valid_slug, normalize_slug
 
@@ -65,8 +66,10 @@ def create_tenant_for(user: User, name: str, slug: str) -> Membership:
             tenant.save(update_fields=["slug", "created_by"])
             ensure_default_flow(tenant.id)
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
-    except IntegrityError:
-        # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정).
+    except IntegrityError as exc:
+        # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).
+        if "slug" not in violated_constraint(exc):
+            raise
         raise OnboardingRejected("slug_taken") from None
 
 
@@ -79,6 +82,14 @@ def client_ip(request: HttpRequest) -> str:
     if forwarded:
         return forwarded[-hops] if len(forwarded) >= hops else forwarded[0]
     return request.META.get("REMOTE_ADDR", "") or "unknown"
+
+
+def attempt_retry_after(ip: str) -> int:
+    """온보딩 시도 한도가 풀리기까지 남은 초(#460)."""
+    from apps.chat.sse import get_redis_client
+    from apps.core.retry import key_ttl
+
+    return key_ttl(get_redis_client(), f"ratelimit:onboarding:{ip}", RATE_WINDOW_SECONDS)
 
 
 def allow_attempt(ip: str) -> bool:

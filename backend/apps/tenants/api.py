@@ -3,7 +3,7 @@ from typing import List, Literal
 from ninja import Router, Schema
 from urllib.parse import urlencode
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -554,13 +554,18 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     user = read_member_ticket(request.COOKIES.get(MEMBER_TICKET_COOKIE))
     if user is None:
         return 401, {"detail": "로그인이 필요합니다."}
-    if not onboarding.allow_attempt(onboarding.client_ip(request)):
-        return 429, {"detail": "잠시 후 다시 시도해 주세요."}
+    ip = onboarding.client_ip(request)
+    if not onboarding.allow_attempt(ip):
+        from apps.core.retry import retry_message
+
+        wait = onboarding.attempt_retry_after(ip)
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
     try:
         membership = onboarding.create_tenant_for(user, body.name, body.slug)
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
-        return status, {"detail": exc.message, "reason": exc.reason}
+        return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 201, {
@@ -654,7 +659,7 @@ def _operator_tenant_or_404(tenant_id: str) -> Tenant:
 def suspend_tenant(request, tenant_id: str):
     tenant = _operator_tenant_or_404(tenant_id)
     tenant.is_active = False
-    tenant.save()
+    tenant.save(update_fields=["is_active"])  # 그 사이 바뀐 체험 턴·slug·키 해시 칸을 덮지 않는다(#456)
     admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
     return _tenant_out(tenant, admins)
 
@@ -676,11 +681,16 @@ def operator_admin_invite(request, tenant_id: str):
     return 201, {"url": _invite_url(request, raw), "expires_at": invite.expires_at.isoformat()}
 
 
-@operator_router.delete("/tenants/{tenant_id}", response={204: None}, auth=operator_auth)
+@operator_router.delete("/tenants/{tenant_id}", response={204: None, 409: dict}, auth=operator_auth)
 def delete_tenant(request, tenant_id: str):
+    from django.db.models import ProtectedError
+
     from apps.tenants.purge import purge_tenant
 
-    purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    try:
+        purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    except ProtectedError:  # 지우는 내내 새 대화가 이어졌다 — 다시 시도하면 된다(#459)
+        return 409, {"detail": "지우는 동안 새 대화가 계속 생겨 끝내지 못했습니다. 잠시 뒤 다시 시도해 주세요."}
     return 204, None
 
 
@@ -865,6 +875,9 @@ def update_config(request, body: TenantConfigIn):
     # 허용 사이트는 CSP 헤더에 그대로 들어간다 — 검증·정규화해 저장하고 정책 캐시를 지운다(#248).
     from apps.flows.embed_policy import EmbedOriginsInvalid, forget_tenant, normalize_embed_origins
 
+    # 이 요청이 바꾼 칸만 쓴다 — 위 Provider 검증(몇 초) 사이 MCP·다른 요청이 바꾼 칸(배포 승인·공개 보기·
+    # 임베드 출처)을 통째 save 가 옛 값으로 되돌리지 않게(#456).
+    touched: list[str] = []
     embed_origins = None
     if body.embed_origins is not None:
         try:
@@ -872,21 +885,26 @@ def update_config(request, body: TenantConfigIn):
         except EmbedOriginsInvalid as e:
             return 400, {"detail": e.message}
         config.embed_origins = embed_origins
+        touched.append("embed_origins")
 
     for field in ("model_id", "system_prompt", "agent_display_name", "webhook_url", "webhook_type", "welcome_message", "brand_name", "hitl_enabled", "hitl_timezone", "hitl_schedule", "hitl_holidays", "require_identity_verification", "deploy_requires_approval", "public_flow_view", "topic_scope_enabled", "scope_description", "scope_refusal_message", "llm_provider_type", "llm_base_url", "extraction_model", "embed_provider_type", "embed_base_url", "embed_model", "embed_dim", "ocr_provider_type", "ocr_base_url", "ocr_model"):
         value = getattr(body, field)
         if value is not None:
             setattr(config, field, value)
+            touched.append(field)
     # API 키는 평문으로 받아 암호화 저장한다(write-only). 단, GET이 돌려준 마스크 값을
     # 그대로 되돌려 보낸 경우(어드민 round-trip)는 무시해 실제 키를 보존한다.
     from apps.tenants.crypto import encrypt_secret
     if body.llm_api_key is not None and body.llm_api_key != _KEY_MASK:
         config.llm_api_key = encrypt_secret(body.llm_api_key)
+        touched.append("llm_api_key")
     if body.embed_api_key is not None and body.embed_api_key != _KEY_MASK:
         config.embed_api_key = encrypt_secret(body.embed_api_key)
+        touched.append("embed_api_key")
     if body.ocr_api_key is not None and body.ocr_api_key != _KEY_MASK:
         config.ocr_api_key = encrypt_secret(body.ocr_api_key)
-    config.save()
+        touched.append("ocr_api_key")
+    config.save(update_fields=[*touched, "updated_at"])
     if embed_origins is not None:
         forget_tenant(config.tenant_id)
 
@@ -982,7 +1000,14 @@ def reset_tenant_key(request):
     return 200, {"new_tenant_key": new_key}
 
 
-@tenant_router.patch("/slug/", response={200: SlugIn})
+def _slug_taken_body() -> dict[str, str]:
+    """slug 중복 응답 — 가입(온보딩)과 같은 409 · ``code: "slug_taken"`` · 같은 문구(#464)."""
+    from apps.tenants.onboarding import REJECT_MESSAGES
+
+    return {"detail": REJECT_MESSAGES["slug_taken"], "code": "slug_taken"}
+
+
+@tenant_router.patch("/slug/", response={200: SlugIn, 409: dict})
 def update_slug(request, body: SlugIn):
     from ninja.errors import HttpError
     from apps.tenants.slug import is_valid_slug, normalize_slug
@@ -995,7 +1020,12 @@ def update_slug(request, body: SlugIn):
     tenant = request.auth.tenant
     # 대소문자 무시 유일성(MyStore↔mystore 충돌) — iexact로 검사.
     if Tenant.objects.filter(slug__iexact=slug).exclude(id=tenant.id).exists():
-        raise HttpError(400, "Slug already taken")
+        return 409, _slug_taken_body()
     tenant.slug = slug
-    tenant.save(update_fields=["slug"])
+    try:
+        with transaction.atomic():
+            tenant.save(update_fields=["slug"])
+    except IntegrityError:
+        # 위 검사는 iexact 라 두 요청이 겹칠 때만 닿는다 — DB 의 유일 제약(대소문자 구분)이 최종 판정(#459).
+        return 409, _slug_taken_body()
     return 200, {"slug": tenant.slug}
