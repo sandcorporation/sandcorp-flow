@@ -116,6 +116,8 @@ async def ai_classify(state: FlowState, ctx: NodeContext) -> NodeOutcome:
             update={"label": "", "fields": {f.name: None for f in config.fields}, "confidence": 0.0},
             record={"input": user_message, "output": {"label": "", "confidence": 0.0},
                     "missing": [f.name for f in config.fields],
+                    # 모델이 빈 라벨을 준 정상 결과와 가르는 표지 — 요약·시험 대화 안내가 「분류 실패」로 읽는다(#493)
+                    "failed": True, "error": type(exc).__name__,
                     "reason": f"분류 호출 실패({type(exc).__name__}) — 확신도 0으로 이어 감"},
         )
     out: dict[str, object] = {"confidence": result.confidence}

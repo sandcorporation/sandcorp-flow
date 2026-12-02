@@ -89,7 +89,7 @@ async def _preview_set_flow_embed(ctx: ToolContext, args: SetFlowEmbedArgs) -> J
 
 @register(
     "set_flow_embed",
-    "흐름의 키 주소(/chatbot/<slug>/<embed_key>/) 임베드를 켜거나 끄고, 주면 그 흐름의 허용 사이트도 바꾼다(Admin 전용, flow.deploy). "
+    "흐름의 키 주소(/chatbot/<slug>/<embed_key>/) 임베드를 켜거나 끄고, 주면 그 흐름의 허용 사이트도 바꾼다(Admin 전용). "
     "켜려면 배포한 버전이 있어야 한다(실패: not_embeddable). 기본 흐름은 끄더라도 키 주소가 열려 있다. origins는 틀리면 아무것도 안 바뀐다"
     "(실패: invalid_embed_origins). 미리보기는 현재→새 값과 「이 주소에 붙인 코드가 어떻게 되는지」(effect). "
     "인자: flow_id, enabled, origins?(빼면 그대로, []이면 비워 테넌트 목록을 따름). 실패: flow_not_found.",
@@ -143,7 +143,7 @@ async def _preview_set_default_flow(ctx: ToolContext, args: FlowArgs) -> JSONObj
 
 @register(
     "set_default_flow",
-    "기본 흐름(위젯 /chatbot/<slug>/가 도는 흐름)을 바꾼다(Admin 전용, flow.deploy). 옛 기본 흐름 해제와 새 흐름 지정이 한 번에 일어난다. "
+    "기본 흐름(위젯 /chatbot/<slug>/가 도는 흐름)을 바꾼다(Admin 전용). 옛 기본 흐름 해제와 새 흐름 지정이 한 번에 일어난다. "
     "배포한 버전이 있는 흐름만(실패: not_embeddable). 미리보기는 현재→새 기본 흐름과 「기존 주소가 어떻게 되는지」(effect). "
     "인자: flow_id. 실패: flow_not_found.",
     FlowArgs,
@@ -180,7 +180,7 @@ async def _preview_set_embed_origins(ctx: ToolContext, args: SetEmbedOriginsArgs
 
 @register(
     "set_embed_origins",
-    "테넌트의 허용 사이트 목록(기본 흐름 주소와 자기 목록이 없는 흐름의 키 주소를 붙일 수 있는 사이트)을 통째로 바꾼다(Admin 전용, flow.deploy). "
+    "테넌트의 허용 사이트 목록(기본 흐름 주소와 자기 목록이 없는 흐름의 키 주소를 붙일 수 있는 사이트)을 통째로 바꾼다(Admin 전용). "
     "비우면 어디서나 붙는다. 검증은 REST와 같다(실패: invalid_embed_origins). 미리보기는 현재→새 목록과 「붙인 코드가 어떻게 되는지」(effect). "
     "응답: {embed_origins: {before, after}}. 인자: origins(최대 20개), tenant?.",
     SetEmbedOriginsArgs,

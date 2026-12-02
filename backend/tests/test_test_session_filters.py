@@ -23,7 +23,7 @@ def test_public_message_to_a_test_session_is_404_like_a_missing_session(client, 
         "/api/chat/message", {"session_id": str(session.id), "content": "비용 우회"}, content_type="application/json"
     )
 
-    assert resp.status_code == 404 and resp.json() == {"detail": "Session not found"}
+    assert resp.status_code == 404 and resp.json() == {"detail": "상담 세션을 찾을 수 없습니다. 새로고침한 뒤 다시 시도해 주세요.", "code": "session_not_found"}
     assert not ChatMessage.objects.filter(session=session).exists()  # 처리도 저장도 하지 않는다
 
 

@@ -81,6 +81,8 @@ def lock_waiters() -> int:
     from django.db import connection
 
     with connection.cursor() as cur:
+        # 열린 트랜잭션 안에서는 pg_stat_activity 스냅샷이 처음 읽은 때로 굳는다 — 매번 비워 지금 상태를 본다.
+        cur.execute("SELECT pg_stat_clear_snapshot()")
         cur.execute(
             "SELECT count(*) FROM pg_stat_activity "
             "WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()"

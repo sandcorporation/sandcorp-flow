@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.core.db_errors import violated_constraint
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
+from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
 
 if TYPE_CHECKING:
@@ -35,6 +36,11 @@ if TYPE_CHECKING:
 type JSONObject = dict[str, JSON]
 
 EMPTY_GRAPH: JSONObject = {"nodes": [], "edges": []}
+# 새 흐름의 처음 그래프(#492) — 시작 단계 하나라 만들자마자 검증 오류가 뜨지 않는다.
+NEW_FLOW_GRAPH: JSONObject = {
+    "nodes": [{"id": "start", "kind": "start", "code": "N-01", "name": "시작", "position": {"x": 0, "y": 0}, "config": {}}],
+    "edges": [],
+}
 
 
 # ── 오류 ─────────────────────────────────────────────────────────────────────
@@ -167,14 +173,14 @@ def get_version(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, number: int) -> 
 
 
 def create_flow(tenant_id: uuid.UUID, name: str, graph: JSON | None = None) -> Flow:
-    """빈(또는 주어진) 초안으로 흐름을 만든다. 배포 중 버전은 없고 공개 흐름도 아니다."""
+    """시작 단계 하나가 든(또는 주어진) 초안으로 흐름을 만든다. 배포 중 버전은 없고 공개 흐름도 아니다."""
     name = name.strip()
     if not name:
         raise FlowServiceError("흐름 이름이 비었습니다.", code="invalid_name")
     try:
         with transaction.atomic():
             flow = Flow.objects.create(tenant_id=tenant_id, name=name)
-            FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(EMPTY_GRAPH))
+            FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(NEW_FLOW_GRAPH))
     except IntegrityError as exc:
         if violated_constraint(exc) != "flow_unique_name_per_tenant":
             raise  # 이름 유일 제약이 아닌 위반은 「이름 중복」이 아니다(#459)
@@ -437,17 +443,17 @@ def apply_ops(graph: JSON, ops: list[UpsertNode | DeleteNode | Connect | Disconn
                     existing.update(fields)
                     continue
                 if op.kind is None or op.code is None:
-                    raise PatchError(index, f"새 노드 '{op.id}'에는 kind와 code가 필요합니다.")
+                    raise PatchError(index, f"새 단계 '{op.id}'에는 kind와 code가 필요합니다.")
                 nodes.append({"id": op.id, "name": "", "position": {"x": 0, "y": 0}, "config": {}, **fields})
             case DeleteNode():
                 if op.id not in ids:
-                    raise PatchError(index, f"노드 '{op.id}'가 없습니다.")
+                    raise PatchError(index, f"단계 '{op.id}'가 없습니다.")
                 nodes = [n for n in nodes if n.get("id") != op.id]
                 edges = [e for e in edges if e.get("from") != op.id and e.get("to") != op.id]
             case Connect():
                 for end in (op.source, op.target):
                     if end not in ids:
-                        raise PatchError(index, f"노드 '{end}'가 없습니다. 먼저 upsert_node로 만드세요.")
+                        raise PatchError(index, f"단계 '{end}'가 없습니다. 먼저 upsert_node로 만드세요.")
                 edges = [e for e in edges if not (e.get("from") == op.source and _edge_handle(e) == op.handle)]
                 edge: JSONObject = {"from": op.source, "to": op.target}
                 if op.handle != DEFAULT_HANDLE:
@@ -522,7 +528,7 @@ def unsupported_node_errors(graph: JSON) -> list[FlowError]:
             errors.append(FlowError(
                 node_id if isinstance(node_id, str) else None,
                 "no_handler",
-                f"실행기에 아직 '{kind}' 노드 핸들러가 없습니다(배포·시험 불가).",
+                f"실행기에 아직 '{kind}' 단계 핸들러가 없습니다(배포·시험 불가).",
             ))
     return errors
 
@@ -575,7 +581,7 @@ def _apply_deploy(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, number: int) -
     version = get_version(tenant_id, flow_id, number)
     errors = unsupported_node_errors(version.graph)
     if errors:
-        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 노드가 있어 배포할 수 없습니다.", errors)
+        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 단계가 있어 배포할 수 없습니다.", errors)
     with transaction.atomic():
         flow = Flow.objects.select_for_update().get(pk=version.flow_id)
         flow.deployed_version = version
@@ -616,7 +622,7 @@ def submit_deploy(
     version = get_version(tenant_id, flow_id, number)
     errors = unsupported_node_errors(version.graph)
     if errors:
-        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 노드가 있어 배포를 요청할 수 없습니다.", errors)
+        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 단계가 있어 배포를 요청할 수 없습니다.", errors)
     with transaction.atomic():
         Flow.objects.select_for_update().only("id").get(pk=flow.pk)
         DeployRequest.objects.filter(flow=flow, status=DeployRequest.PENDING).update(status=DeployRequest.SUPERSEDED)
@@ -718,7 +724,7 @@ class TestTurnResult:
 
 
 TEST_VISITOR_PREFIX = "flow-test:"
-TRIAL_EXHAUSTED_NOTE = "체험 턴이 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. LLM Provider를 넣거나 체험 한도를 확인하세요."
+TRIAL_EXHAUSTED_NOTE = "체험 대화가 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. LLM Provider를 넣거나 체험 한도를 확인하세요."
 
 
 def _prepare_test_turn(
@@ -792,13 +798,20 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
     entries = (await sync_to_async(prepare)(state.get("trace", []), tenant_id=prepared.tenant_id))[0]
     trace: list[JSONObject] = [dict(e) for e in entries]  # type: ignore[misc]
     handoff = any(t["kind"] == NodeKind.HANDOFF.value for t in trace)
+    classify_failed = any(
+        t["kind"] == NodeKind.AI_CLASSIFY.value and isinstance(t.get("record"), dict) and t["record"].get("failed")
+        for t in trace
+    )
     return TestTurnResult(
         ran=True,
         reply=str(state.get("assistant_response") or ""),
         trace=trace,
         session_id=prepared.session.id,
         handoff=handoff,
-        note="사람 넘김 노드에 닿았습니다(시험이라 실제로 넘기지 않음)." if handoff else "",
+        note=(
+            "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
+            + (f" {CLASSIFY_FAILED_HANDOFF_NOTE}" if classify_failed else "")
+        ) if handoff else "",
     )
 
 

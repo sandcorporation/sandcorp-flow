@@ -121,7 +121,7 @@ def test_member_reads_but_every_write_tool_is_refused(signer: Signer) -> None:
     }
     for tool in WRITE_TOOLS:
         assert "admin_required" in err(call(token, tool, args[tool])), tool
-    assert services.flow_detail(tenant.id, flow.id).draft.graph == {"nodes": [], "edges": []}
+    assert services.flow_detail(tenant.id, flow.id).draft.graph == services.NEW_FLOW_GRAPH
     assert services.get_flow(tenant.id, flow.id).archived_at is None
 
 
@@ -137,7 +137,7 @@ def test_someone_elses_tenant_and_flow_are_not_reachable(signer: Signer) -> None
     assert "tenant_not_found" in err(call(token, "list_flows", {"tenant": "other"}))
     assert "flow_not_found" in err(call(token, "get_flow", {"flow_id": str(foreign.id)}))
     assert "flow_not_found" in err(call(token, "update_flow", {"flow_id": str(foreign.id), "ops": SIMPLE_OPS}))
-    assert services.flow_detail(other.id, foreign.id).draft.graph == {"nodes": [], "edges": []}
+    assert services.flow_detail(other.id, foreign.id).draft.graph == services.NEW_FLOW_GRAPH
 
 
 @pytest.mark.django_db

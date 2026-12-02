@@ -7,7 +7,7 @@ import uuid
 import pytest
 from django.test import Client
 
-from apps.core.retry import format_wait, retry_message
+from apps.core.retry import format_wait, format_wait_approx, retry_message
 from tests.test_onboarding import _client_for, _create, _member, clear_onboarding_rate_limit  # noqa: F401 — 픽스처
 from tests.test_public_flow import _get, planted  # noqa: F401 — 픽스처
 from tests.test_try_session_api import _session, _start
@@ -20,6 +20,13 @@ def test_wait_wording_uses_seconds_minutes_hours():
     assert format_wait(0) == "1초"  # 0 이하는 1초로 올린다
     assert retry_message(30) == "30초 뒤에 다시 시도해 주세요."
     assert retry_message(30, "너무 빠릅니다.") == "너무 빠릅니다. 30초 뒤에 다시 시도해 주세요."
+
+
+def test_approx_wait_wording_for_long_waits():
+    assert format_wait_approx(30) == "약 1분" and format_wait_approx(61) == "약 2분"
+    assert format_wait_approx(45 * 60) == "약 45분"
+    assert format_wait_approx(3600) == "약 1시간" and format_wait_approx(5 * 3600 + 12 * 60) == "약 5시간 12분"
+    assert format_wait_approx(5 * 3600 + 12 * 60 + 1) == "약 5시간 13분"  # 올림
 
 
 def _retry_header(response) -> int:
@@ -88,7 +95,12 @@ def test_try_ip_limit_429_carries_seconds_until_tomorrow():
     resp = _start(Client(), ip="192.0.2.99")
 
     assert resp.status_code == 429 and resp.json()["code"] == "try_ip_limit"
-    assert 1 <= _retry_header(resp) <= 24 * 3600
+    wait = _retry_header(resp)
+    assert 1 <= wait <= 24 * 3600
+    # 본문에도 수치 대기 시간이 있다(#491) — 「내일」 같은 어림말이 아니라 「약 N시간 M분 뒤」
+    assert resp.json()["detail"] == (
+        f"오늘 이 네트워크에서 만들 수 있는 체험을 모두 만들었어요. {format_wait_approx(wait)} 뒤에 다시 시도해 주세요."
+    )
 
 
 def test_seconds_until_next_quota_day_counts_to_local_midnight(settings):

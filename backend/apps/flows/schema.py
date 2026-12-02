@@ -454,21 +454,21 @@ def _build(data: object) -> tuple[FlowGraph | None, list[FlowError]]:
 
     for rn in raw.nodes:
         if rn.id in seen_ids:
-            errors.append(FlowError(rn.id, "duplicate_node_id", f"노드 id '{rn.id}'가 두 번 이상 쓰였습니다"))
+            errors.append(FlowError(rn.id, "duplicate_node_id", f"단계 id '{rn.id}'가 두 번 이상 쓰였습니다"))
             continue
         seen_ids.add(rn.id)
         if not CODE_RE.match(rn.code):
             errors.append(FlowError(rn.id, "invalid_code", f"N-코드 '{rn.code}'는 'N-01' 꼴이어야 합니다"))
         elif rn.code in seen_codes:
             errors.append(
-                FlowError(rn.id, "duplicate_code", f"N-코드 '{rn.code}'를 노드 '{seen_codes[rn.code]}'가 이미 씁니다")
+                FlowError(rn.id, "duplicate_code", f"N-코드 '{rn.code}'를 단계 '{seen_codes[rn.code]}'가 이미 씁니다")
             )
         else:
             seen_codes[rn.code] = rn.id
         try:
             kind = NodeKind(rn.kind)
         except ValueError:
-            errors.append(FlowError(rn.id, "unknown_kind", f"알 수 없는 노드 종류 '{rn.kind}'"))
+            errors.append(FlowError(rn.id, "unknown_kind", f"알 수 없는 단계 종류 '{rn.kind}'"))
             continue
         try:
             config = NODE_CONFIG_MODELS[kind].model_validate(rn.config)
@@ -480,7 +480,7 @@ def _build(data: object) -> tuple[FlowGraph | None, list[FlowError]]:
     known_ids = {rn.id for rn in raw.nodes}
     starts = [n for n in raw.nodes if n.kind == NodeKind.START]
     if len(starts) != 1:
-        errors.append(FlowError(None, "start_count", f"시작 노드는 정확히 하나여야 합니다(지금 {len(starts)}개)"))
+        errors.append(FlowError(None, "start_count", f"시작 단계는 정확히 하나여야 합니다(지금 {len(starts)}개)"))
 
     edges: list[Edge] = []
     used: set[tuple[str, str]] = set()
@@ -488,17 +488,17 @@ def _build(data: object) -> tuple[FlowGraph | None, list[FlowError]]:
         missing = [nid for nid in (e.source, e.target) if nid not in known_ids]
         if missing:
             owner = e.source if e.source in known_ids else None
-            errors.append(FlowError(owner, "dangling_edge", f"선 {e.source}→{e.target}이 없는 노드 {missing}를 가리킵니다"))
+            errors.append(FlowError(owner, "dangling_edge", f"선 {e.source}→{e.target}이 없는 단계 {missing}를 가리킵니다"))
             continue
         src, dst = nodes.get(e.source), nodes.get(e.target)
         if src is None or dst is None:
             continue  # 노드 자체 오류로 이미 보고됨
         if dst.kind is NodeKind.START:
-            errors.append(FlowError(e.source, "edge_into_start", "시작 노드로 들어오는 선은 둘 수 없습니다"))
+            errors.append(FlowError(e.source, "edge_into_start", "시작 단계로 들어오는 선은 둘 수 없습니다"))
             continue
         if e.handle not in src.config.handles():
             allowed = ", ".join(src.config.handles()) or "(없음)"
-            errors.append(FlowError(e.source, "unknown_handle", f"갈래 '{e.handle}'는 이 노드에 없습니다(가능: {allowed})"))
+            errors.append(FlowError(e.source, "unknown_handle", f"갈래 '{e.handle}'는 이 단계에 없습니다(가능: {allowed})"))
             continue
         if (e.source, e.handle) in used:
             errors.append(FlowError(e.source, "duplicate_handle", f"갈래 '{e.handle}'에서 선이 두 번 이상 나갑니다"))
@@ -528,7 +528,7 @@ def _reachability_errors(graph: FlowGraph, start_id: str) -> list[FlowError]:
                 seen.add(nxt)
                 stack.append(nxt)
     return [
-        FlowError(nid, "unreachable_node", "시작 노드에서 이 노드로 가는 길이 없습니다")
+        FlowError(nid, "unreachable_node", "시작 단계에서 이 단계로 가는 길이 없습니다")
         for nid in graph.nodes
         if nid not in seen
     ]
@@ -543,7 +543,7 @@ def _guardrail_errors(graph: FlowGraph) -> list[FlowError]:
         nxt = graph.nodes.get(graph.outgoing(node.id).get(DEFAULT_HANDLE, ""))
         if nxt and nxt.kind is NodeKind.GUARDRAIL and nxt.config.target == "output":  # type: ignore[attr-defined]
             errors.append(FlowError(nxt.id, "guardrail_after_await_reply",
-                                    f"'{node.id}'는 답을 보낸 뒤 턴을 끝내므로 출력 가드레일을 바로 붙일 수 없습니다(target을 input으로 하거나 await_reply를 끄세요)"))
+                                    f"'{node.id}'는 답을 보낸 뒤 대화 한 번을 끝내므로 출력 가드레일을 바로 붙일 수 없습니다(target을 input으로 하거나 await_reply를 끄세요)"))
     return errors
 
 
@@ -578,7 +578,7 @@ def _cycle_errors(graph: FlowGraph) -> list[FlowError]:
                         FlowError(
                             nxt,
                             "cycle_without_turn_boundary",
-                            "순환 " + "→".join([*cycle, nxt]) + "이 방문자 답을 기다리는 노드"
+                            "순환 " + "→".join([*cycle, nxt]) + "이 방문자 답을 기다리는 단계"
                             "(await_reply가 켜진 AI 답변)를 지나지 않습니다",
                         )
                     )

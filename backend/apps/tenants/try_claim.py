@@ -61,7 +61,13 @@ def claim(raw_token: str | None, membership: Membership | None) -> Claimed:
             raise TryRefused(_SESSION_GONE, code=NO_SESSION)
         source = Flow.objects.get(pk=session.flow_id, tenant_id=session.tenant_id)
         graph = FlowDraft.objects.get(flow=source).graph
+        # 흐름이 하나도 없는 새 조직(시드 없이 만든 옮기기 조직, #494)이면 옮긴 흐름이 기본 흐름(공개 주소)이 된다.
+        # 이미 흐름이 있는 조직은 기본 흐름을 바꾸지 않는다. 배포 전이면 공개 주소는 「아직 준비 중」으로 닫힌다(#463).
+        is_first_flow = not Flow.objects.filter(tenant_id=membership.tenant_id, archived_at__isnull=True).exists()
         flow = services.create_flow(membership.tenant_id, _free_name(membership.tenant_id, source.name), graph)
+        if is_first_flow:
+            Flow.objects.filter(pk=flow.pk).update(is_public=True)
+            flow.is_public = True
         try_tenant.delete_try_tenant(session.tenant_id)
     return Claimed(membership.tenant_id, flow.id, flow.name)
 

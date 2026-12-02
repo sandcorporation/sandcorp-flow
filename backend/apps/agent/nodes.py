@@ -259,13 +259,22 @@ async def _emit(state: dict, sid: str, text: str) -> None:
         await apublish_token(sid, text)
 
 
+async def session_ended(sid: str) -> bool:
+    """상담이 이미 끝났는가(``ended_at``, #488) — 끝난 세션에는 AI 답을 더 내지 않는다."""
+    from apps.chat.models import ChatSession
+
+    return await ChatSession.objects.filter(id=sid, ended_at__isnull=False).aexists()
+
+
 async def _emit_done(state: dict, sid: str) -> None:
-    if not state.get("hold_stream"):
+    if not state.get("hold_stream") and not await session_ended(sid):
         await apublish_done(sid)
 
 
 async def publish_answer(sid: str, text: str) -> None:
-    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다."""
+    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다. 끝난 상담이면 내지 않는다(#488)."""
+    if await session_ended(sid):
+        return
     await apublish_token(sid, text)
     await apublish_done(sid)
 
@@ -387,6 +396,9 @@ def _create_escalation_sync(state: dict) -> dict:
         # 잠금 순서(#382): 세션 먼저 — takeover·수락·끝내기와 직렬화. 이미 활성 넘김이 있으면
         # (AI 턴 도중 상담원이 넘겨받음 등) 새로 만들지 않는다 — 활성 넘김은 세션당 하나.
         session = lock_session(state["session_id"])
+        if session is not None and session.ended_at is not None:
+            # 끝낸 상담(#488) — 늦게 도착한 AI 턴은 답도 넘김도 남기지 않는다. 대화 기록(messages)만 잇는다.
+            return {"messages": _turn_messages(state, response), **_clear_transient()}
         active = active_escalation(session) if session is not None else None
         if response and session is not None:
             ChatMessage.objects.create(
@@ -432,16 +444,24 @@ async def create_escalation_node(state: dict) -> dict:
 
 
 def _save_messages_sync(state: dict) -> dict:
+    from django.db import transaction
     from apps.chat.models import ChatSession, ChatMessage
     from apps.memory.tasks import schedule_memory_extraction
 
     try:
-        session = ChatSession.objects.get(id=state["session_id"])
-        ChatMessage.objects.create(
-            session=session,
-            role=ChatMessage.ROLE_ASSISTANT,
-            content=state["assistant_response"],
-        )
+        # 끝내기와 같은 세션 잠금 안에서 ended_at 을 본다(#488) — 끝난 뒤에는 AI 말을 저장하지 않는다.
+        with transaction.atomic():
+            session = ChatSession.objects.select_for_update().get(id=state["session_id"])
+            if session.ended_at is not None:
+                return {
+                    "messages": [{"role": "user", "content": state["user_message"]}],
+                    **_clear_transient(),
+                }
+            ChatMessage.objects.create(
+                session=session,
+                role=ChatMessage.ROLE_ASSISTANT,
+                content=state["assistant_response"],
+            )
         if not session.is_test:  # 시험 한 턴(#76)은 방문자 메모리를 만들지 않는다
             schedule_memory_extraction.delay(
                 str(session.tenant_id),
