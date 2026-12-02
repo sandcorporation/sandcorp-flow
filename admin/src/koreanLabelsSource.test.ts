@@ -14,6 +14,11 @@ const SRC = fileURLToPath(new URL('.', import.meta.url))
 const WIDGET_SRC = join(SRC, '..', '..', 'widget', 'src')
 const FORBIDDEN = /\b(Visitors|Zoom In|Zoom Out|Fit View|Control Panel|Mini Map|USD)\b/
 /**
+ * 개발 낱말(#526): 「Provider」「Embedding」「slug」「hash」는 한글 글 속에 섞이거나 JSX 글(화면에 그대로 보이는 글)로 나올 때만 본다 —
+ * 식별자·`id`·쿼리 인자(`?slug=`·`get('hash')`)로 쓰는 문자열은 한글이 없어 넘긴다. 화면 낱말은 「연결 서비스」·「공개 주소」·「지식 등록」 같은 말로 쓴다.
+ */
+const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash)(?![\w-])/i
+/**
  * 낱말표(#481, CONTEXT.md 「화면 낱말」): 옛 낱말은 보이는 글에 없다. 테넌트→조직 · 노드→단계 · 턴→대화 한 번 · 임베드→사이트에 붙이기 ·
  * HITL→사람 상담 · 웹훅→알림 주소 · Operator→운영자. 영어(Operator·Tenant)는 글 속 낱말일 때만 본다(경로·식별자는 넘긴다).
  * 검사 대상은 admin 소스와 위젯·랜딩(`widget/src`)이다 — 랜딩·개인정보처리방침의 「노드」「HITL」이 빠져나갔던 탓(#515). 면제 파일은 없다.
@@ -38,14 +43,15 @@ function sources(dir: string): string[] {
 export function englishInVisibleText(fileName: string, code: string): string[] {
   const file = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const found: string[] = []
-  const report = (n: ts.Node, text: string) => {
-    const m = FORBIDDEN.exec(text)
-    if (m) found.push(`${fileName}:${file.getLineAndCharacterOfPosition(n.getStart()).line + 1} ${m[0]}`)
-    else if (hasOldWord(text)) found.push(`${fileName}:${file.getLineAndCharacterOfPosition(n.getStart()).line + 1} 옛 낱말 「${text.trim().slice(0, 30)}」`)
+  const lineOf = (n: ts.Node) => file.getLineAndCharacterOfPosition(n.getStart()).line + 1
+  const report = (n: ts.Node, text: string, jsx = false) => {
+    const m = FORBIDDEN.exec(text) ?? (jsx || /[가-힣]/.test(text) ? DEV_WORDS.exec(text) : null)
+    if (m) found.push(`${fileName}:${lineOf(n)} ${m[0]}`)
+    else if (hasOldWord(text)) found.push(`${fileName}:${lineOf(n)} 옛 낱말 「${text.trim().slice(0, 30)}」`)
   }
   const visit = (n: ts.Node) => {
     if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return // 경로 문자열
-    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isJsxText(n)) report(n, n.text ?? n.getText())
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isJsxText(n)) report(n, n.text ?? n.getText(), ts.isJsxText(n))
     if (ts.isTemplateExpression(n)) report(n, [n.head.text, ...n.templateSpans.map((s) => s.literal.text)].join(' '))
     ts.forEachChild(n, visit)
   }
@@ -68,10 +74,19 @@ describe('보이는 글에 영어가 섞이지 않는다(소스)', () => {
       "const g = ['/operator/tenants', 'OperatorLogin']",
       "const h = 'Operator 로그인'",
       "const i = '조직 · 단계 · 사람 상담'",
+      'const j = <th>Provider</th>',
+      "const k = 'Embedding 모델을 고르세요'",
+      "const l = '공개 주소(slug)'",
+      "const m = '?hash=값을 붙인다'",
+      "const n = new URLSearchParams(q).get('hash')",
+      "const o = <input id=\"org-slug\" name=\"slug\" />",
+      "const p = `${API}/api/chat/stream?slug=${s}&hash=${h}`",
+      "const q = <p>임베딩 모델</p>",
     ].join('\n')
     expect(englishInVisibleText('a.tsx', code)).toEqual([
       'a.tsx:1 Visitors', 'a.tsx:2 USD', 'a.tsx:3 Zoom In',
       'a.tsx:8 옛 낱말 「테넌트 목록」', 'a.tsx:9 옛 낱말 「노드를 고르세요」', 'a.tsx:11 옛 낱말 「Operator 로그인」',
+      'a.tsx:13 Provider', 'a.tsx:14 Embedding', 'a.tsx:15 slug', 'a.tsx:16 hash',
     ])
   })
 

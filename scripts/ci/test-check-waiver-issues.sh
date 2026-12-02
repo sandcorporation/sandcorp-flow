@@ -32,6 +32,10 @@ mk closed 'load().catch(() => {}) // failure-ok: 잠깐 둔다 (#200)' ''
 expect '주석의 닫힌 이슈 번호는 실패' 1 run closed
 mk closed-list 'load()' '100, 200'
 expect 'DEFERRED_WAIVERS 의 닫힌 이슈 번호는 실패' 1 run closed-list
+mk block-closed 'load().catch(() => {}) /* failure-ok: 잠깐 둔다 (#200) */' ''
+expect '블록 주석 면제의 닫힌 이슈 번호는 실패' 1 run block-closed
+mk block-open 'load().catch(() => {}) /* failure-ok: 잠깐 둔다 (#100) */' '100'
+expect '블록 주석 면제의 열린 이슈 번호는 통과' 0 run block-open
 mk unknown 'load().catch(() => {}) // failure-ok: 잠깐 둔다 (#999)' ''
 expect '상태를 못 읽는 번호는 실패' 1 run unknown
 expect 'gh 가 없고 require 면 실패' 1 env WAIVER_ISSUES=require ROOT="$tmp/open" GH="$tmp/nogh" bash scripts/ci/check-waiver-issues.sh
