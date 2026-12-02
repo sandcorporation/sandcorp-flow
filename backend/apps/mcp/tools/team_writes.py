@@ -1,7 +1,7 @@
-"""팀 쓰기 도구(#215, 우산 #207) — 역할 변경·비활성화·초대 취소. 모두 Admin(`agents.manage`)·`flow.admin`·2단계.
+"""팀 쓰기 도구(#215, 우산 #207) — 역할 변경·비활성화·초대 취소. 모두 관리자(`agents.manage`)·`flow.admin`·2단계.
 
-규칙은 HTTP 핸들러와 같은 서비스(`apps.tenants.members`)를 쓴다 — 마지막 Admin 보호는 미리보기에서부터 거부한다.
-**초대 만들기는 MCP에 없다**(초대 링크가 대화 기록에 남지 않게, Admin 화면에서). 응답 어디에도 초대 토큰·링크가 없다.
+규칙은 HTTP 핸들러와 같은 서비스(`apps.tenants.members`)를 쓴다 — 마지막 관리자 보호는 미리보기에서부터 거부한다.
+**초대 만들기는 MCP에 없다**(초대 링크가 대화 기록에 남지 않게, 관리 콘솔에서). 응답 어디에도 초대 토큰·링크가 없다.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _as_uuid(value: str) -> uuid.UUID | None:
 
 
 def _member(ctx: ToolContext, member_id: str) -> Membership:
-    """내 테넌트의 멤버십(남의 테넌트·없는 id·형식 오류는 같은 `member_not_found`)."""
+    """내 조직의 멤버십(남의 조직·없는 id·형식 오류는 같은 `member_not_found`)."""
     wanted = _as_uuid(member_id)
     member = (
         Membership.objects.select_related("user").filter(id=wanted, tenant_id=ctx.require_membership().tenant_id).first()
@@ -80,7 +80,7 @@ async def _preview_role(ctx: ToolContext, args: RoleArgs) -> JSONObject:
         if member.role == args.role:
             out["no_change"] = True
         if member.id == caller.id and args.role == Membership.ROLE_MEMBER:
-            out["warning"] = "내 자신을 Member로 강등합니다. 이후 이 연결에서 Admin 도구(팀·설정·배포 승인 등)를 쓸 수 없고, 되돌리려면 다른 Admin이 필요합니다."
+            out["warning"] = "내 자신을 팀원으로 강등합니다. 이후 이 연결에서 관리자 도구(팀·설정·배포 승인 등)를 쓸 수 없고, 되돌리려면 다른 관리자가 필요합니다."
         return out
 
     return await sync_to_async(load)()
@@ -88,8 +88,8 @@ async def _preview_role(ctx: ToolContext, args: RoleArgs) -> JSONObject:
 
 @register(
     "change_member_role",
-    "팀원의 역할을 admin 또는 member로 바꾼다(Admin만). 미리보기는 대상 이름·이메일·현재 역할→새 역할이고, 자기 자신을 강등하면 `warning`이 붙는다. "
-    "마지막 활성 Admin은 강등할 수 없다(미리보기에서부터 거부). 인자: member_id, role. "
+    "팀원의 역할을 admin 또는 member로 바꾼다. 미리보기는 대상 이름·이메일·현재 역할→새 역할이고, 자기 자신을 강등하면 `warning`이 붙는다. "
+    "마지막 활성 관리자는 강등할 수 없다(미리보기에서부터 거부). 인자: member_id, role. "
     "실패: member_not_found·last_admin·admin_required.",
     RoleArgs,
     scope="flow.admin",
@@ -135,8 +135,8 @@ async def _preview_deactivate(ctx: ToolContext, args: MemberArgs) -> JSONObject:
 
 @register(
     "deactivate_member",
-    "팀원을 비활성화한다(Admin만). 즉시 로그인 세션과 MCP 접근이 끊긴다. 미리보기는 대상과 그 효과(자기 자신이면 `warning`). "
-    "마지막 활성 Admin은 비활성화할 수 없다(미리보기에서부터 거부). 인자: member_id. 실패: member_not_found·last_admin·admin_required.",
+    "팀원을 비활성화한다. 즉시 로그인 세션과 MCP 접근이 끊긴다. 미리보기는 대상과 그 효과(자기 자신이면 `warning`). "
+    "마지막 활성 관리자는 비활성화할 수 없다(미리보기에서부터 거부). 인자: member_id. 실패: member_not_found·last_admin·admin_required.",
     MemberArgs,
     scope="flow.admin",
     permission=AGENTS_MANAGE,
@@ -186,8 +186,8 @@ async def _preview_cancel(ctx: ToolContext, args: InviteArgs) -> JSONObject:
 
 @register(
     "cancel_invite",
-    "아직 취소되지 않은 팀원 초대를 취소한다(Admin만). 미리보기는 역할·만료·만든 시각만 — 초대 토큰·링크는 어떤 응답에도 없다. "
-    "초대를 새로 만드는 도구는 없다(Admin 화면에서). 인자: invite_id. 실패: invite_not_found·admin_required.",
+    "아직 취소되지 않은 팀원 초대를 취소한다. 미리보기는 역할·만료·만든 시각만 — 초대 토큰·링크는 어떤 응답에도 없다. "
+    "초대를 새로 만드는 도구는 없다(관리 콘솔에서). 인자: invite_id. 실패: invite_not_found·admin_required.",
     InviteArgs,
     scope="flow.admin",
     permission=AGENTS_MANAGE,

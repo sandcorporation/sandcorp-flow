@@ -1,6 +1,6 @@
 """지식 읽기 도구(#77, 스펙 #74 결정 6·7) — ``list_documents``·``search_knowledge``.
 
-테넌트 API와 같은 쿼리를 ``apps/rag/services.py``에서 가져다 쓴다. 응답은 쪽(커서)과 상한으로 자른다.
+조직 API와 같은 쿼리를 ``apps/rag/services.py``에서 가져다 쓴다. 응답은 쪽(커서)과 상한으로 자른다.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def _clip(text: str | None) -> str | None:
 
 @register(
     "list_documents",
-    "테넌트 지식 문서 목록(오래된 순): id·이름·종류·상태(pending|processing|ready|failed)·오류·갱신 시각, "
+    "조직 지식 문서 목록(오래된 순): id·이름·종류·상태(pending|processing|ready|failed)·오류·갱신 시각, "
     "그리고 지식그래프 신선도 graph_freshness(fresh|stale|rebuilding). 인자: limit?, cursor?(next_cursor). "
     "다음 쪽이 있으면 next_cursor가 문자열, 없으면 null.",
     ListDocumentsArgs,
