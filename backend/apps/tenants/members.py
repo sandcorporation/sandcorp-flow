@@ -26,6 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.tenants.models import Membership, Operator, Tenant, TenantInvite, User
+from apps.tenants.permissions import AGENTS_MANAGE, has_permission
 from apps.tenants.refresh_tokens import revoke_all
 
 if TYPE_CHECKING:
@@ -238,9 +239,14 @@ def forget_user(iss: str, sub: str) -> bool:
     return deleted > 0
 
 
-def member_label(user: User) -> str:
-    """사람에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460)."""
-    return user.name or user.email or f"계정 …{user.sub[-6:]}"
+def member_label(user: User, viewer: Membership | Tenant | None) -> str:
+    """``viewer`` 에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460).
+
+    이메일은 팀원 목록과 같이 팀원 관리 권한이 있는 사람과 본인에게만 보인다(#593·#626). 나머지와 보는 사람이 없는 응답은 계정 꼬리표.
+    """
+    own = isinstance(viewer, Membership) and viewer.user_id == user.pk
+    email = user.email if own or has_permission(viewer, AGENTS_MANAGE) else None
+    return user.name or email or f"계정 …{user.sub[-6:]}"
 
 
 class MemberRuleError(Exception):

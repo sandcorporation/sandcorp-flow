@@ -230,19 +230,19 @@ def _draft_out(result: services.DraftResult) -> dict[str, object]:
 SEED_CREATOR = "시스템(기본 흐름)"  # 만든 이 없는 v1은 기본 흐름 시드(온보딩·마이그레이션)가 만든 것
 
 
-def _version_out(version: FlowVersion, deployed_id: uuid.UUID | None) -> dict[str, object]:
+def _version_out(version: FlowVersion, deployed_id: uuid.UUID | None, viewer: Membership | Tenant | None) -> dict[str, object]:
     creator = version.created_by
     return {
         "number": version.number,
         "note": version.note,
         "hash": version.hash,
         "created_at": version.created_at,
-        "created_by_name": member_label(creator) if creator else (SEED_CREATOR if version.number == 1 else None),
+        "created_by_name": member_label(creator, viewer) if creator else (SEED_CREATOR if version.number == 1 else None),
         "deployed": version.pk == deployed_id,
     }
 
 
-def _request_out(req: DeployRequest) -> dict[str, object]:
+def _request_out(req: DeployRequest, viewer: Membership | Tenant | None) -> dict[str, object]:
     return {
         "id": str(req.id),
         "flow_id": str(req.flow_id),
@@ -250,8 +250,8 @@ def _request_out(req: DeployRequest) -> dict[str, object]:
         "version": req.version.number,
         "status": req.status,
         "requested_by_id": str(req.requested_by_id) if req.requested_by_id else None,
-        "requested_by_name": member_label(req.requested_by) if req.requested_by else None,
-        "decided_by_name": member_label(req.decided_by) if req.decided_by else None,
+        "requested_by_name": member_label(req.requested_by, viewer) if req.requested_by else None,
+        "decided_by_name": member_label(req.decided_by, viewer) if req.decided_by else None,
         "decided_at": req.decided_at,
         "decision_note": req.decision_note,
         "created_at": req.created_at,
@@ -303,11 +303,14 @@ def flows_get(request, flow_id: str):
     # 대기 중인 배포 요청의 요청자·버전·시각은 승인 권한이 있는 사람만 본다 — 요청 목록 API 와 같다(#371, #462).
     # 나머지는 ``flow.has_pending_request`` 배지만 받는다.
     return flow_detail_body(
-        _tenant_id(request.auth), flow_id, show_pending_request=has_permission(request.auth, DEPLOY_REQUEST_LIST_PERMISSION)
+        _tenant_id(request.auth), flow_id, viewer=request.auth,
+        show_pending_request=has_permission(request.auth, DEPLOY_REQUEST_LIST_PERMISSION),
     )
 
 
-def flow_detail_body(tenant_id: uuid.UUID, flow_id: str, *, show_pending_request: bool = True) -> dict[str, object]:
+def flow_detail_body(
+    tenant_id: uuid.UUID, flow_id: str, *, viewer: Membership | Tenant | None, show_pending_request: bool = True
+) -> dict[str, object]:
     """``FlowDetailOut`` 본문 — 편집기와 체험(``apps.tenants.try_api``)이 같이 쓴다.
     ``show_pending_request`` 가 거짓이면 ``pending_request`` 는 비우고 ``flow.has_pending_request`` 만 남긴다."""
     detail = services.flow_detail(tenant_id, flow_id)
@@ -317,8 +320,8 @@ def flow_detail_body(tenant_id: uuid.UUID, flow_id: str, *, show_pending_request
     return {
         "flow": _flow_out(detail.flow, pending is not None),
         "draft": _draft_out(detail.draft),
-        "versions": [_version_out(v, deployed_id) for v in versions],
-        "pending_request": _request_out(pending) if pending and show_pending_request else None,
+        "versions": [_version_out(v, deployed_id, viewer) for v in versions],
+        "pending_request": _request_out(pending, viewer) if pending and show_pending_request else None,
     }
 
 
@@ -389,7 +392,7 @@ def flows_list_versions(request, flow_id: str):
     tenant_id = _tenant_id(request.auth)
     flow = services.get_flow(tenant_id, flow_id)
     versions = FlowVersion.objects.for_tenant(tenant_id).filter(flow=flow).select_related("created_by").order_by("number")
-    return [_version_out(v, flow.deployed_version_id) for v in versions]
+    return [_version_out(v, flow.deployed_version_id, request.auth) for v in versions]
 
 
 @flow_router.get("/{flow_id}/versions/{number}/", response=VersionDetailOut)
@@ -397,7 +400,7 @@ def flows_get_version(request, flow_id: str, number: int):
     tenant_id = _tenant_id(request.auth)
     flow = services.get_flow(tenant_id, flow_id)
     version = services.get_version(tenant_id, flow_id, number)
-    return {**_version_out(version, flow.deployed_version_id), "graph": version.graph}
+    return {**_version_out(version, flow.deployed_version_id, request.auth), "graph": version.graph}
 
 
 @flow_router.post("/{flow_id}/versions/", response={200: SaveVersionOut, 201: SaveVersionOut})
@@ -407,7 +410,7 @@ def flows_save_version(request, flow_id: str, body: SaveVersionIn):
     tenant_id = _tenant_id(request.auth)
     result = services.save_version(tenant_id, flow_id, created_by_id=_user_id(request.auth), note=body.note)
     flow = services.get_flow(tenant_id, flow_id)
-    payload = {"version": _version_out(result.version, flow.deployed_version_id), "created": result.created}
+    payload = {"version": _version_out(result.version, flow.deployed_version_id, request.auth), "created": result.created}
     return (201 if result.created else 200), payload
 
 
@@ -420,7 +423,7 @@ def flows_deploy(request, flow_id: str, body: DeployIn):
     payload = {
         "deployed": outcome.deployed,
         "flow": _flow_out(outcome.flow, outcome.request is not None),
-        "request": _request_out(_deploy_request(tenant_id, outcome.request.pk)) if outcome.request else None,
+        "request": _request_out(_deploy_request(tenant_id, outcome.request.pk), request.auth) if outcome.request else None,
     }
     return (200 if outcome.deployed else 202), payload
 
@@ -444,14 +447,14 @@ DEPLOY_REQUEST_LIST_PERMISSION = FLOW_APPROVE
 def deploy_requests_list(request, status: Literal["pending", "approved", "rejected", "superseded"] | None = None):
     """배포 요청 목록(최신순). 승인 권한(flow.approve)이 없으면 403 — Member는 흐름 행의 ``has_pending_request``로 본다."""
     require_permission(request.auth, DEPLOY_REQUEST_LIST_PERMISSION)
-    return deploy_request_rows(_tenant_id(request.auth), status)
+    return deploy_request_rows(_tenant_id(request.auth), request.auth, status)
 
 
-def deploy_request_rows(tenant_id: uuid.UUID, status: str | None = None) -> list[dict[str, object]]:
+def deploy_request_rows(tenant_id: uuid.UUID, viewer: Membership | Tenant, status: str | None = None) -> list[dict[str, object]]:
     """테넌트의 배포 요청(최신순). 배포 요청 화면 API와 MCP `list_deploy_requests`가 같이 쓴다."""
     ids = [r.pk for r in services.list_deploy_requests(tenant_id, status=status)]
     reqs = DeployRequest.objects.select_related("flow", "version", "requested_by", "decided_by").filter(pk__in=ids)
-    return [_request_out(r) for r in reqs.order_by("-created_at")]
+    return [_request_out(r, viewer) for r in reqs.order_by("-created_at")]
 
 
 def _decide(request, request_id: str, body: DecisionIn, *, approve: bool) -> dict[str, object]:
@@ -459,7 +462,7 @@ def _decide(request, request_id: str, body: DecisionIn, *, approve: bool) -> dic
     tenant_id = _tenant_id(request.auth)
     decide = services.approve_deploy_request if approve else services.reject_deploy_request
     done = decide(tenant_id, request_id, decided_by_id=_user_id(request.auth), note=body.note)
-    return _request_out(_deploy_request(tenant_id, done.pk))
+    return _request_out(_deploy_request(tenant_id, done.pk), request.auth)
 
 
 @deploy_request_router.post("/{request_id}/approve/", response=DeployRequestOut)

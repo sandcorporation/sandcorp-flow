@@ -26,7 +26,7 @@ from apps.tenants import tenant_secrets as secrets_service
 from apps.tenants.api import _config_out, _invite_out, _member_out
 from apps.tenants.members import pending_invites
 from apps.tenants.models import Membership
-from apps.tenants.permissions import AGENTS_MANAGE
+from apps.tenants.permissions import AGENTS_MANAGE, SETTINGS_ACCESS
 from apps.usage.api import tenant_usage_report
 
 
@@ -76,10 +76,10 @@ def settings_view(config_out: dict[str, JSON]) -> JSONObject:
     "get_settings",
     "조직 설정(비밀 제외): 시스템 프롬프트·상담 문구·주제 범위·사람 넘김(hitl_*)·본인 확인·배포 승인 필요·공개 흐름 보기, 위젯을 붙일 수 있는 사이트(embed_origins), "
     "providers{llm|embed|ocr: provider_type·model·api_key_set}, webhook{webhook_set·webhook_type}. "
-    "API 키 값·base_url·알림 주소·TENANT_KEY는 주지 않는다(설정 여부 bool만). 인자: tenant?.",
+    "API 키 값·base_url·알림 주소·TENANT_KEY는 주지 않는다(설정 여부 bool만). 인자: tenant?. 실패: admin_required.",
     TenantArgs,
     scope="flow.read",
-    permission=None,
+    permission=SETTINGS_ACCESS,  # HTTP 설정 화면과 같은 비트(#611·#626). 일반 설정 쓰기(update_settings)는 팀원도 한다
     idempotent=True,
 )
 async def get_settings(ctx: ToolContext, args: TenantArgs) -> JSONObject:
@@ -93,10 +93,10 @@ async def get_settings(ctx: ToolContext, args: TenantArgs) -> JSONObject:
 @register(
     "list_members",
     "팀원 목록(만든 순): id·이름·이메일·역할(admin|member)·활성 여부(is_active). 인자: tenant?, limit?, cursor?(next_cursor). "
-    "실패: invalid_cursor.",
+    "실패: admin_required, invalid_cursor.",
     PageArgs,
     scope="flow.read",
-    permission=None,
+    permission=AGENTS_MANAGE,  # HTTP 팀원 화면과 같은 비트(#611·#626)
     idempotent=True,
 )
 async def list_members(ctx: ToolContext, args: PageArgs) -> JSONObject:
@@ -211,8 +211,8 @@ class ListDeployRequestsArgs(PageArgs):
     idempotent=True,
 )
 async def list_deploy_requests(ctx: ToolContext, args: ListDeployRequestsArgs) -> JSONObject:
-    tenant_id = ctx.require_membership().tenant_id
-    rows = await sync_to_async(lambda: jsonable(deploy_request_rows(tenant_id, args.status)))()
+    membership = ctx.require_membership()
+    rows = await sync_to_async(lambda: jsonable(deploy_request_rows(membership.tenant_id, membership, args.status)))()
     assert isinstance(rows, list)
     page, next_cursor = page_of(rows, args.cursor, args.limit)
     return {"deploy_requests": page, "next_cursor": next_cursor}
