@@ -12,6 +12,7 @@ import { fieldErrors } from '@/lib/nodeForm'
 import FlowCanvas from './FlowCanvas'
 import VersionsPanel from './VersionsPanel'
 import type { Me } from './DeployRequestCard'
+import { useVersionJobs } from '@/lib/useVersionJobs'
 import NodeConfigForm from './NodeConfigForm'
 import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
@@ -62,7 +63,7 @@ export default function FlowEditorPage() {
   // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터. 체험에서 옮겨 온 흐름(?claimed=1)은 시험 대화부터 — 가입 직후 바로 확인해 보게(#577).
   const firstTab = searchParams.get('claimed') === '1' ? 'test' : backend.firstTab
   const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && firstTab ? firstTab : 'config')
-  const [versionsBusy, setVersionsBusy] = useState(false) // 버전 패널이 저장·배포 중 — 머리 「배포」도 잠근다(#602)
+  const versionJobs = useVersionJobs(pendingRequest) // 버전 저장·배포 진행 상태 — 버전 패널(폰 시트)보다 오래 산다(#632). 머리 「배포」도 같이 잠근다(#602)
   const [deployWanted, setDeployWanted] = useState(false) // 머리 「배포」를 눌렀다 — 버전 패널이 받아 저장·확인창으로 이어 간다
   const deployOpener = useRef<HTMLElement | null>(null)
   const [sheet, setSheet] = useState<'config' | 'test' | 'log' | 'versions' | null>(null)
@@ -219,7 +220,7 @@ export default function FlowEditorPage() {
     <VersionsPanel
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
       requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns}
-      deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener} onBusy={setVersionsBusy}
+      deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener} jobs={versionJobs}
       onOpenStep={openStep}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
@@ -308,7 +309,7 @@ export default function FlowEditorPage() {
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.versionsPanel && isAdmin && !viewing && (
-          <Button type="button" size="sm" className="h-7" aria-disabled={versionsBusy || undefined} onClick={(e) => { if (versionsBusy) return; deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
+          <Button type="button" size="sm" className="h-7" aria-disabled={versionJobs.busy || undefined} onClick={(e) => { if (versionJobs.busy) return; deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
             <Rocket className="h-4 w-4" />배포
           </Button>
         )}

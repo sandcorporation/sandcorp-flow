@@ -26,7 +26,9 @@ export function fakeFlowsApi(opts: {
   /** PUT /flows/{id}/embed-origins/ 가 돌려줄 상태(기본 200). 400이면 {detail, code:'invalid_embed_origins'}. 200이면 본문 origins를 소문자로 맞춰 돌려준다. */
   originsStatus?: number
   /** 버전 저장(versions)·배포(deploy) 응답을 이 Promise 가 풀릴 때까지 붙잡는다 — 처리 중에 다시 눌러도 요청이 하나인지 본다(#602). */
-  gate?: { versions?: Promise<void>; deploy?: Promise<void> }
+  gate?: { versions?: Promise<void>; deploy?: Promise<void>; decide?: Promise<void> }
+  /** 이 동작의 첫 요청만 500 으로 실패한다(gate 뒤) — 실패한 뒤 다시 시도할 수 있는지 본다(#632). */
+  failOnce?: ('versions' | 'deploy' | 'decide')[]
   /** true면 버전 저장이 「마지막 버전과 같음」(created:false)으로 새 버전을 만들지 않는다. */
   duplicateVersion?: boolean
   trial?: { state: string; remaining: number; limit: number } | (() => { state: string; remaining: number; limit: number })  // 함수면 호출할 때마다 계산(턴 뒤 감소 흉내)
@@ -55,6 +57,7 @@ export function fakeFlowsApi(opts: {
   }
 }) {
   const calls: Call[] = []
+  const toFail = new Set(opts.failOnce ?? [])
   const state = { errors: opts.errors ?? [] }
   const ME_ID = 'u-me' // 로그인한 사람(User) id
   const json = (status: number, body: unknown) =>
@@ -147,6 +150,7 @@ export function fakeFlowsApi(opts: {
     }
     if (method === 'POST' && path.endsWith('/versions/')) {
       if (opts.gate?.versions) await opts.gate.versions
+      if (toFail.delete('versions')) return json(500, { detail: 'boom' })
       if (state.errors.length) return json(422, { detail: '초안에 오류가 있어 저장할 수 없습니다.', code: 'invalid_flow', errors: state.errors })
       if (opts.duplicateVersion) return json(200, { created: false, version: versionOut(versions[versions.length - 1]) })
       const v: FakeVersion = { number: versions.length + 1, note: body?.note ?? '', created_by_name: opts.me?.name ?? '나', created_at: '2026-10-02T10:00:00Z' }
@@ -155,6 +159,7 @@ export function fakeFlowsApi(opts: {
     }
     if (method === 'POST' && path.endsWith('/deploy/')) {
       if (opts.gate?.deploy) await opts.gate.deploy
+      if (toFail.delete('deploy')) return json(500, { detail: 'boom' })
       if (opts.requiresApproval) {
         const r = newRequest(body.version)
         if (st.pending) st.pending.status = 'superseded'
@@ -178,6 +183,8 @@ export function fakeFlowsApi(opts: {
     }
     m = path.match(/\/deploy-requests\/([^/]+)\/(approve|reject)\/$/)
     if (m && method === 'POST') {
+      if (opts.gate?.decide) await opts.gate.decide
+      if (toFail.delete('decide')) return json(500, { detail: 'boom' })
       const r = st.requests.find((x) => x.id === m![1])
       if (!r) return json(404, { detail: '없는 요청' })
       if (r.status !== 'pending') return json(409, { detail: '이미 처리된 요청입니다.', code: 'request_not_pending' })
