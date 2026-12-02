@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ClaimError, claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
+import { claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
 import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
+
+const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하고 다시 시도하세요.'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
 import { tenantMark } from '@/lib/tenantMark'
@@ -46,7 +48,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
   }
 
   const afterCreate = async (who: string) => {
-    try { await moveNow(who) } catch (e) { setOrphan(who); setError(e instanceof ClaimError ? e.message : String(e)) }
+    try { await moveNow(who) } catch (e) { setOrphan(who); setError(failureMessage(e, CLAIM_FAILED)) }
   }
 
   const addToExisting = async (who: string) => {
@@ -55,7 +57,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
       await selectTenant(picked)
       await moveNow(who)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '흐름을 옮기지 못했습니다. 다시 시도하세요.')
+      setError(failureMessage(e, CLAIM_FAILED))
     } finally { setBusy(false) }
   }
 

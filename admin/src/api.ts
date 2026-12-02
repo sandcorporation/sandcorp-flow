@@ -253,11 +253,19 @@ export async function updateTenantConfig(data: any) {
 export async function quickSetupOpenAI(apiKey: string) {
   return (await appsTenantsApiProviderQuickSetup({ api_key: apiKey })).data
 }
+/** slug 저장. 400(형식·중복·예약어)만 그 이유를 한국어로 말하는 Error 로 바꾼다. 그 밖(응답 없음·5xx·401·403)은 그대로 던져
+ *  화면이 `failureMessage` 로 일반 문구를 보이게 한다 — 연결 실패를 「형식·중복 확인」으로 안내하지 않는다(#474). */
 export async function updateTenantSlug(slug: string) {
   try {
     return (await appsTenantsApiUpdateSlug({ slug })).data
   } catch (e) {
-    throw new Error('slug 저장 실패 (형식·중복·예약어 확인)')
+    if (e instanceof HttpError && e.status === 400) {
+      const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
+      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소(slug)입니다. 다른 주소를 입력하세요.')
+      if (/format/i.test(detail)) throw new Error('주소(slug) 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
+      throw new Error('주소(slug)를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
+    }
+    throw e
   }
 }
 export async function resetTenantKey() {

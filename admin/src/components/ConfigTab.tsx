@@ -18,7 +18,7 @@ import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
-import { LOAD_FAILED, failureMessage, settle } from '../lib/failure'
+import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
@@ -124,7 +124,10 @@ export default function ConfigTab() {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
       setConfig(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
       setOneShotKey('')
-    } catch { setOneShotError('설정 실패 — OpenAI API 키를 확인하세요.') }
+    } catch (e) {
+      // 키를 서버가 거절(400)했을 때만 「키를 확인하세요」 — 응답 없음·5xx 는 일반 문구(#474).
+      setOneShotError(e instanceof HttpError && e.status === 400 ? '설정 실패 — OpenAI API 키를 확인하세요.' : `설정 실패 — ${failureMessage(e, ACTION_FAILED)}`)
+    }
     finally { setOneShotBusy(false) }
   }
   const handleSaveSlug = async () => {
@@ -132,7 +135,7 @@ export default function ConfigTab() {
       await updateTenantSlug(slug)
       setSlugSaved(true)
       setTimeout(() => setSlugSaved(false), 2000)
-    } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { alert(failureMessage(e, ACTION_FAILED)) } // 400 은 api.ts 가 이유를 말하는 Error 로 바꿔 준다 — 그 밖은 일반 문구
   }
 
   const loadConfig = async () => {
@@ -161,11 +164,9 @@ export default function ConfigTab() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
-      // 서버가 400으로 이유를 주면(상담 시간 형식 등) 그대로 보여 준다. 그 밖에는 Provider 연결 안내.
+      // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
-      setSaveError(typeof detail === 'string' && detail
-        ? `저장 실패 — ${detail}`
-        : '저장 실패 — Provider 연결 검증에 실패했을 수 있습니다(Base URL / API Key 확인)')
+      setSaveError(`저장 실패 — ${typeof detail === 'string' && detail ? detail : failureMessage(e, ACTION_FAILED)}`)
     }
   }
   const handleResetKey = async () => {
@@ -175,7 +176,7 @@ export default function ConfigTab() {
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
       setResetConfirm(false)
-    } catch { alert('재발급에 실패했습니다.'); setResetConfirm(false) }
+    } catch (e) { alert(`재발급에 실패했습니다. ${failureMessage(e, ACTION_FAILED)}`); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {

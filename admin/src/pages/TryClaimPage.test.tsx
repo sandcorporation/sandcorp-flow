@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import * as api from '../api'
+import { HttpError } from '../mutator'
 import TryClaimPage from './TryClaimPage'
 
 // 「이 흐름으로 가입」(#42) 옮기기 화면: 고객 로그인 뒤(표 ticket) 테넌트를 고르거나 만들고 체험 사본을 옮긴다.
@@ -114,6 +115,18 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(screen.queryByText(/옮길 체험이 없어요/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
     expect(await screen.findByLabelText('조직 이름')).toBeInTheDocument()
+  })
+
+  it('조직 고르기가 403·응답 없음으로 실패하면 원문(HTTP …·Failed to fetch) 대신 문구를 보인다(#474)', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [{ tenant_id: 't1', tenant_name: '내 가게', role: 'admin' }] })
+    vi.mocked(api.selectTenant).mockRejectedValueOnce(new HttpError(403, '/x')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    renderClaim()
+    await userEvent.click(await screen.findByLabelText('기존 테넌트에 추가'))
+    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('권한이 없습니다.')
+    await userEvent.click(screen.getByRole('button', { name: '이 테넌트로 옮기기' }))
+    const alert = await screen.findByText(/연결을 확인하고 다시 시도하세요/)
+    expect(alert.textContent).not.toMatch(/Failed to fetch|HTTP \d{3}/)
   })
 
   it('옮기기가 거절되면 서버 문구를 보인다', async () => {
