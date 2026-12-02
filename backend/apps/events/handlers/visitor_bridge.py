@@ -1,7 +1,7 @@
 """visitor-bridge 소비자 핸들러 (issue 147).
 
 HITL 라이프사이클 내구 이벤트를 소비해 방문자에게 실시간 신호를 발행한다 — 방문자 SSE의 단일
-원천. Escalated/TakenOver → hitl_start, Resolved → hitl_end (기존 위젯 계약 그대로).
+원천. Escalated/TakenOver → hitl_start, Resolved → hitl_end (기존 위젯 계약 그대로), Resolved(closed, #471) → hitl_closed.
 """
 from apps.events.consumer import register_handler
 from apps.events.types import (
@@ -10,14 +10,18 @@ from apps.events.types import (
 
 
 def handle(envelope: dict) -> None:
-    from apps.chat.sse import publish_hitl_start, publish_hitl_end
+    from apps.chat.sse import publish_hitl_start, publish_hitl_end, publish_hitl_closed
 
     session_id = envelope["aggregate_id"]
     event_type = envelope.get("type")
     if event_type in (SESSION_ESCALATED, SESSION_TAKEN_OVER):
         publish_hitl_start(session_id)
     elif event_type == ESCALATION_RESOLVED:
-        publish_hitl_end(session_id)
+        # 종료 사유(#471): 사람이 대화를 마쳤으면(closed) 「마쳤습니다」, 아니면 AI 에게 넘김(옛 이벤트는 payload 에 없다 = handoff).
+        if (envelope.get("payload") or {}).get("resolution") == "closed":
+            publish_hitl_closed(session_id)
+        else:
+            publish_hitl_end(session_id)
 
 
 register_handler(GROUP_VISITOR_BRIDGE, handle)

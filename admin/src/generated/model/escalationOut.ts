@@ -4,11 +4,13 @@
  * Sandcorp Flow API
  * OpenAPI spec version: 1.0.0
  */
+import type { EscalationOutClaimedByName } from './escalationOutClaimedByName';
 import type { EscalationOutFlowId } from './escalationOutFlowId';
 import type { EscalationOutFlowName } from './escalationOutFlowName';
 
 export interface EscalationOut {
   claimed_by_me?: boolean;
+  claimed_by_name?: EscalationOutClaimedByName;
   created_at: string;
   flow_id?: EscalationOutFlowId;
   flow_name?: EscalationOutFlowName;
@@ -17,4 +19,5 @@ export interface EscalationOut {
   session_id: string;
   status: string;
   trigger_type: string;
+  visitor_id?: string;
 }

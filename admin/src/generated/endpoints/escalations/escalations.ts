@@ -153,6 +153,59 @@ export const appsEscalationApiClaimEscalation = async (escalationId: string, opt
 
 
 /**
+ * 사람이 대화를 마친다(#471). 맡은 사람 또는 Admin, 대기 카드는 Admin 만 수락 없이 — 세션이 끝나고 방문자는 AI 로 돌아가지 않는다.
+ * @summary Close Escalation
+ */
+export type appsEscalationApiCloseEscalationResponse200 = {
+  data: ActionOut
+  status: 200
+}
+
+export type appsEscalationApiCloseEscalationResponse403 = {
+  data: DetailOut
+  status: 403
+}
+
+export type appsEscalationApiCloseEscalationResponse404 = {
+  data: DetailOut
+  status: 404
+}
+
+export type appsEscalationApiCloseEscalationResponse409 = {
+  data: DetailOut
+  status: 409
+}
+    
+export type appsEscalationApiCloseEscalationResponseSuccess = (appsEscalationApiCloseEscalationResponse200) & {
+  headers: Headers;
+};
+export type appsEscalationApiCloseEscalationResponseError = (appsEscalationApiCloseEscalationResponse403 | appsEscalationApiCloseEscalationResponse404 | appsEscalationApiCloseEscalationResponse409) & {
+  headers: Headers;
+};
+
+export type appsEscalationApiCloseEscalationResponse = (appsEscalationApiCloseEscalationResponseSuccess | appsEscalationApiCloseEscalationResponseError)
+
+export const getAppsEscalationApiCloseEscalationUrl = (escalationId: string,) => {
+
+
+  
+
+  return `/api/tenant/escalations/${escalationId}/close`
+}
+
+export const appsEscalationApiCloseEscalation = async (escalationId: string, options?: RequestInit): Promise<appsEscalationApiCloseEscalationResponse> => {
+  
+  return customInstance<appsEscalationApiCloseEscalationResponse>(getAppsEscalationApiCloseEscalationUrl(escalationId),
+  {      
+    ...options,
+    method: 'POST'
+    
+    
+  }
+);}
+
+
+/**
  * 맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).
  * @summary Send Message
  */

@@ -10,6 +10,8 @@ export interface NavItem {
   to: string
   label: string
   icon?: ReactNode
+  /** 0 보다 크면 메뉴 옆에 수를 보인다. 낭독 이름은 「대기 N건」. */
+  badge?: number
 }
 
 // 공유 대시보드 셸(ADR-0017): 좌측 사이드바 + 상단 바 + <Outlet/>. Operator/Tenant가 nav만 달리해 공유.
@@ -62,6 +64,12 @@ export default function DashboardLayout({
             >
               {item.icon}
               {item.label}
+              {!!item.badge && (
+                <span className="ml-auto min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs font-semibold leading-5 text-destructive-foreground">
+                  <span aria-hidden="true">{item.badge}</span>
+                  <span className="sr-only">대기 {item.badge}건</span>
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>

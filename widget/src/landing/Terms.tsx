@@ -2,6 +2,7 @@ import SiteFooter from './SiteFooter'
 import FlowMark from './FlowMark'
 import ThemeToggle from './ThemeToggle'
 import { BUSINESS } from './business'
+import { PRICING_NOTICE } from './pricing'
 
 // 이용약관 — 표준 템플릿. 시행 전 법률 검토 권장.
 export default function Terms() {
@@ -42,7 +43,10 @@ export default function Terms() {
         <h2>제8조 (책임의 한계)</h2>
         <p>AI가 생성하는 답변은 부정확하거나 불완전할 수 있으며, 회사는 답변의 정확성·신뢰성을 보증하지 않습니다. 이용자는 중요한 의사결정 전 답변 내용을 별도로 확인해야 합니다.</p>
 
-        <h2>제9조 (분쟁 해결 및 준거법)</h2>
+        <h2>제9조 (요금)</h2>
+        <p>{PRICING_NOTICE}</p>
+
+        <h2>제10조 (분쟁 해결 및 준거법)</h2>
         <p>본 약관은 대한민국 법령에 따라 해석되며, 서비스 이용과 관련한 분쟁은 회사 소재지를 관할하는 법원을 제1심 관할 법원으로 합니다. 문의: {BUSINESS.email}</p>
       </main>
       <SiteFooter />

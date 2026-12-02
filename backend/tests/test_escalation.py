@@ -53,8 +53,104 @@ def test_list_escalations_returns_pending_and_claimed(client, tenant_with_key, t
 
     # 와이어 포맷 회귀(issue 108): Schema 정비 후에도 EscalationOut 키가 그대로
     row = next(e for e in data if e["id"] == str(esc1.id))
-    assert set(row.keys()) == {"id", "session_id", "trigger_type", "reason", "status", "created_at", "flow_id", "flow_name", "claimed_by_me"}
+    assert set(row.keys()) == {"id", "session_id", "trigger_type", "reason", "status", "created_at", "flow_id", "flow_name", "claimed_by_me", "visitor_id", "claimed_by_name"}
     assert str(esc2.id) in ids
+
+
+# ── #472: 카드에 방문자와 맡은 사람 이름 ────────────────────────────────────
+
+
+def _claim_by(esc, membership):
+    from apps.escalation.models import Escalation, EscalationClaim
+
+    EscalationClaim.objects.create(escalation=esc, claimed_by=membership)
+    esc.status = Escalation.STATUS_CLAIMED
+    esc.save()
+
+
+@pytest.mark.django_db
+def test_list_escalations_has_visitor_id_and_no_claimer_before_claim(client, tenant_with_key, tenant_admin_token):
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+
+    _agent_client(client, tenant_admin_token)
+    row = next(e for e in client.get("/api/tenant/escalations/").json() if e["id"] == str(esc.id))
+
+    assert row["visitor_id"] == session.visitor_id
+    assert row["claimed_by_name"] is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "name,email,expected",
+    [
+        ("김맡음", "who@example.com", "김맡음"),
+        (None, "who@example.com", "who@example.com"),
+        ("", None, "계정 …ABCDEF"),
+    ],
+)
+def test_claimed_by_name_follows_name_email_account_rule(client, tenant_with_key, tenant_admin_token, name, email, expected):
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    esc = _make_escalation(_make_session(tenant, is_hitl=True))
+    _claim_by(esc, make_membership(tenant, "member", sub="m_0000000000000000000ABCDEF", name=name, email=email))
+
+    _agent_client(client, tenant_admin_token)
+    row = next(e for e in client.get("/api/tenant/escalations/").json() if e["id"] == str(esc.id))
+
+    assert row["claimed_by_name"] == expected
+    assert row["claimed_by_me"] is False
+
+
+@pytest.mark.django_db
+def test_member_role_sees_claimer_name_and_visitor_id(client, tenant_with_key, tenant_member_token):
+    """같은 조직 팀원 모두에게 보인다 — Member 도 남이 맡은 상담의 맡은 사람 이름·방문자를 읽는다."""
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+    _claim_by(esc, make_membership(tenant, "admin", name="김관리"))
+
+    _agent_client(client, tenant_member_token)
+    row = next(e for e in client.get("/api/tenant/escalations/").json() if e["id"] == str(esc.id))
+
+    assert row["claimed_by_name"] == "김관리"
+    assert row["visitor_id"] == session.visitor_id
+
+
+@pytest.mark.django_db
+def test_claimed_by_name_is_none_when_claimer_membership_is_gone(client, tenant_with_key, tenant_admin_token):
+    from apps.escalation.models import EscalationClaim
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    esc = _make_escalation(_make_session(tenant, is_hitl=True))
+    claimer = make_membership(tenant, "member", name="떠난 사람")
+    _claim_by(esc, claimer)
+    claimer.delete()  # 멤버십이 지워져도 상담 기록은 남는다(claimed_by SET_NULL)
+    assert EscalationClaim.objects.get(escalation=esc).claimed_by_id is None
+
+    _agent_client(client, tenant_admin_token)
+    row = next(e for e in client.get("/api/tenant/escalations/").json() if e["id"] == str(esc.id))
+
+    assert row["claimed_by_name"] is None
+
+
+@pytest.mark.django_db
+def test_list_escalations_does_not_query_per_row(client, tenant_with_key, tenant_admin_token, django_assert_max_num_queries):
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    claimer = make_membership(tenant, "member", name="김맡음")
+    for _i in range(4):
+        _claim_by(_make_escalation(_make_session(tenant, is_hitl=True)), claimer)
+
+    _agent_client(client, tenant_admin_token)
+    with django_assert_max_num_queries(8):
+        assert len(client.get("/api/tenant/escalations/").json()) == 4
 
 
 @pytest.mark.django_db
@@ -353,3 +449,23 @@ def test_resolve_escalation(client, tenant_with_key, tenant_admin_token, redis_s
     data = get_redis_message(pubsub)
     assert data is not None, "hitl_end 이벤트가 Redis에 발행되지 않았습니다"
     assert data["type"] == "hitl_end"
+
+
+@pytest.mark.django_db
+def test_close_publishes_hitl_closed_to_visitor_not_hitl_end(client, tenant_with_key, tenant_admin_token, redis_subscribe, drain_events):
+    """사람이 대화를 마치면(#471) 방문자에게 hitl_closed 가 가고 hitl_end(AI 로 돌아감)는 가지 않는다."""
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+    pubsub = redis_subscribe(f"session:{session.id}")
+
+    _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
+    resp = client.post(f"/api/tenant/escalations/{esc.id}/close")
+
+    assert resp.status_code == 200
+    drain_events()
+    data = get_redis_message(pubsub)
+    assert data is not None, "hitl_closed 이벤트가 Redis에 발행되지 않았습니다"
+    assert data["type"] == "hitl_closed"
+

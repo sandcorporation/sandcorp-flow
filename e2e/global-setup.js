@@ -5,6 +5,7 @@
  */
 const { request, chromium } = require('@playwright/test')
 const { operatorToken } = require('./tests/operatorToken')
+const { memberToken, openMemberSession } = require('./tests/memberToken')
 
 const API_URL = process.env.API_URL || 'http://localhost:8000'
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
@@ -25,6 +26,10 @@ async function warmUp(api) {
     await page.locator('.react-flow__node').first().waitFor({ timeout: 30_000 })
     await page.goto(`${WIDGET_URL}/embed/landing.html`)
     await page.waitForLoadState('load')
+    // 고객 콘솔(상담 화면)도 한 번 열어 둔다 — 워커마다 첫 시험이 콘솔 첫 로드로 3초를 넘기던 것(#466).
+    const console_ = await browser.newPage()
+    await openMemberSession(console_, ADMIN_URL, memberToken(), 'tenant/hitl')
+    await console_.getByRole('heading', { name: '상담 콘솔' }).waitFor({ timeout: 30_000 })
   } finally {
     await browser.close()
   }
