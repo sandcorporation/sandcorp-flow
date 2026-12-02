@@ -119,6 +119,10 @@ def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bo
 def _grant_trial(user: User) -> bool:
     """이 계정이 아직 받지 않았으면 받은 것으로 적고 True. 조건부 UPDATE 하나라 동시에 만들어도 한쪽만 True 다 —
     늦은 쪽은 앞선 트랜잭션의 커밋을 기다렸다 다시 판정한다. 조직 생성이 되돌려지면 이 기록도 되돌려진다."""
+    from apps.tenants.trial_history import already_received
+
+    if already_received(user):  # 탈퇴 전에 받은 이메일로 다시 가입했다 — 새 계정에는 무료 몫을 주지 않는다(#600)
+        return False
     return User.objects.filter(pk=user.pk, trial_granted_at__isnull=True).update(trial_granted_at=timezone.now()) == 1
 
 

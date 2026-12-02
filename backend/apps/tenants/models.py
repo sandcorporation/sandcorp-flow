@@ -389,6 +389,20 @@ class TryIpDay(models.Model):
         constraints = [models.UniqueConstraint(fields=["ip_hash", "day"], name="try_ip_day_unique")]
 
 
+class TrialWithdrawal(models.Model):
+    """탈퇴한 계정의 무료 AI 대화 지급 이력 — 검증된 이메일의 해시만 남긴다(#600). 같은 이메일로 다시 가입해도 무료 몫을 주지 않는다.
+
+    탈퇴(``forget_user``)가 User 와 함께 ``trial_granted_at`` 도 지우므로, 그 이력을 User 와 따로 둔다. 원문 이메일은 저장하지 않고,
+    보관은 ``apps.tenants.trial_history.RETENTION``(1년) — 지난 행은 ``prune_trial_withdrawals`` 가 지운다.
+    """
+
+    email_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "trial_withdrawals"
+
+
 class TrySpendDay(models.Model):
     """체험 전체의 하루(Asia/Seoul 날짜) 누적 비용(USD) — 원자적 upsert로만 더한다(``try_session.add_spend``).
 
