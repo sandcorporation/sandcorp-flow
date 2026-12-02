@@ -33,6 +33,7 @@ from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validat
 if TYPE_CHECKING:
     from apps.chat.models import ChatSession
     from apps.flows.node_events import NodeEventSink
+    from apps.tenants.trial import Admission
 
 type JSONObject = dict[str, JSON]
 
@@ -758,8 +759,8 @@ TRIAL_EXHAUSTED_NOTE = "체험 대화가 남지 않았거나 플랫폼 키가 �
 
 def _prepare_test_turn(
     tenant_id: uuid.UUID, flow_id: uuid.UUID | str, message: str, session_id: uuid.UUID | str | None
-) -> tuple[JSON, list[FlowError], ChatSession | None, bool]:
-    """(초안, 막는 오류, 시험 세션, 체험 턴 허락) — 오류가 있으면 세션을 만들지 않는다."""
+) -> tuple[JSON, list[FlowError], ChatSession | None, Admission | None]:
+    """(초안, 막는 오류, 시험 세션, 체험 턴 허락·차감 영수증) — 오류가 있으면 세션을 만들지 않는다."""
     from apps.chat.models import ChatMessage, ChatSession
     from apps.tenants import trial
     from apps.tenants.models import TenantConfig
@@ -768,7 +769,7 @@ def _prepare_test_turn(
     graph = _draft_graph(flow)
     errors = validate_for_tenant(tenant_id, graph) or unsupported_node_errors(graph)
     if errors:
-        return graph, errors, None, False
+        return graph, errors, None, None
 
     if session_id is None:
         session = ChatSession.objects.create(
@@ -781,7 +782,7 @@ def _prepare_test_turn(
             raise FlowServiceError(f"시험 세션 '{session_id}'이 없습니다.", code="session_not_found") from exc
     ChatMessage.objects.create(session=session, role=ChatMessage.ROLE_USER, content=message)
     config = TenantConfig.objects.get(tenant_id=tenant_id)
-    return graph, [], session, trial.admit_turn(config)
+    return graph, [], session, trial.charge_turn(config)
 
 
 @dataclass(frozen=True)
@@ -792,6 +793,7 @@ class PreparedTestTurn:
     session: ChatSession
     graph: JSON
     message: str
+    charged: bool = False  # 시작 때 무료 몫에서 실제로 뺐다 — 환불은 지금 설정이 아니라 이 값을 본다(#628)
     refunded: list[bool] = field(default_factory=list, compare=False)  # 체험 턴을 돌려줬으면 [True] — 두 번 돌려주지 않는다(#599)
 
 
@@ -804,12 +806,12 @@ async def begin_test_turn(
     """
     from asgiref.sync import sync_to_async
 
-    graph, errors, session, admitted = await sync_to_async(_prepare_test_turn)(tenant_id, flow_id, message, session_id)
-    if session is None:
+    graph, errors, session, admission = await sync_to_async(_prepare_test_turn)(tenant_id, flow_id, message, session_id)
+    if session is None or admission is None:
         return TestTurnResult(ran=False, errors=errors, note="초안을 고친 뒤 다시 시험하세요.")
-    if not admitted:
+    if not admission.admitted:
         return TestTurnResult(ran=False, session_id=session.id, note=TRIAL_EXHAUSTED_NOTE)
-    return PreparedTestTurn(tenant_id=tenant_id, session=session, graph=graph, message=message)
+    return PreparedTestTurn(tenant_id=tenant_id, session=session, graph=graph, message=message, charged=admission.charged)
 
 
 async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEventSink | None = None) -> TestTurnResult:
@@ -844,12 +846,11 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
 
 def _refund_unanswered_turn(prepared: PreparedTestTurn) -> None:
     from apps.tenants import trial
-    from apps.tenants.models import TenantConfig
 
-    if prepared.refunded:
+    if not prepared.charged or prepared.refunded:
         return
     prepared.refunded.append(True)
-    trial.refund_turn(TenantConfig.objects.get(tenant_id=prepared.tenant_id))
+    trial.refund_turn(prepared.tenant_id)
 
 
 def _classify_failed(entry: object) -> bool:
