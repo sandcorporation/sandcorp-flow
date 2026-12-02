@@ -69,6 +69,8 @@ if want lint; then
   bash scripts/ci/test-actions-only-pipeline.sh
   bash scripts/ci/test-check-public-names.sh
   bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
+  bash scripts/ci/test-check-playwright-version.sh
+  bash scripts/ci/check-playwright-version.sh  # e2e 이미지의 Playwright 판 = lock 판 — 어긋나면 브라우저 층이 쌓여 이미지 받기가 느려진다(#521)
   lap ①
 fi
 
