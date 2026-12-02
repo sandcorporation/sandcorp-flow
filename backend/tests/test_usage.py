@@ -188,3 +188,22 @@ def test_operator_usage_shows_cost_per_tenant_and_daily(client, tenant_with_key,
     assert rows[str(tenant.id)]["cost_usd"] == "0.000270" and rows[str(tenant.id)]["unpriced_models"] == []
     assert rows[str(other)]["cost_usd"] == "0.000000" and rows[str(other)]["unpriced_models"] == ["mystery-model"]
     assert data["daily"][0]["has_unpriced"] is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("utc_now", "kst_date"),
+    [("2026-12-02T16:00:00+00:00", "2026-12-03"), ("2026-12-02T14:59:00+00:00", "2026-12-02")],
+    ids=["after-kst-midnight", "before-kst-midnight"],
+)
+def test_usage_date_is_the_korean_day_not_the_utc_day(monkeypatch, utc_now, kst_date):
+    """한국 자정(UTC 15:00) 앞뒤 사용은 UTC 날짜가 아니라 한국 날짜 버킷에 쌓인다(#596)."""
+    import datetime as dt
+
+    moment = dt.datetime.fromisoformat(utc_now)
+    monkeypatch.setattr("django.utils.timezone.now", lambda: moment)
+    tid = uuid.uuid4()
+
+    record_usage(tid, TokenUsage.CALL_CHAT, "gpt-4o-mini", input_tokens=1, output_tokens=1)
+
+    assert str(TokenUsage.objects.get(tenant_id=tid).date) == kst_date
