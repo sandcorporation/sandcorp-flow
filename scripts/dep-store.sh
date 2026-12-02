@@ -8,7 +8,7 @@
 #  - 스택별 이름 있는 볼륨이 없으니 `down -v` 로 남는 것이 없다. 디스크는 store 밖으로 새지 않는다.
 #
 #   위치: ${FLOW_DEP_STORE:-$HOME/.cache/sandcorp-dep-store}/flow/<app>-<해시>/node_modules, 캐시는 …/npm-cache
-#   bash scripts/dep-store.sh status|prune   # 목록 / 이 저장소의 어느 워크트리도 안 쓰는 트리 지우기
+#   bash scripts/dep-store.sh status|prune   # 목록 / 어느 워크트리도·떠 있는 컨테이너도 안 쓰고 최근(FLOW_DEP_PRUNE_DAYS, 기본 3일) 안 쓴 트리 지우기
 FLOW_DEP_NODE_IMAGE="node:20-alpine"
 
 flow_dep_root() { printf '%s' "${FLOW_DEP_STORE:-${HOME:?HOME 이 없다}/.cache/sandcorp-dep-store}"; }
@@ -55,10 +55,22 @@ flow_dep_prepare() {
   export FLOW_ADMIN_NM FLOW_WIDGET_NM
 }
 
+# flow_dep_mounted — 떠 있는 컨테이너가 마운트한 호스트 경로를 한 줄씩 찍는다(docker 가 없거나 데몬이 꺼져 있으면 빈 출력)
+flow_dep_mounted() {
+  local ids
+  ids="$(docker ps -q 2>/dev/null)" || return 0
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' $ids 2>/dev/null || true
+}
+
 # flow_dep_prune — 이 저장소의 어느 워크트리 잠금 파일에도 안 맞는 트리를 지운다. 다른 프로젝트 것은 건드리지 않는다.
+# 맞는 워크트리가 없어도 (1) 떠 있는 컨테이너가 마운트 중인 트리, (2) 최근 FLOW_DEP_PRUNE_DAYS(기본 3)일 안에 접근·변경된 트리는 남긴다
+# — 다른 클론이 쓰는 트리나, 잠금 파일이 바뀐 브랜치로 옮긴 뒤에도 옛 트리를 물고 있는 스택의 node_modules 를 지우지 않는다. 0 이면 날짜는 보지 않는다.
 flow_dep_prune() {
-  local root keep wt app d
-  root="$(flow_dep_root)"; keep=" "
+  local root keep wt app d name mounts days ready dpath
+  root="$(flow_dep_root)"; keep=" "; days="${FLOW_DEP_PRUNE_DAYS:-3}"
+  mounts="$(flow_dep_mounted)"
   while read -r wt; do
     for app in admin widget; do
       [ -f "$wt/$app/package-lock.json" ] && keep="$keep$app-$(flow_dep_key "$wt/$app") "
@@ -66,7 +78,16 @@ flow_dep_prune() {
   done < <(git -C "$FLOW_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
   for d in "$root"/flow/*/; do
     [ -d "$d" ] || continue
-    case "$keep" in *" $(basename "$d") "*) ;; *) rm -rf "$d"; echo "지움: $(basename "$d")" ;; esac
+    name="$(basename "$d")"
+    case "$keep" in *" $name "*) continue ;; esac
+    dpath="$(flow_dep_hostpath "${d%/}")"
+    if [ -n "$mounts" ] && printf '%s\n' "$mounts" | grep -qF -- "$dpath/"; then echo "남김(마운트 중): $name"; continue; fi
+    if [ -n "$mounts" ] && printf '%s\n' "$mounts" | grep -qxF -- "$dpath"; then echo "남김(마운트 중): $name"; continue; fi
+    ready="$d/node_modules/.flow-ready"; [ -e "$ready" ] || ready="${d%/}"
+    if [ "$days" -gt 0 ] 2>/dev/null && [ -n "$(find "$ready" -maxdepth 0 \( -atime "-$days" -o -mtime "-$days" \) 2>/dev/null)" ]; then
+      echo "남김(최근 ${days}일 안에 씀): $name"; continue
+    fi
+    rm -rf "$d"; echo "지움: $name"
   done
 }
 
