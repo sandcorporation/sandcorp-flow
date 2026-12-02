@@ -51,3 +51,69 @@ describe('상담 카드 이름(#472)', () => {
     expect(screen.queryByTestId('claimed-by')).toBeNull()
   })
 })
+
+describe('방문자 이름·접속 상태·낱말(#505)', () => {
+  const at = (h: number, m: number) => new Date(2026, 5, 22, h, m, 30).toISOString()
+  const anon = (suffix: string) => `anon-bm7xa6qpaa8-17962158${suffix}`
+  const session = (over: Record<string, unknown>) => ({
+    session_id: 's1', visitor_id: 'v1', is_hitl: false, escalation_status: '', active: false,
+    created_at: at(21, 50), last_activity: at(21, 55), ...over,
+  })
+  let sessions: unknown[] = []
+  beforeEach(() => {
+    sessions = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/messages')) return json([])
+      if (url.includes('/escalations/')) return json(escalations)
+      if (url.includes('/sessions/')) return json(sessions)
+      return json([])
+    }))
+  })
+
+  it('익명 방문자 카드는 기계 id 가 아니라 「손님 · 시각」이고, 카드 이름이 이름·상태·접속으로 읽힌다', async () => {
+    escalations = [{ ...base, id: 'e1', session_id: 's1', status: 'pending', visitor_id: anon('53272') }]
+    sessions = [session({ session_id: 's1', visitor_id: anon('53272'), active: false })]
+    renderConsole()
+    const card = await screen.findByRole('article', { name: /^손님 · 21:50\s*,\s*대기 중\s*,\s*자리 비움$/ })
+    expect(card).toHaveTextContent('손님 · 21:50')
+    expect(screen.queryByText(/anon-/)).toBeNull()
+  })
+
+  it('접속 중인 방문자 카드에는 「접속 중」 배지가 붙는다', async () => {
+    escalations = [{ ...base, id: 'e1', session_id: 's1', status: 'claimed', visitor_id: anon('53272') }]
+    sessions = [session({ session_id: 's1', visitor_id: anon('53272'), active: true })]
+    renderConsole()
+    expect(await screen.findByTestId('presence')).toHaveTextContent('접속 중')
+  })
+
+  it('「다른 대화」 목록도 같은 규칙이고, 같은 분의 손님은 꼬리표로 갈린다', async () => {
+    escalations = []
+    sessions = [
+      session({ session_id: 's1', visitor_id: anon('53272') }),
+      session({ session_id: 's2', visitor_id: anon('59999'), active: true }),
+      session({ session_id: 's3', visitor_id: 'visitor-김철수', created_at: at(9, 5) }),
+    ]
+    renderConsole()
+    await screen.findByRole('heading', { name: '다른 대화' })
+    const names = (await screen.findAllByTestId('visitor-name')).map(n => n.textContent)
+    expect(names.sort()).toEqual(['방문자 visitor-김철수', '손님 · 21:50 · 3272', '손님 · 21:50 · 9999'].sort())
+    expect(screen.getByText('접속 중')).toBeInTheDocument()
+    expect(screen.getAllByText('자리 비움')).toHaveLength(2)
+    expect(screen.queryByText('접속중')).toBeNull()
+    expect(screen.queryByText('유휴')).toBeNull()
+    expect(screen.queryByText('다른 세션')).toBeNull()
+  })
+
+  it('대화 라벨이 영어 Visitor 가 아니라 「방문자」다', async () => {
+    escalations = [{ ...base, id: 'e1', status: 'claimed', visitor_id: 'v1' }]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/messages')) return json([{ id: 'm1', role: 'user', content: '안녕' }])
+      if (url.includes('/escalations/')) return json(escalations)
+      return json([])
+    }))
+    renderConsole()
+    expect(await screen.findByText('안녕')).toBeInTheDocument()
+    expect(screen.queryByText('Visitor')).toBeNull()
+    expect(screen.getAllByText('방문자').length).toBeGreaterThan(0)
+  })
+})

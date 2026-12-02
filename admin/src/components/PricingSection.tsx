@@ -27,8 +27,7 @@ export default function PricingSection() {
         <CardContent className="space-y-2 p-4">
           <p className="font-medium">{PRICING_NOTICE}</p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            지금은 무료 베타입니다. 새 조직은 플랫폼 키로 손님 대화를 체험하고, 그 뒤에는 설정의 「AI 모델」에서
-            내 LLM 키를 넣어 씁니다. LLM 사용료는 키를 낸 공급자(OpenAI 등)에 직접 냅니다.
+            AI 모델 키는 설정의 「AI 모델」에서 넣습니다.
           </p>
         </CardContent>
       </Card>

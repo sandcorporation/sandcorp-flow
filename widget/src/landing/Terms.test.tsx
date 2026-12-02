@@ -12,6 +12,14 @@ describe('Terms (이용약관) — 요금 조항 (#470)', () => {
     expect(fee.compareDocumentPosition(dispute) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('제9조에 체험·무료 대화 수와 키 안내가 있고, 제1조 조사는 「가」다 (#510)', () => {
+    render(<Terms />)
+    expect(PRICING_NOTICE).toContain('AI 모델 키(OpenAI 등)')
+    const main = screen.getByRole('main')
+    expect(main).toHaveTextContent('(이하 ‘회사’)가 제공하는')
+    expect(main).not.toHaveTextContent('(이하 ‘회사’)이 제공하는')
+  })
+
   it('요금 문구는 약속이 되는 예고(「종료 전에 알립니다」 등)를 담지 않는다', () => {
     render(<Terms />)
     expect(screen.getByRole('main')).not.toHaveTextContent(/베타 종료|유료 전환/)

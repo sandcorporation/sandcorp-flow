@@ -1,5 +1,5 @@
 /** 상담 카드 「대화 끝내기」(#471) — 권한별 노출·확인·실패. fetch 경계만 대역이다. */
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -35,27 +35,52 @@ beforeEach(() => {
 afterEach(() => { setRole(null); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const renderConsole = () => render(<MemoryRouter><HitlTab /></MemoryRouter>)
+const confirmEnd = async () => userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '대화 끝내기' }))
 const endButton = () => screen.queryByRole('button', { name: '대화 끝내기' })
 
 describe('대화 끝내기(#471)', () => {
   it('맡은 사람에게 「대화 끝내기」가 있고, 확인하면 끝내기 요청을 보낸 뒤 목록을 다시 받는다', async () => {
     setRole('member')
     escalations = [mineEsc]
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('대화를 끝낼까요')
+    await confirmEnd()
 
     await waitFor(() => expect(posts.some(u => u.endsWith('/escalations/e1/close'))).toBe(true))
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('대화를 끝낼까요'))
+    expect(confirmSpy).not.toHaveBeenCalled() // 브라우저 확인 창이 아니라 화면 안 대화상자
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u, i]) => String(u).includes('/escalations/') && i?.method !== 'POST' && !String(u).includes('/messages') && !String(u).includes('/stream')).length).toBeGreaterThanOrEqual(2))
   })
 
-  it('확인에서 취소하면 아무것도 보내지 않는다', async () => {
+  it('확인에서 취소하면 아무것도 보내지 않고, 초점이 「대화 끝내기」로 돌아온다', async () => {
     setRole('member')
     escalations = [mineEsc]
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderConsole()
-    await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
+    const end = await screen.findByRole('button', { name: '대화 끝내기' })
+    await userEvent.click(end)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('button', { name: '취소' })).toHaveFocus() // 안전한 쪽에서 시작
+    await userEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(posts).toEqual([])
+    expect(end).toHaveFocus()
+  })
+
+  it('Esc 로 닫으면 「대화 끝내기」로 돌아오고 Tab 은 대화상자 안에서만 돈다', async () => {
+    setRole('member')
+    escalations = [mineEsc]
+    renderConsole()
+    const end = await screen.findByRole('button', { name: '대화 끝내기' })
+    await userEvent.click(end)
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: '대화 끝내기' })).toHaveFocus()
+    await userEvent.tab()
+    expect(within(dialog).getByRole('button', { name: '취소' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(end).toHaveFocus()
     expect(posts).toEqual([])
   })
 
@@ -83,9 +108,9 @@ describe('대화 끝내기(#471)', () => {
     unmount()
 
     setRole('admin')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
+    await confirmEnd()
     await waitFor(() => expect(posts.some(u => u.endsWith('/escalations/e1/close'))).toBe(true))
     expect(posts.some(u => u.endsWith('/claim'))).toBe(false)
   })
@@ -94,11 +119,12 @@ describe('대화 끝내기(#471)', () => {
     setRole('member')
     escalations = [mineEsc]
     postReply = () => json({ detail: 'x' }, 403)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.'))
+    await confirmEnd()
+    expect(await screen.findByRole('alert')).toHaveTextContent('맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.')
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 
   it('끝난 대화를 「상담 시작」하면(410) 문구로 알린다', async () => {
@@ -107,6 +133,7 @@ describe('대화 끝내기(#471)', () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('이미 끝난 대화입니다.'))
+    expect(await screen.findByRole('status')).toHaveTextContent('이미 끝난 대화입니다.')
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 })

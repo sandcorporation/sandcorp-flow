@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import Landing from './Landing'
-import { PRICING_NOTICE } from './pricing'
+import { PRICING_NOTICE, TRY_TURNS, TRIAL_TURNS } from './pricing'
+import { WIDGET_PREVIEW_ALT } from './WidgetPreview'
 
 describe('Landing (흐름 챗봇 소개)', () => {
   beforeEach(() => {
@@ -58,18 +59,38 @@ describe('Landing (흐름 챗봇 소개)', () => {
     expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/try')
   })
 
-  it('요금 안내 한 줄이 공유 문구 그대로 있다 (#470)', () => {
+  it('요금 칸이 체험·무료 대화 수와 키 안내를 값으로 말한다 (#470·#510)', () => {
     render(<Landing />)
-    expect(PRICING_NOTICE).toBe('현재 무료 베타 — 요금제는 준비 중')
-    expect(within(screen.getByRole('region', { name: '요금' })).getByText(PRICING_NOTICE)).toBeInTheDocument()
+    const fee = within(screen.getByRole('region', { name: '요금' }))
+    expect(fee.getByText(PRICING_NOTICE)).toBeInTheDocument()
+    expect(PRICING_NOTICE).toContain(`체험 ${TRY_TURNS}번`)
+    expect(PRICING_NOTICE).toContain(`${TRIAL_TURNS}번 무료`)
+    expect(PRICING_NOTICE).toContain('AI 모델 키(OpenAI 등)')
+    expect(PRICING_NOTICE).toContain('사용료는 공급자에 직접')
+    expect(PRICING_NOTICE).not.toMatch(/준비 중/)
   })
 
-  it('실제 있는 기능만 소개한다: 흐름 편집·시험 대화·판단 기록·HTTP 도구', () => {
+  it('실제 있는 기능만 쉬운 말로 소개한다 (#510)', () => {
     render(<Landing />)
     const sec = screen.getByRole('region', { name: '기능' })
-    for (const t of ['흐름 편집기', '시험 대화', '판단 기록', 'HTTP 도구']) {
+    for (const t of ['흐름 편집기', '시험 대화', '답한 이유 보기', '주문 조회 같은 바깥 연결', '올린 문서로 답하기', '사람에게 넘기기·금지 표현 막기']) {
       expect(within(sec).getByRole('heading', { name: t })).toBeInTheDocument()
     }
+  })
+
+  it('기능 카드에 F-0n 번호가 없고 옛 낱말(노드·턴·HTTP·가드레일·판단 기록)이 없다 (#510)', () => {
+    const { container } = render(<Landing />)
+    const main = container.querySelector('main')!.textContent ?? ''
+    expect(main).not.toMatch(/F-0\d/)
+    expect(main).not.toMatch(/노드|한 턴|HTTP|가드레일|판단 기록|HITL/)
+    expect(container.querySelector('.cell .code')).toBeNull()
+  })
+
+  it('손님이 보는 챗봇 모습 그림이 alt 와 함께 있다 (#510)', () => {
+    render(<Landing />)
+    const pic = screen.getByRole('img', { name: WIDGET_PREVIEW_ALT })
+    expect(pic).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '손님이 보는 모습' })).getByRole('img')).toBe(pic)
   })
 
   it('문의는 샌드코프 홈 문의 링크 하나뿐이고 이메일·전화 링크가 없다', () => {
