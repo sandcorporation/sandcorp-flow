@@ -68,7 +68,7 @@ class TakeoverOut(Schema):
     escalation_id: str
 
 
-@session_router.post("/{session_id}/takeover", response={200: TakeoverOut, 404: DetailOut, 409: DetailOut})
+@session_router.post("/{session_id}/takeover", response={200: TakeoverOut, 404: DetailOut, 409: DetailOut, 410: DetailOut})
 def takeover_session(request, session_id: str):
     """상담원이 임의 세션의 상담을 직접 시작한다(issue 140).
 
@@ -92,6 +92,9 @@ def takeover_session(request, session_id: str):
         session = lock_session(session_id, tenant_id=tenant.id)
         if session is None:
             return 404, {"detail": "Not found"}
+
+        if session.ended_at is not None:
+            return 410, {"detail": "Session ended"}  # 사람이 대화를 마친 세션(#471) — 방문자가 더 보낼 수 없다
 
         active = active_escalation(session)
         mine = assignee_id(active) if active is not None else None

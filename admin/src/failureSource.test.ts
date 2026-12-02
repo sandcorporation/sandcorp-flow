@@ -158,7 +158,7 @@ describe('API 실패 처리(소스)', () => {
   })
 
   it('정규화된 상담 동작은 던지지 않는 함수로 안다', () => {
-    expect([...NEVER_THROWS].sort()).toEqual(['claimEscalation', 'resolveEscalation', 'sendEscalationMessage', 'sendTypingIndicator', 'takeoverSession'])
+    expect([...NEVER_THROWS].sort()).toEqual(['claimEscalation', 'closeEscalation', 'resolveEscalation', 'sendEscalationMessage', 'sendTypingIndicator', 'takeoverSession'])
   })
 
   it('화면 소스의 모든 API 호출은 실패 갈래를 가진다', () => {

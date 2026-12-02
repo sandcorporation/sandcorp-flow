@@ -1,7 +1,7 @@
 import { scrollLogToBottom } from '@/lib/scroll'
 import { useState, useEffect, useMemo, useRef, ChangeEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
+import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, closeEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
 import type { StreamHandle } from '../api'
 import type { EscalationOut, SessionListItemOut } from '../generated/model'
 import { Input } from '@/components/ui/input'
@@ -16,6 +16,7 @@ import FlowFilter from './FlowFilter'
 import { useRowBusy } from '../lib/useRowBusy'
 import { ACTION_FAILED } from '../lib/failure'
 import { agoLabel } from '../lib/relativeTime'
+import { useIsAdmin } from '../lib/useAgentRole'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
@@ -69,7 +70,9 @@ const SEND_FAILED = '보내지 못했습니다. 연결을 확인하고 다시 �
 /** 맡은 사람이 아니거나(403) 상담 상태가 어긋난(409) 거절 — 다시 시도해도 같다. */
 const isStateRefusal = (status: number) => status === 403 || status === 409
 
-/** 상담 동작(메시지·AI에게 넘기기)이 거절됐을 때의 문구(#370). */
+const CLOSE_CONFIRM = '대화를 끝낼까요? 방문자에게 「대화를 마쳤습니다」가 가고 더 보낼 수 없습니다.'
+
+/** 상담 동작(메시지·AI에게 넘기기·끝내기)이 거절됐을 때의 문구(#370). */
 export function escalationActionError(status: number): string {
   if (status === 403) return '다른 상담원이 맡은 상담입니다.'
   if (status === 409) return '이미 끝났거나 아직 수락하지 않은 상담입니다.'
@@ -83,6 +86,9 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
   const canSend = isClaimed && !!esc.claimed_by_me
+  const isAdmin = useIsAdmin()
+  // 넘기기·끝내기: 맡은 사람, 또는 Admin(서버 규칙, #370·#471). 대기 카드는 Admin 만 수락 없이 끝낸다.
+  const canResolve = canSend || (isClaimed && isAdmin)
   const [msg, setMsg] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
@@ -153,6 +159,13 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
     addLocal({ role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
   }
 
+  const handleClose = async () => {
+    if (!window.confirm(CLOSE_CONFIRM)) return
+    const res = await closeEscalation(esc.id)
+    if (!res.ok) alert(res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status))
+    await onUpdate()
+  }
+
   const handleResolve = async () => {
     const res = await resolveEscalation(esc.id)
     if (!res.ok) alert(escalationActionError(res.status))
@@ -185,6 +198,7 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
           <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClaim)}>수락하기</Button>
           <span id={`claim-hint-${esc.id}`} className="sr-only">{CLAIM_HINT}</span>
         </>}
+        {isPending && isAdmin && <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>}
         {isPending && actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
 
         {isClaimed && (
@@ -196,7 +210,12 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
               <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
             </div>}
             {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
-            {canSend && <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>}
+            {canResolve && (
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleResolve)}>AI에게 넘기기</Button>
+                <Button size="sm" variant="outline" disabled={isRowBusy(esc.id)} onClick={() => runRow(esc.id, handleClose)}>대화 끝내기</Button>
+              </div>
+            )}
           </div>
         )}
       </CardContent>
@@ -328,6 +347,7 @@ export default function HitlTab() {
     const r = await takeoverSession(sessionId)
     setTakingOver(null)
     if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); return }
+    if (r.status === 410) { alert('이미 끝난 대화입니다.'); await refresh(); return }
     if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); return }
     if (r.escalation_id) setFocusEscId(r.escalation_id)
     await refresh()

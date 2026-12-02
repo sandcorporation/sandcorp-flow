@@ -449,3 +449,23 @@ def test_resolve_escalation(client, tenant_with_key, tenant_admin_token, redis_s
     data = get_redis_message(pubsub)
     assert data is not None, "hitl_end 이벤트가 Redis에 발행되지 않았습니다"
     assert data["type"] == "hitl_end"
+
+
+@pytest.mark.django_db
+def test_close_publishes_hitl_closed_to_visitor_not_hitl_end(client, tenant_with_key, tenant_admin_token, redis_subscribe, drain_events):
+    """사람이 대화를 마치면(#471) 방문자에게 hitl_closed 가 가고 hitl_end(AI 로 돌아감)는 가지 않는다."""
+    tenant, _ = tenant_with_key
+    session = _make_session(tenant, is_hitl=True)
+    esc = _make_escalation(session)
+    pubsub = redis_subscribe(f"session:{session.id}")
+
+    _agent_client(client, tenant_admin_token)
+    client.post(f"/api/tenant/escalations/{esc.id}/claim")
+    resp = client.post(f"/api/tenant/escalations/{esc.id}/close")
+
+    assert resp.status_code == 200
+    drain_events()
+    data = get_redis_message(pubsub)
+    assert data is not None, "hitl_closed 이벤트가 Redis에 발행되지 않았습니다"
+    assert data["type"] == "hitl_closed"
+

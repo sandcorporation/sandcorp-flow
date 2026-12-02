@@ -90,6 +90,7 @@ import {
   appsEscalationApiSendMessage,
   appsEscalationApiGetEscalationMessages,
   appsEscalationApiResolveEscalation,
+  appsEscalationApiCloseEscalation,
   appsEscalationApiSendTypingIndicator,
 } from './generated/endpoints/escalations/escalations'
 
@@ -387,6 +388,10 @@ export async function sendEscalationMessage(escalationId: string, content: strin
 }
 export async function resolveEscalation(escalationId: string) {
   return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
+}
+/** 사람이 대화를 끝낸다(#471) — 맡은 사람·Admin, 대기 카드는 Admin 만. 방문자는 더 보낼 수 없다. */
+export async function closeEscalation(escalationId: string) {
+  return escalationAction(() => appsEscalationApiCloseEscalation(escalationId))
 }
 export async function sendTypingIndicator(escalationId: string) {
   return escalationAction(() => appsEscalationApiSendTypingIndicator(escalationId))

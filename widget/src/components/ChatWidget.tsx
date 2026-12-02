@@ -11,11 +11,12 @@ interface ChatMessage {
 }
 
 type TypingActor = null | 'ai' | 'human_agent'
-type Status = 'connecting' | 'ready' | 'streaming' | 'error' | 'closed'
+type Status = 'connecting' | 'ready' | 'streaming' | 'error' | 'closed' | 'ended'
 
 export const CLOSED_NOTICE = '지금 열려 있지 않은 상담입니다.'
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
+const ENDED_NOTICE = '대화를 마쳤습니다.'
 const DISCONNECTED_NOTICE = '연결이 끊어졌습니다. 새로고침해 주세요.'
 // 처음부터 못 붙은 연결은 주소 설정 탓일 수 있다 — 신원 확인을 켠 조직의 챗봇 주소에는 hash 가 있어야 한다(서버는 401).
 const NEVER_CONNECTED_NO_HASH_NOTICE = '연결하지 못했습니다. 이 챗봇 주소에 hash 가 있어야 하는지 확인해 주세요(신원 확인을 쓰는 조직은 주소 끝에 ?hash=값 이 필요합니다).'
@@ -141,6 +142,18 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       }])
     })
 
+    // 사람이 대화를 마쳤다(#471): 마침 말을 남기고 입력을 막는다. 서버 세션도 끝나 새로고침하면 새 대화다.
+    es.addEventListener('hitl_closed', () => {
+      setIsHitl(false)
+      setAgentJoined(false)
+      setTypingActor(null)
+      clearTimeout(typingTimerRef.current)
+      setStreamingText('')
+      setErrorNotice('')
+      setMessages(msgs => [...msgs, { role: 'system', content: ENDED_NOTICE }])
+      setStatus('ended')
+    })
+
     // 턴 실패: 연결은 살아 있으니 반쯤 온 답을 버리고 입력만 다시 연다.
     es.addEventListener('error', (e) => {
       if (!isServerError(e)) return
@@ -174,7 +187,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
   const sendMessage = useCallback(async (explicitText?: string) => {
     const userMsg = (explicitText ?? input).trim()
-    if (!userMsg || !sessionId || status === 'streaming' || status === 'closed') return
+    if (!userMsg || !sessionId || status === 'streaming' || status === 'closed' || status === 'ended') return
 
     if (explicitText === undefined) setInput('')
     const outgoing: ChatMessage = { role: 'user', content: userMsg }
@@ -210,8 +223,8 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     }
   }
 
-  const headerStatus = isHitl ? (agentJoined ? '상담원 상담 중' : '상담원 연결 중') : 'AI 상담'
-  const blocked = status === 'connecting' || status === 'error' || status === 'closed'
+  const headerStatus = status === 'ended' ? '대화 종료' : isHitl ? (agentJoined ? '상담원 상담 중' : '상담원 연결 중') : 'AI 상담'
+  const blocked = status === 'connecting' || status === 'error' || status === 'closed' || status === 'ended'
 
   return (
     <div style={styles.container}>
@@ -309,7 +322,7 @@ const styles = {
     width: '8px',
     height: '8px',
     borderRadius: '50%',
-    background: status === 'ready' ? '#48bb78' : status === 'error' ? '#fc8181' : status === 'closed' ? '#a0aec0' : '#ed8936',
+    background: status === 'ready' ? '#48bb78' : status === 'error' ? '#fc8181' : status === 'closed' || status === 'ended' ? '#a0aec0' : '#ed8936',
   }),
   headerTitles: {
     display: 'flex',

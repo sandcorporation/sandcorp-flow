@@ -191,3 +191,26 @@ test.describe('HITL 대기 배지(#467)', () => {
     visitor.close()
   })
 })
+
+test.describe('HITL 대화 끝내기(#471)', () => {
+  test('상담원이 대화를 끝내면 방문자에게 끝났다는 신호가 간다', async ({ page }) => {
+    const t = await setupHitlTest() // 시험마다 새 조직 — 다른 시험의 대기 상담과 섞이지 않는다
+    const visitor = await openVisitor(t.slug)
+    await visitor.say('상담원 연결해 주세요')
+    await visitor.waitEvent('hitl_start')
+    await expect.poll(() => pendingEscalations(t.tenant.token)).toBeGreaterThan(0)
+
+    await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/hitl')
+    const claimed = page.waitForResponse((r) => r.url().includes('/claim') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: '수락하기' }).click()
+    expect((await claimed).ok()).toBeTruthy()
+
+    page.once('dialog', (d) => d.accept()) // 끝내기 확인
+    const closed = page.waitForResponse((r) => r.url().includes('/close') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: '대화 끝내기' }).click()
+    expect((await closed).ok()).toBeTruthy()
+
+    await visitor.waitEvent('hitl_closed')
+    visitor.close()
+  })
+})

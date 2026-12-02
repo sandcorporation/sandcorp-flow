@@ -349,3 +349,41 @@ describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
     })
   })
 })
+
+describe('ChatWidget — 사람이 대화를 마침(#471)', () => {
+  it('hitl_closed 가 오면 「대화를 마쳤습니다.」를 남기고 입력·전송을 막는다', async () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_message', { content: '안녕하세요' }) })
+
+    act(() => { es.emit('hitl_closed', {}) })
+
+    expect(screen.getByRole('log')).toHaveTextContent('대화를 마쳤습니다.')
+    expect(screen.getByText('대화 종료')).toBeInTheDocument()
+    expect(textbox()).toBeDisabled()
+    expect(screen.getByRole('button', { name: '전송' })).toBeDisabled()
+    expect(screen.queryByText(/AI 상담으로 전환/)).toBeNull()
+  })
+
+  it('끝난 뒤에는 imperative send 로도 보내지 않는다', () => {
+    const { es, sent, transport } = makeTransport()
+    const ref = renderConnected(transport, es)
+    act(() => { es.emit('hitl_closed', {}) })
+
+    act(() => { ref.current!.send('아직 있어요') })
+
+    expect(sent).toEqual([])
+  })
+
+  it('AI 로 넘김(hitl_end)과 구별된다: hitl_end 는 입력을 계속 열어 둔다', () => {
+    const { es, transport } = makeTransport()
+    renderConnected(transport, es)
+    act(() => { es.emit('hitl_start', {}) })
+    act(() => { es.emit('hitl_end', {}) })
+
+    expect(textbox()).toBeEnabled()
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+  })
+})
+

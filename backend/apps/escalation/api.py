@@ -238,19 +238,52 @@ def resolve_escalation(request, escalation_id: str):
             return 404, {"detail": "Not found"}
         if denied is not None:
             return denied.code, {"detail": denied.detail}
-        esc.status = Escalation.STATUS_RESOLVED
-        esc.resolved_at = timezone.now()
-        esc.save(update_fields=["status", "resolved_at"])
-        session = esc.session
-        session.is_hitl = False
-        session.save(update_fields=["is_hitl"])
-        # 방문자 hitl_end는 EscalationResolved 이벤트의 visitor-bridge 소비자가 발행한다(issue 151).
-        record_event(
-            ESCALATION_RESOLVED, aggregate_id=str(session.id), tenant_id=str(tenant.id),
-            payload={"escalation_id": str(esc.id)},
-        )
+        _finish(esc, tenant, Escalation.RESOLUTION_HANDOFF)
 
     return {"status": "resolved"}
+
+
+@escalation_router.post(
+    "/{escalation_id}/close", response={200: ActionOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
+)
+def close_escalation(request, escalation_id: str):
+    """사람이 대화를 마친다(#471). 맡은 사람 또는 Admin, 대기 카드는 Admin 만 수락 없이 — 세션이 끝나고 방문자는 AI 로 돌아가지 않는다."""
+    from apps.escalation.models import Escalation
+    from django.db import transaction
+
+    tenant = request.auth.tenant
+    with transaction.atomic():
+        esc, denied = _locked_for(request, escalation_id, "close")
+        if esc is None:
+            return 404, {"detail": "Not found"}
+        if denied is not None:
+            return denied.code, {"detail": denied.detail}
+        _finish(esc, tenant, Escalation.RESOLUTION_CLOSED)
+
+    return {"status": "closed"}
+
+
+def _finish(esc, tenant, resolution: str) -> None:
+    """넘김을 resolved 로 닫는다(잠근 트랜잭션 안). closed 는 세션도 끝낸다(ended_at — 다음 방문 연결은 새 세션)."""
+    from apps.escalation.models import Escalation
+
+    now = timezone.now()
+    esc.status = Escalation.STATUS_RESOLVED
+    esc.resolved_at = now
+    esc.resolution = resolution
+    esc.save(update_fields=["status", "resolved_at", "resolution"])
+    session = esc.session
+    session.is_hitl = False
+    fields = ["is_hitl"]
+    if resolution == Escalation.RESOLUTION_CLOSED:
+        session.ended_at = now
+        fields.append("ended_at")
+    session.save(update_fields=fields)
+    # 방문자 hitl_end/hitl_closed는 EscalationResolved 이벤트의 visitor-bridge 소비자가 발행한다(issue 151, #471).
+    record_event(
+        ESCALATION_RESOLVED, aggregate_id=str(session.id), tenant_id=str(tenant.id),
+        payload={"escalation_id": str(esc.id), "resolution": resolution},
+    )
 
 
 @escalation_router.get("/stream", auth=None)
