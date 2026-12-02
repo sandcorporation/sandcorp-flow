@@ -52,10 +52,11 @@ describe('FlowEmbedPanel — 사이트에 붙이기 메뉴', () => {
     expect(screen.queryByRole('button', { name: '기본 흐름으로' })).not.toBeInTheDocument()
   })
 
-  it('꺼진 흐름에는 코드가 없고 켜라는 안내가 나온다', () => {
+  it('꺼진 흐름에는 코드도 설명 문장도 없다(#545)', () => {
     render(<FlowEmbedPanel flow={flow()} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
     expect(screen.queryByTestId('flow-embed-code')).not.toBeInTheDocument()
-    expect(screen.getByText(/사이트에 붙이기를 켜면 붙일 코드가 나타납니다/)).toBeInTheDocument()
+    expect(screen.queryByText(/붙일 코드가 나타납니다/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '코드 복사' })).not.toBeInTheDocument()
   })
 
   it('「기본 흐름으로」를 누르면 기본 흐름 API를 부른다', async () => {
@@ -67,9 +68,11 @@ describe('FlowEmbedPanel — 사이트에 붙이기 메뉴', () => {
     expect(fake.calls.some((c) => c.method === 'POST' && c.path.endsWith('/flows/f1/default/'))).toBe(true)
   })
 
-  it('기본 흐름은 사이트에 붙이기를 꺼도 열려 있고 코드를 보이며 「기본 흐름으로」가 없다', () => {
+  it('기본 흐름은 켬/끔 체크박스 없이 「기본 흐름 — 늘 열림」 값으로 보이고 코드를 보이며 「기본 흐름으로」가 없다(#545)', () => {
     render(<FlowEmbedPanel flow={flow({ is_public: true })} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
-    expect(screen.getByText(/기본 흐름은 사이트에 붙이기를 꺼도 열려 있습니다/)).toBeInTheDocument()
+    expect(screen.getByText('기본 흐름 — 늘 열림')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '사이트에 붙이기 켜기' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '기본 흐름 설명' })).toHaveAccessibleDescription(/꺼도 닫히지 않습니다/)
     expect(screen.getByTestId('flow-embed-code')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '기본 흐름으로' })).not.toBeInTheDocument()
   })

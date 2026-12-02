@@ -5,6 +5,7 @@ import { ACCOUNT_URL, createOrganization, memberLoginUrl, memberTenants } from '
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import InfoTip from '../components/InfoTip'
 
 // 속한 조직이 없는 사람(?onboarding=1)이 조직을 만든다(#41). 콜백이 심은 member_ticket 쿠키(경로 /api/auth/member)로
 // 서버가 사용자를 알고, 만들면 그 사람이 첫 관리자가 되어 바로 조직 화면으로 들어간다.
@@ -91,7 +92,10 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
           onChange={(e) => onName(e.target.value)} placeholder="예: 모래상회" />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="org-slug">공개 주소</Label>
+        <div className="flex items-center gap-1">
+          <Label htmlFor="org-slug">공개 주소</Label>
+          <InfoTip label="챗봇 주소 안내">손님이 챗봇을 여는 주소입니다. 한글·영문·숫자와 하이픈(-)을 쓸 수 있어요.</InfoTip>
+        </div>
         <div className="flex min-w-0 items-center rounded-md border border-input bg-background focus-within:ring-1 focus-within:ring-ring">
           <span className="shrink-0 pl-3 text-xs text-muted-foreground">/chatbot/</span>
           <input id="org-slug" ref={slugRef} value={slug} maxLength={63} required
@@ -99,7 +103,6 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
             className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-none"
             onChange={(e) => { setSlugTouched(true); setSlug(e.target.value) }} placeholder="morae" />
         </div>
-        <p className="text-xs text-muted-foreground">손님이 챗봇을 여는 주소입니다. 한글·영문·숫자와 하이픈(-)을 쓸 수 있어요.</p>
       </div>
       {error && <p id="org-error" role="alert" className="text-destructive">{error}</p>}
       <Button type="submit" className="w-full" disabled={!name.trim() || !slug.trim()} aria-disabled={busy || undefined}>

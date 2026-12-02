@@ -5,7 +5,7 @@ import { appsFlowsApiFlowsList } from './generated/endpoints/flows/flows'
 import { setAccess, clearAccess, getAccess, onAccessChange } from './auth'
 import { HttpError } from './mutator'
 import { getRole, registerRoleLoader, setRole } from './roleStore'
-import { settle } from './lib/failure'
+import { settle, koreanDetail } from './lib/failure'
 
 import {
   appsTenantsApiOperatorLogout,
@@ -14,6 +14,7 @@ import {
   appsTenantsApiCreateTenant,
   appsTenantsApiDeleteTenant,
   appsTenantsApiSuspendTenant,
+  appsTenantsApiReactivateTenant,
   appsTenantsApiOperatorAdminInvite,
 } from './generated/endpoints/operator/operator'
 import {
@@ -38,6 +39,8 @@ import {
   appsTenantsSecretsApiPutSecret,
   appsTenantsSecretsApiDeleteSecret,
 } from './generated/endpoints/tenant-secrets/tenant-secrets'
+import { appsMcpApiAuditEventsList } from './generated/endpoints/audit/audit'
+import type { AuditPageOut } from './generated/model'
 import {
   appsTenantsSecretsApiListDomains,
   appsTenantsSecretsApiAddDomain,
@@ -125,6 +128,15 @@ export async function operatorAdminInvite(id: string) {
 export async function suspendTenant(id: string) {
   return (await appsTenantsApiSuspendTenant(id)).data
 }
+/** 정지된 조직을 되살린다(#555). 사유는 비어도 되지만 본문은 필수다. 정지 안 된 조직이면 409 — 사람이 읽는 문구로 바꿔 던진다. */
+export async function reactivateTenant(id: string, reason: string) {
+  try {
+    return (await appsTenantsApiReactivateTenant(id, { reason })).data
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 409) throw new Error('정지된 조직이 아닙니다. 목록을 새로 불러왔습니다.')
+    throw e
+  }
+}
 export async function deleteTenant(id: string) {
   await appsTenantsApiDeleteTenant(id)
 }
@@ -159,7 +171,7 @@ export async function claimTryFlow() {
     return (await appsTenantsTryApiTryClaimFlow({ headers: access ? { Authorization: `Bearer ${access}` } : {} })).data
   } catch (e) {
     const body = (e instanceof HttpError ? e.body ?? {} : {}) as { detail?: string; code?: string }
-    throw new ClaimError(body.detail || '흐름을 옮기지 못했습니다. 다시 시도하세요.', body.code)
+    throw new ClaimError(koreanDetail(body.detail, '흐름을 옮기지 못했습니다. 다시 시도하세요.'), body.code)
   }
 }
 export async function memberTenants() {
@@ -190,7 +202,7 @@ export async function createOrganization(name: string, slug: string) {
     if (e instanceof HttpError) {
       const body = (e.body ?? {}) as { detail?: string; reason?: string }
       if (e.status === 401) throw new OnboardingError('로그인이 만료되었습니다. 다시 로그인하세요.', 'expired')
-      throw new OnboardingError(body.detail || '조직을 만들지 못했습니다. 다시 시도하세요.', body.reason)
+      throw new OnboardingError(koreanDetail(body.detail, '조직을 만들지 못했습니다. 다시 시도하세요.'), body.reason) // 영어 서버 문구는 일반 문구로(#541)
     }
     throw e
   }
@@ -268,19 +280,15 @@ export async function updateTenantSlug(slug: string) {
     }
     if (e instanceof HttpError && e.status === 400) {
       const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
-      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소(slug)입니다. 다른 주소를 입력하세요.')
-      if (/format/i.test(detail)) throw new Error('주소(slug) 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
-      throw new Error('주소(slug)를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
+      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소입니다. 다른 공개 주소를 입력하세요.')
+      if (/format/i.test(detail)) throw new Error('공개 주소 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
+      throw new Error('공개 주소를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
     }
     throw e
   }
 }
 export async function resetTenantKey() {
-  try {
-    return (await appsTenantsApiResetTenantKey()).data
-  } catch (e) {
-    throw new Error('재발급 실패')
-  }
+  return (await appsTenantsApiResetTenantKey()).data // 실패 문구는 부르는 쪽이 정한다(로그인 만료·권한 없음은 그대로, 그 밖은 일반 문구, #540)
 }
 
 // provider의 사용가능 모델 목록을 폼 현재 값으로 조회한다(어드민 "모델 불러오기").
@@ -490,14 +498,19 @@ export async function operatorUsage(days = 30): Promise<OperatorUsageOut> {
 }
 
 // --- Tenant Secret·허용 도메인 (#113) ---------------------------------------
-// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 그대로).
+// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 이 한국어일 때만 그대로).
 function secretsError(e: unknown, fallback: string): Error {
   if (e instanceof HttpError) {
     if (e.status === 403) return new Error('권한이 없습니다.')
     const detail = (e.body as { detail?: unknown } | undefined)?.detail
-    if (typeof detail === 'string' && detail) return new Error(detail)
+    return new Error(koreanDetail(detail, fallback)) // 서버 문구가 한국어일 때만 그대로 — 영어 detail 은 일반 문구(#541)
   }
   return new Error(fallback)
+}
+
+/** 연결 기록(MCP 쓰기 감사 로그) 한 쪽 — 관리자만(AUDIT_READ). 다음 쪽은 앞 응답의 next_cursor 로 받는다(#552). */
+export async function listAuditEvents(cursor?: string | null): Promise<AuditPageOut> {
+  return (await appsMcpApiAuditEventsList({ limit: 50, ...(cursor ? { cursor } : {}) })).data
 }
 
 export interface SecretItem { name: string; created_at: string; updated_at: string }

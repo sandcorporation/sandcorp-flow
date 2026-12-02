@@ -93,9 +93,9 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await expect(lastAdmin).toContainText('마지막 관리자라 바꾸거나 내보낼 수 없습니다')
 
     // 초대받은 사람을 내보낸다 → 새로고침해도 「내보냄」
-    page.once('dialog', (d) => d.accept())
     const removed = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tenant/members/${invitee.id}/deactivate`))
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '내보내기' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '내보내기' }).click() // 화면 안 확인(#542)
     expect((await removed).ok()).toBeTruthy() // 응답 전에 새로고침하면 요청이 끊긴다(#417)
     await page.reload()
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ })).toContainText('내보냄')

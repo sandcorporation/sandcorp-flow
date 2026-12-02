@@ -78,10 +78,10 @@ describe('「수락하기」·「상담 시작」 실패(#409)', () => {
       sessions = [idleSession]
       postReply = reply
       renderConsole()
-      await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+      await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('처리하지 못했습니다')
-      expect(screen.getByRole('button', { name: '상담 시작' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /^상담 시작/ })).toBeEnabled()
       expect(screen.queryByRole('button', { name: '연결 중…' })).toBeNull()
     })
 
@@ -104,7 +104,7 @@ describe('전송 실패 문구(#409)', () => {
     escalations = [mineEsc]
     postReply = () => json({}, 500)
     renderConsole()
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await userEvent.type(input, '안녕')
     await userEvent.click(screen.getByRole('button', { name: '전송' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('보내지 못했습니다')
@@ -121,7 +121,7 @@ describe('수락·상담 시작 뒤 초점(#401)', () => {
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '수락하기' }))
 
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await waitFor(() => expect(input).toHaveFocus())
   })
 
@@ -132,9 +132,9 @@ describe('수락·상담 시작 뒤 초점(#401)', () => {
       return json({ escalation_id: 'e-new' })
     }
     renderConsole()
-    await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
 
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await waitFor(() => expect(input).toHaveFocus())
   })
 })

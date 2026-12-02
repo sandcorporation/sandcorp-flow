@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as api from '../api'
@@ -73,13 +73,16 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
   it('팀원을 내보낼 때 확인을 받고, 마지막 관리자면(409) 안내한다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.deactivateMember).mockRejectedValue(new HttpError(409, '/x'))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     withSecondAdmin() // 목록이 낡아 단추가 켜져 있던 경우 — 서버가 409 로 막는다
     render(<AgentsTab />)
 
     const row = (await screen.findByText('김관리')).closest('tr')!
     await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
-    expect(window.confirm).toHaveBeenCalledWith('김관리님을 이 조직에서 내보내시겠습니까?')
+    const dialog = await screen.findByRole('alertdialog', { name: '김관리님 내보내기' })
+    expect(dialog).toHaveTextContent('김관리님을 이 조직에서 내보낼까요?')
+    expect(api.deactivateMember).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: '내보내기' }))
+    await waitFor(() => expect(api.deactivateMember).toHaveBeenCalled())
     expect(api.deactivateMember).toHaveBeenCalledWith('a1')
     expect(await screen.findByText(/마지막 관리자는 내보낼 수 없습니다/)).toBeInTheDocument()
   })
@@ -150,11 +153,37 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
   })
 })
 
+describe('AgentsTab — 역할 차이 안내(#546)', () => {
+  it('역할 고르기 곁 ⓘ 단추가 팀원·관리자의 차이를 설명으로 읽어 준다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    const tip = await screen.findByRole('button', { name: '팀원·관리자 차이' })
+    expect(tip).toHaveAccessibleDescription(/팀원: 상담·문서·인사말·지시문.*관리자: .*팀·키·배포·주소/)
+  })
+})
+
+describe('AgentsTab — 초대 목록 낙관 갱신(#542)', () => {
+  it('초대를 만든 직후 재조회가 끝나기 전에도 「대기 중인 초대가 없습니다」가 비치지 않고 새 초대가 목록에 있다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    vi.mocked(api.createInvite).mockResolvedValue({ id: 'i1', url: 'https://x.test/join/abc', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '' } as any)
+    vi.mocked(api.listInvites).mockResolvedValueOnce([] as any)
+    render(<AgentsTab />)
+    await screen.findByText('대기 중인 초대가 없습니다.')
+    const later = deferred<any>()
+    vi.mocked(api.listInvites).mockReturnValueOnce(later.promise)
+    await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
+    await screen.findByRole('textbox', { name: '초대 링크' })
+    expect(screen.queryByText('대기 중인 초대가 없습니다.')).toBeNull()
+    expect(screen.getByRole('button', { name: '초대 취소' })).toBeInTheDocument()
+    later.resolve([{ id: 'i1', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '' }])
+  })
+})
+
 describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#417)', () => {
   beforeEach(() => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
+  const confirmRemove = async () => userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '내보내기' }))
   const rowOf = async (text: string) => (await screen.findByText(text)).closest('tr')!
   const buttons = (row: HTMLElement) => within(row).getAllByRole('button')
 
@@ -188,6 +217,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     const row = await rowOf('bob@example.com')
 
     await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    await confirmRemove()
     buttons(row).forEach((b) => expect(b).toBeDisabled())
 
     del.reject(new HttpError(409, '/x'))
@@ -225,11 +255,11 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
   it('내보내기는 됐는데 목록 재조회만 실패하면 「내보내지 못했습니다」를 보이지 않는다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.deactivateMember).mockResolvedValue(undefined as any)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<AgentsTab />)
     const row = (await screen.findByText('bob@example.com')).closest('tr')!
     vi.mocked(api.listMembers).mockRejectedValueOnce(new Error('Failed to fetch'))
     await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '내보내기' }))
     expect(await screen.findByText(/내보냈습니다\. 목록은 새로 불러오지 못했습니다/)).toBeInTheDocument()
     expect(screen.queryByText('내보내지 못했습니다.')).toBeNull()
   })

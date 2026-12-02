@@ -29,6 +29,13 @@ describe('TenantUsageTab', () => {
     expect(screen.getAllByTestId('usage-row')).toHaveLength(2)
   })
 
+  it('총 사용량은 단위가 붙는다 — 「AI 호출 N번」, 토큰은 풀이 툴팁이 붙은 부가 값(#542)', async () => {
+    render(<TenantUsageTab />)
+    await screen.findByTestId('usage-total')
+    expect(screen.getByText(/^AI 호출 \d+번$/)).toBeInTheDocument()
+    expect(screen.getAllByTitle('AI가 읽고 쓴 글의 양을 세는 단위').length).toBeGreaterThan(0)
+  })
+
   it('호출 유형 이름과 합계 이름은 풀어 쓴다 — embedding·extraction·총 사용 토큰이 보이지 않는다(#500)', async () => {
     const { container } = render(<TenantUsageTab />)
     await screen.findByTestId('usage-total')
@@ -36,13 +43,14 @@ describe('TenantUsageTab', () => {
     expect(container.textContent).not.toMatch(/embedding|extraction|총 사용 토큰/)
   })
 
-  it('비용 합계·유형별·일별 비용을 보이고, 단가 모름 모델이 있으면 합계가 최소값임을 알린다', async () => {
+  it('비용 합계·유형별·일별 비용을 보이고, 단가 모름 모델이 있으면 일부 미포함을 알리고 모델 이름은 툴팁이다(#542)', async () => {
     render(<TenantUsageTab />)
     expect(await screen.findByTestId('usage-cost')).toHaveTextContent('$0.0123')
-    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('mystery-model')
-    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('단가를 모르는 모델')
     expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('일부 미포함')
-    expect(screen.getAllByTestId('usage-row')[0]).toHaveTextContent('mystery-model')
+    expect(screen.getByTestId('usage-cost-unknown')).not.toHaveTextContent('mystery-model')
+    expect(screen.getByTestId('usage-cost-unknown')).toHaveAttribute('title', '단가를 모르는 모델: mystery-model')
+    expect(screen.getAllByTestId('usage-row')[0]).toHaveTextContent('일부 미포함')
+    expect(document.body.textContent).not.toMatch(/단가 모름/)
     const days = screen.getAllByTestId('daily-cost-row')
     expect(days).toHaveLength(2)
     expect(days[0]).toHaveTextContent('2026-06-24')

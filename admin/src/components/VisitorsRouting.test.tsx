@@ -51,6 +51,6 @@ describe('Visitors/Session 자원 라우트(ADR-0017)', () => {
 
   it('/tenant/sessions/:sessionId가 그 세션 상세를 렌더한다(딥링크)', async () => {
     at('/tenant/sessions/sess-12345678')
-    expect(await screen.findByText(/sess-123/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '대화' })).toBeInTheDocument()
   })
 })

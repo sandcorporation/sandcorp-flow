@@ -68,7 +68,8 @@ async function provisionTenant(name, timeoutMs = 15000, { defaultFlow = false, e
 }
 
 /** 관리 화면을 고객(멤버)으로 연 상태로 만든다(access는 sessionStorage `agent_access`, ADR-0013). */
-async function openMemberSession(page, adminUrl, token, route = 'tenant') {
+// 기본 도착지는 문서 화면이다 — 고객 화면의 첫 화면은 역할로 갈리지만(관리자는 흐름, #544) 시험은 문서를 기준으로 쓴다.
+async function openMemberSession(page, adminUrl, token, route = 'tenant/documents') {
   await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), token)
   await page.goto(`${adminUrl}/admin-ui/${route}`)
 }

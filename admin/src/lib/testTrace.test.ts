@@ -52,9 +52,9 @@ describe('비용·토큰 표기', () => {
   it('비용은 소수 넷째 자리 달러, 토큰이 있는데 단가를 모르면 단가 모름, 쓴 게 없으면 대시', () => {
     expect(formatCost('0.000123', true)).toBe('$0.0001')
     expect(formatCost('0.0123', true)).toBe('$0.0123')
-    expect(formatCost(null, true)).toBe('단가 모름')
-    expect(formatCost(null, true, ['mystery'])).toBe('단가 모름 (모델 mystery)')
-    expect(formatCost('0.0010', true, ['a', 'b'])).toBe('$0.0010 · 일부 미포함 (모델 a, b)')
+    expect(formatCost(null, true)).toBe('금액 미포함')
+    expect(formatCost(null, true, ['mystery'])).toBe('금액 미포함')
+    expect(formatCost('0.0010', true, ['a', 'b'])).toBe('$0.0010 · 일부 미포함')
     expect(formatCost(null, false)).toBe('—')
     expect(formatCost('0', false)).toBe('$0.0000')
   })

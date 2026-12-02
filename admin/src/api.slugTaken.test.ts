@@ -26,6 +26,15 @@ describe('slug 중복 안내', () => {
 
   it('형식·예약어 같은 다른 실패는 기존 안내를 쓴다', async () => {
     globalThis.fetch = vi.fn().mockResolvedValueOnce(err(400, { detail: 'Invalid slug format' }))
-    await expect(updateTenantSlug('-bad-')).rejects.toThrow('주소(slug) 형식이 맞지 않습니다')
+    await expect(updateTenantSlug('-bad-')).rejects.toThrow('공개 주소 형식이 맞지 않습니다')
+  })
+})
+
+describe('서버 문구가 영어면 일반 한국어 문구로(#541)', () => {
+  it('가입 400 의 영어 detail 은 「조직을 만들지 못했습니다」, 한국어 detail 은 그대로', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(err(400, { detail: 'Invalid slug format', reason: 'slug_invalid' }))
+    await expect(createOrganization('내 조직', '-x-')).rejects.toThrow('조직을 만들지 못했습니다. 다시 시도하세요.')
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(err(400, { detail: '주소 형식이 맞지 않아요.', reason: 'slug_invalid' }))
+    await expect(createOrganization('내 조직', '-x-')).rejects.toThrow('주소 형식이 맞지 않아요.')
   })
 })

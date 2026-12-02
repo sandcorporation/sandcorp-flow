@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { appsTenantsTryApiTrySessionGet } from '../generated/endpoints/try/try'
 import { FlowEditorBackendProvider, lazyTryBackend, tryBackend, type FlowEditorBackend } from '@/lib/flowEditorBackend'
-import { shortTemplate } from '@/lib/tryTemplates'
+import { shortTemplate, tryFailureText } from '@/lib/tryTemplates'
 import { claimLoginUrl } from '../api'
 import { outboundProps, useEmbed } from '@/lib/embed'
 import { TRY_SESSION_LOST } from '../mutator'
@@ -16,15 +16,29 @@ import { Button } from '../components/ui/button'
  * 세션이 아직 없으면(#195) 중간 페이지(/try/signup, #198)로 간다 — 거기서 세션을 만든 뒤 로그인으로 넘어간다.
  * 임베드는 새 탭을 동기적으로 열어야 하므로(비동기 뒤 window.open 은 팝업 차단) 링크 자체가 중간 페이지를 가리킨다.
  */
-function SignupLink({ template }: { template?: string }) {
+function SignupLink({ template, ensureSession }: { template?: string; ensureSession?: () => Promise<string> }) {
   const embed = useEmbed() // 임베드(#180)에서는 iframe 을 떠나지 않고 새 탭으로
+  const [error, setError] = useState('')
   const cls = 'whitespace-nowrap'
+  // 같은 탭에서는 눌린 그 자리에서 세션을 만든 뒤 로그인으로 간다(#544) — 열기만 한 템플릿도 옮길 체험이 생긴다.
+  // 만들지 못하면(IP 한도 등) 이동하지 않고 이유를 알린다. 링크(href)는 그대로라 새 탭·가운데 클릭은 중간 페이지(/try/signup)가 같은 일을 한다.
+  const onClick = template && ensureSession && !embed
+    ? async (e: React.MouseEvent) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        setError('')
+        try { await ensureSession(); window.location.assign(claimLoginUrl()) } catch (err) { setError(tryFailureText(err)) }
+      }
+    : undefined
   return (
-    <Button asChild variant="head" size="sm">
-      {template
-        ? <Link to={`/try/signup?template=${encodeURIComponent(shortTemplate(template))}`} className={cls} {...outboundProps(embed)}>이 흐름으로 가입</Link>
-        : <a href={claimLoginUrl()} className={cls} {...outboundProps(embed)}>이 흐름으로 가입</a>}
-    </Button>
+    <>
+      <Button asChild variant="head" size="sm">
+        {template
+          ? <Link to={`/try/signup?template=${encodeURIComponent(shortTemplate(template))}`} className={cls} onClick={onClick} {...outboundProps(embed)}>이 흐름으로 가입</Link>
+          : <a href={claimLoginUrl()} className={cls} {...outboundProps(embed)}>이 흐름으로 가입</a>}
+      </Button>
+      {error && <span role="alert" className="hmi-label !text-head-foreground">{error}</span>}
+    </>
   )
 }
 
@@ -40,7 +54,9 @@ function TryEditorShell({ backend, left, signup, onTrialChanged, notice, stayOnL
 
   const right = (
     <>
-      {left !== null && <span className="hmi-label flex items-center gap-1.5 !text-head-foreground" role="status"><span className={`lamp ${left > 0 ? 'lamp-ok' : 'lamp-alarm'}`} />남은 대화 {left}번</span>}
+      {left !== null
+        ? <span className="hmi-label flex items-center gap-1.5 !text-head-foreground" role="status"><span className={`lamp ${left > 0 ? 'lamp-ok' : 'lamp-alarm'}`} />남은 대화 {left}번 · 24시간 뒤 사라짐</span>
+        : <span className="hmi-label !text-head-foreground">24시간 뒤 사라짐</span>}
       {signup}
     </>
   )
@@ -82,7 +98,7 @@ export function LazyTryEditor({ template, onUnknown }: { template: string; onUnk
     <TryEditorShell
       backend={backend} left={left} onTrialChanged={refresh} stayOnLost
       notice={note && <p role="status" data-testid="try-notice" className="mb-3 border-l-2 border-line-soft pl-2 text-sm">{note}</p>}
-      signup={<SignupLink template={left === null ? template : undefined} />}
+      signup={<SignupLink template={left === null ? template : undefined} ensureSession={backend.ensureSession} />}
     />
   )
 }

@@ -159,7 +159,8 @@ describe('배포·되돌리기', () => {
     const p = await panel()
     await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
     expect(posts(fake, '/deploy/')).toHaveLength(0)
-    expect(p.getByText(/v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
+    expect(p.getByText(/v2 배포 전에 확인하세요/)).toBeTruthy()
+    expect(p.getByText(/이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
     await userEvent.click(p.getByRole('button', { name: '그래도 배포' }))
     await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
     expect(posts(fake, '/deploy/')[0].body).toEqual({ version: 2 })
@@ -303,5 +304,83 @@ describe('동작 뒤 초점·꺼짐 이유(#475)', () => {
     expect(b).toBeDisabled()
     expect(b).toHaveAccessibleDescription(/보다 앞선 버전이 없습니다/)
     expect(p.getByText(/보다 앞선 버전이 없습니다/)).toBeVisible()
+  })
+})
+
+describe('배포 확인·승인 뒤 초점과 결과(#537)', () => {
+  const demoNode = (id: string, name: string, url: string) => ({ id, kind: 'http_tool', code: 'N-09', name, position: { x: 0, y: 0 }, config: { url, method: 'GET' } })
+  const DEMO: FlowGraph = { nodes: [node('start', 'N-01', '시작'), demoNode('lookup', '주문 조회', 'https://demo-api.flow.sandcorp.co.kr/orders/1')], edges: [] }
+
+  it('확인창에서 「취소」하면 누른 「배포」 단추로 초점이 돌아온다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const open = await p.findByRole('button', { name: 'v2 배포' })
+    await userEvent.click(open)
+    await userEvent.click(p.getByRole('button', { name: '취소' }))
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
+    expect(open).toHaveFocus()
+  })
+
+  it('확인창에서 Esc 를 눌러도 누른 단추로 돌아온다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const open = await p.findByRole('button', { name: 'v2 배포' })
+    await userEvent.click(open)
+    await waitFor(() => expect(document.getElementById('deploy-confirm-warn')).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull()
+    expect(open).toHaveFocus()
+  })
+
+  it('버전을 읽는 동안 배포 단추는 disabled 가 아니라 aria-disabled 라 초점을 잃지 않고, 확인창이 그 사이 옮긴 초점을 빼앗지 않는다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const open = await p.findByRole('button', { name: 'v2 배포' })
+    await userEvent.click(open)
+    expect(open).not.toBeDisabled()
+    // 확인창이 열린 뒤 사용자가 바깥으로 초점을 옮기면 다음 갱신이 빼앗지 않는다
+    const note = p.getByRole('textbox', { name: '버전 메모' })
+    note.focus()
+    expect(note).toHaveFocus()
+  })
+
+  it('두 번째 관리자가 「승인」하면 결과가 알림으로 읽히고 초점이 거기로 간다', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ(), requests: [REQ()], me: { name: '나', email: 'me@x.kr' } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: '승인' }))
+    await waitFor(() => expect(posts(fake, '/approve/')).toHaveLength(1))
+    const status = await p.findByRole('status')
+    expect(status).toHaveTextContent('v2 배포를 승인했습니다.')
+    await waitFor(() => expect(status).toHaveFocus())
+  })
+
+  it('거절해도 결과가 알림으로 읽히고 초점이 거기로 간다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, requiresApproval: true, pending: REQ(), requests: [REQ()] })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: '거절' }))
+    const status = await p.findByRole('status')
+    expect(status).toHaveTextContent('v2 배포 요청을 거절했습니다.')
+    await waitFor(() => expect(status).toHaveFocus())
+  })
+
+  it('승인자에게도 가짜 API 경고가 나오고, 「가짜 API 그대로 승인」을 눌러야 승인된다', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, graphs: { 2: DEMO }, requiresApproval: true, pending: REQ(), requests: [REQ()], me: { name: '나', email: 'me@x.kr' } })
+    renderEditor()
+    const p = await panel()
+    const approve = await p.findByRole('button', { name: '승인' })
+    await userEvent.click(approve)
+    const group = await p.findByRole('group', { name: '배포 확인' })
+    expect(posts(fake, '/approve/')).toHaveLength(0)
+    expect(within(group).getByText('주문 조회(가짜 API)')).toBeTruthy()
+    await userEvent.click(within(group).getByRole('button', { name: '취소' }))
+    expect(approve).toHaveFocus()
+    await userEvent.click(approve)
+    await userEvent.click(within(await p.findByRole('group', { name: '배포 확인' })).getByRole('button', { name: '가짜 API 그대로 승인' }))
+    await waitFor(() => expect(posts(fake, '/approve/')).toHaveLength(1))
   })
 })

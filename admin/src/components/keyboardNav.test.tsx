@@ -62,10 +62,21 @@ describe('설정 화면 탭(#476)', () => {
     expect(screen.getByRole('tab', { name: 'AI 모델' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('AI 모델')
     await user.keyboard('{End}')
-    expect(screen.getByRole('tab', { name: '요금' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: '연결 기록' })).toHaveFocus()
     await user.keyboard('{Home}')
     expect(screen.getByRole('tab', { name: '일반' })).toHaveFocus()
     await user.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: '연결 기록' })).toHaveFocus()
+  })
+
+  it('팀원에게는 「연결 기록」 탭이 없고 끝 탭은 「요금」이다(#552)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+    renderConfig()
+    const user = userEvent.setup()
+    const first = (await screen.findAllByRole('tab'))[0]
+    expect(screen.queryByRole('tab', { name: '연결 기록' })).toBeNull()
+    first.focus()
+    await user.keyboard('{End}')
     expect(screen.getByRole('tab', { name: '요금' })).toHaveFocus()
   })
 
@@ -159,7 +170,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     const skip = screen.getByRole('link', { name: '패널로 건너뛰기' })
     expect(skip).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(screen.getByRole('complementary', { name: '단계 설정' })).toHaveFocus()
+    expect(screen.getByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).toHaveFocus()
   })
 
   it('오른쪽 패널 탭이 화살표로 움직이고 tabpanel 이 있다(시험 대화 포함)', async () => {
@@ -167,7 +178,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     const user = userEvent.setup()
-    const aside = await screen.findByRole('complementary', { name: '단계 설정' })
+    const aside = await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
     const config = await within(aside).findByRole('tab', { name: '단계 설정' })
     expect(config).toHaveAttribute('tabindex', '0')
     config.focus()
@@ -181,7 +192,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [[{ event: 'start', data: { flow_id: 'f1' } }, { event: 'reply', data: { text: '안녕하세요' } }, { event: 'done', data: { ran: true, handoff: false, note: '', errors: [], session_id: 's1' } }]] })
     renderEditor()
     const user = userEvent.setup()
-    const aside = await screen.findByRole('complementary', { name: '단계 설정' })
+    const aside = await screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
     await user.click(await within(aside).findByRole('tab', { name: '시험 대화' }))
     await user.type(await screen.findByLabelText('시험 메시지'), '안녕')
     await user.click(screen.getByRole('button', { name: '보내기' }))

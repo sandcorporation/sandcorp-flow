@@ -14,7 +14,7 @@ function clock(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? '' : `${p2(d.getHours())}:${p2(d.getMinutes())}`
 }
 
-/** key(세션 id) → 보일 이름. 익명이 아니면 「방문자 이름」, id 가 없으면 key 조각으로 돌아간다. */
+/** key(세션 id) → 보일 이름. 익명이 아니면 「손님 이름」, id 가 없으면 key 조각으로 돌아간다. */
 export function visitorLabels(entries: VisitorEntry[]): Map<string, string> {
   const base = new Map<string, string>()
   const counts = new Map<string, number>()
@@ -23,7 +23,7 @@ export function visitorLabels(entries: VisitorEntry[]): Map<string, string> {
     let label: string
     if (!id) label = `세션 ${e.key.slice(0, 8)}…`
     else if (ANON.test(id)) { const t = clock(e.startedAt); label = t ? `손님 · ${t}` : '손님' }
-    else label = `방문자 ${id}`
+    else label = `손님 ${id}`
     base.set(e.key, label)
     if (ANON.test(id)) counts.set(label, (counts.get(label) ?? 0) + 1)
   }

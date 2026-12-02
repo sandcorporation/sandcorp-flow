@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import {
   Background, BackgroundVariant, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, applyNodeChanges,
-  useReactFlow, useUpdateNodeInternals, type Connection, type Edge, type Node, type NodeChange, type NodeProps,
+  useNodesInitialized, useReactFlow, useUpdateNodeInternals, type Connection, type Edge, type Node, type NodeChange, type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useAppTheme } from '../hooks/useAppTheme'
@@ -10,16 +10,16 @@ import { nodeBadge, type NodeBadge } from '@/lib/nodeBadge'
 import { liveEdgeKeys, type LiveRun, type LiveStatus } from '@/lib/liveRun'
 import {
   DEFAULT_HANDLE, edgeKey, errorsByNode, fitViewport, panIntoView, kindLabel, nodeStyle, nodeSummary, outHandles, pathTo,
-  type FlowError, type FlowGraph, type FlowNodeJson, handleLabel, nodeTitle, edgeAriaLabel,
+  type FlowError, type FlowGraph, type FlowNodeJson, handleLabel, displayTitles, edgeAriaLabel,
 } from '@/lib/flowGraph'
 
 /** 카드 한 장. 가드레일=황·흑 경고띠 머리, 사람 넘김=적색 점선 테두리(시안 .node.guard / .node.human). */
-type CardData = { node: FlowNodeJson; errors: FlowError[]; active: boolean; selected: boolean; readOnly: boolean; live: LiveStatus | null; badge: NodeBadge | null; cursor: boolean }
+type CardData = { node: FlowNodeJson; title: string; errors: FlowError[]; active: boolean; selected: boolean; readOnly: boolean; live: LiveStatus | null; badge: NodeBadge | null; cursor: boolean }
 
 const LIVE_LABEL: Record<LiveStatus, string> = { running: '실행 중', done: '끝남', error: '오류' }
 
 function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
-  const { node, errors, active, selected, readOnly, live, badge, cursor } = data
+  const { node, title, errors, active, selected, readOnly, live, badge, cursor } = data
   const style = nodeStyle(node.kind)
   const handles = outHandles(node)
   const bar = style === 'guard' ? 'hazard-stripe text-[#121412]' : style === 'human' ? 'bg-alarm text-white' : 'bg-head text-head-foreground'
@@ -37,14 +37,14 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
       {badge && (
         // 카드 위에 뜨는 작은 표. 클릭·끌기·연결을 막지 않게 pointer-events 를 끄고, 폰 폭에서는 감춘다(#241).
         <div
-          data-testid="node-badge" aria-label={`${nodeTitle(node)} ${badge.text}`} title={badge.text}
+          data-testid="node-badge" aria-label={`${title} ${badge.text}`} title={badge.text}
           className="pointer-events-none absolute bottom-full left-0 mb-1 flex max-w-[260px] flex-col border border-line-soft bg-raised px-1.5 py-0.5 font-mono text-[0.64rem] leading-tight text-muted-foreground max-sm:hidden"
         >
           <span className="truncate">
             {badge.times && <b className="mr-1 text-ink">{badge.times}</b>}
             <span data-badge="time">{badge.time}</span>
             {badge.tokens && <span data-badge="tokens">{` · 토큰 ${badge.tokens}`}</span>}
-            {badge.cost && <span data-badge="cost" className={badge.cost.startsWith('단가 모름') || badge.cost.includes('일부 미포함') ? 'text-alarm' : undefined}>{` · ${badge.cost}`}</span>}
+            {badge.cost && <span data-badge="cost" title={badge.costNote ?? undefined}>{` · ${badge.cost}`}</span>}
           </span>
           {badge.summary && <span data-badge="summary" className="truncate text-ink">{badge.summary}</span>}
         </div>
@@ -57,7 +57,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         </span>
         {live && (
           <span
-            role="img" aria-label={`${nodeTitle(node)} ${LIVE_LABEL[live]}`} data-live-mark={live}
+            role="img" aria-label={`${title} ${LIVE_LABEL[live]}`} data-live-mark={live}
             className={`ml-auto px-1 font-mono text-[0.66rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
           >
             {live === 'done' ? '✓' : live === 'error' ? '✕' : '…'}
@@ -66,7 +66,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         {errors.length > 0 && (
           <span
             role="img"
-            aria-label={`${nodeTitle(node)} 오류 ${errors.length}건`}
+            aria-label={`${title} 오류 ${errors.length}건`}
             title={errors.map((e) => e.message).join('\n')}
             className="ml-auto bg-alarm px-1 font-mono text-[0.66rem] text-white"
           >
@@ -74,7 +74,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
           </span>
         )}
       </div>
-      <h5 className="mx-2 mt-1.5 truncate text-[0.88rem] font-semibold text-ink">{node.name || kindLabel(node.kind)}</h5>
+      <h5 className="mx-2 mt-1.5 truncate text-[0.88rem] font-semibold text-ink">{title}</h5>
       <p className="mx-2 mt-0.5 mb-2 line-clamp-2 break-all text-[0.72rem] text-muted-foreground">{nodeSummary(node)}</p>
       {handles.length === 0 ? null : handles.length === 1 ? (
         <Handle id={handles[0]} type="source" position={Position.Right} style={{ top: '50%' }} isConnectable={!readOnly} />
@@ -178,6 +178,7 @@ function Inner(p: FlowCanvasProps) {
   }, [cursorId, focused, rf])
 
   const byNode = useMemo(() => errorsByNode(errors), [errors])
+  const titles = useMemo(() => displayTitles(graph), [graph])
   const path = useMemo(() => (selectedId ? pathTo(graph, selectedId) : { nodes: new Set<string>(), edges: new Set<string>() }), [graph, selectedId])
   const activeNodes = p.activeNodeIds ?? path.nodes
   const activeEdges = p.activeEdgeKeys ?? path.edges
@@ -194,14 +195,14 @@ function Inner(p: FlowCanvasProps) {
         draggable: !readOnly,
         focusable: false, // 노드마다 tab stop 이 되지 않게 — 캔버스 전체가 하나(#476)
         selected: n.id === selectedId,
-        data: { cursor: focused && n.id === cursorId, node: n, errors: byNode.get(n.id) ?? [], active: activeNodes.has(n.id) && p.activeNodeIds !== undefined, selected: n.id === selectedId, readOnly, live: p.live?.nodes[n.id]?.status ?? null, badge: nodeBadge(p.live?.nodes[n.id]) },
+        data: { cursor: focused && n.id === cursorId, node: n, title: titles.get(n.id) ?? n.id, errors: byNode.get(n.id) ?? [], active: activeNodes.has(n.id) && p.activeNodeIds !== undefined, selected: n.id === selectedId, readOnly, live: p.live?.nodes[n.id]?.status ?? null, badge: nodeBadge(p.live?.nodes[n.id]) },
       }
     })
   const [rfNodes, setRfNodes] = useState<Node<CardData>[]>(() => build([])) // 첫 그림부터 노드가 있어야 맞춤 보기가 맞게 계산된다
   useEffect(() => {
     setRfNodes(build)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, byNode, selectedId, readOnly, activeNodes, p.activeNodeIds, p.live, focused, cursorId])
+  }, [graph, titles, byNode, selectedId, readOnly, activeNodes, p.activeNodeIds, p.live, focused, cursorId])
 
   // 크기는 재었는데 손잡이 자리(handleBounds)가 비어 버린 노드를 다시 재게 한다(#128).
   // 카드 데이터를 새로 만드는 것(build)과 React Flow의 측정 갱신이 한 렌더 안에서 겹치면, 측정값 없는 옛 노드가 한 번 채택되며
@@ -229,7 +230,7 @@ function Inner(p: FlowCanvasProps) {
           sourceHandle: handle,
           target: e.to,
           label: handle === DEFAULT_HANDLE ? undefined : handleLabel(handle),
-          ariaLabel: edgeAriaLabel(graph, e),
+          ariaLabel: edgeAriaLabel(graph, e, titles),
           labelStyle: { fontFamily: 'var(--flow-font-mono)', fontSize: 10.5, fill: human ? 'hsl(var(--flow-alarm))' : 'hsl(var(--flow-text))' },
           labelBgStyle: { fill: 'hsl(var(--flow-bg))' },
           animated: passed && p.livePending === true,
@@ -240,7 +241,7 @@ function Inner(p: FlowCanvasProps) {
           focusable: false,
         }
       }),
-    [graph, activeEdges, readOnly, liveEdges, p.livePending],
+    [graph, titles, activeEdges, readOnly, liveEdges, p.livePending],
   )
 
   /** 맞춤 보기. 노드 글자가 읽히는 배율(FIT_MIN_ZOOM) 아래로는 줄이지 않고, 넘치면 끌어서 본다. */
@@ -251,6 +252,15 @@ function Inner(p: FlowCanvasProps) {
     const b = rf.getNodesBounds(nodes)
     void rf.setViewport(fitViewport(b, { width: el.clientWidth, height: el.clientHeight }, { minZoom: FIT_MIN_ZOOM, maxZoom: 1, padding: 24 }))
   }
+
+  // 처음 열 때: 카드 크기를 다 잰 뒤 한 번 맞춘다 — 재기 전(고정 대기)에 맞추면 오른쪽 카드가 잘린 채 시작한다(#538).
+  const measured = useNodesInitialized()
+  useEffect(() => {
+    if (!measured || !fitOnMount.current) return
+    fitOnMount.current = false
+    fit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measured])
 
   // 폰: 노드를 눌러 시트가 열리면 그 노드가 시트에 가려진다 — 시트 위 남은 영역으로 화면을 옮긴다(배율은 그대로).
   const panTick = useRef(0)
@@ -305,10 +315,12 @@ function Inner(p: FlowCanvasProps) {
   return (
     <div
       ref={wrap}
+      id="flow-canvas-group"
       className="h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       tabIndex={0}
       role="group"
-      aria-label="흐름 캔버스 (방향키로 단계 이동, Enter 로 선택)"
+      aria-label="흐름 캔버스"
+      aria-description="방향키로 단계 이동, Enter 로 선택"
       aria-activedescendant={cursorId ? nodeDomId(cursorId) : undefined}
       onFocus={(e) => { if (e.target === e.currentTarget) setFocused(true) }}
       onBlur={(e) => { if (e.target === e.currentTarget) setFocused(false) }}
@@ -340,7 +352,6 @@ function Inner(p: FlowCanvasProps) {
         nodesConnectable={!readOnly}
         elementsSelectable
         deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
-        onInit={() => { if (fitOnMount.current) setTimeout(fit, 50) }}
         minZoom={0.1}
         colorMode={theme}
         ariaLabelConfig={FLOW_ARIA_LABELS}

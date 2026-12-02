@@ -14,6 +14,8 @@ import { focusSettled } from '../lib/focus'
 import { formatDateTime } from '../lib/dateFormat'
 import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
+import InfoTip from './InfoTip'
+import { useConfirm } from './ConfirmDialog'
 import LoadError from './LoadError'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
@@ -33,12 +35,14 @@ export default function AgentsTab() {
   const role = useAgentRole() // null = 서버에서 아직 못 읽음 — 읽는 동안은 「관리자만」 문구를 보이지 않는다(#477)
   const isAdmin = role === 'admin'
   const { isRowBusy, runRow } = useRowBusy()
+  const { confirm, dialog } = useConfirm()
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const linkRef = useRef<HTMLInputElement>(null)
+  const membersHeadRef = useRef<HTMLHeadingElement>(null)
   const inviteRef = useRef<HTMLElement>(null) // 초대 구역(폼·링크 카드)
   const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
@@ -81,6 +85,8 @@ export default function AgentsTab() {
     try {
       const data = await createInvite(newRole)
       setCreated({ id: data.id, url: data.url, role: data.role, expires_at: data.expires_at, created_at: data.created_at })
+      // 만든 초대를 목록에 먼저 넣는다 — 재조회가 끝나기 전에 「대기 중인 초대가 없습니다」가 비치지 않게(#542)
+      inviteList.setData((prev) => [{ id: data.id, role: data.role, expires_at: data.expires_at, created_at: data.created_at }, ...(prev ?? []).filter((x) => x.id !== data.id)])
     } catch {
       setError('초대 링크를 만들지 못했습니다.')
       setLoading(false)
@@ -123,7 +129,6 @@ export default function AgentsTab() {
   }
 
   const handleRemove = async (m: MemberOut) => {
-    if (!confirm(`${memberLabel(m)}님을 이 조직에서 내보내시겠습니까?`)) return
     setError('')
     try {
       await deactivateMember(m.id)
@@ -132,6 +137,7 @@ export default function AgentsTab() {
       return
     }
     await refreshAfter('members', '내보냈습니다.')
+    focusSettled(membersHeadRef.current, null) // 누른 「내보내기」가 사라졌다 — 초점이 body 로 빠지지 않게 목록 제목으로
   }
 
   return (
@@ -145,6 +151,7 @@ export default function AgentsTab() {
               <option value="member">팀원</option>
               <option value="admin">관리자</option>
             </select>
+            <InfoTip label="팀원·관리자 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
             <Button type="submit" disabled={loading}>초대 링크 만들기</Button>
             <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
           </form>
@@ -193,7 +200,7 @@ export default function AgentsTab() {
       )}
 
       <section className="space-y-2">
-        <h2 className="text-sm font-semibold">팀원 목록</h2>
+        <h2 ref={membersHeadRef} tabIndex={-1} className="text-sm font-semibold outline-none">팀원 목록</h2>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {memberList.error && <LoadError message={listError('members', memberList.error)} onRetry={memberList.reload} />}
         {role === 'member' && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
@@ -219,7 +226,10 @@ export default function AgentsTab() {
                         <Button size="sm" variant="outline" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
+                          // 확인은 행 잠금(runRow) 밖에서 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542)
+                          if (await confirm(e.currentTarget, { title: `${memberLabel(m)}님 내보내기`, message: `${memberLabel(m)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void runRow(m.id, () => handleRemove(m))
+                        }}>내보내기</Button>
                         {lastAdmin(m) && <p id={`last-admin-${m.id}`} className="w-full text-xs text-muted-foreground">마지막 관리자라 바꾸거나 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.</p>}
                       </div>
                     )}
@@ -230,6 +240,7 @@ export default function AgentsTab() {
           </TableBody>
         </Table>
       </section>
+      {dialog}
     </div>
   )
 }

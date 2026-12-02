@@ -5,7 +5,7 @@ import type { DeployRequestOut, FlowOut, VersionOut } from '../generated/model'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { HttpError } from '../mutator'
 import {
-  KINDS, applyOps, flowLevelErrors, kindLabel, newNode,
+  KINDS, applyOps, displayTitles, flowLevelErrors, kindLabel, newNode,
   type FlowError, type FlowGraph, type FlowNodeJson, type PatchOp,
 } from '@/lib/flowGraph'
 import { fieldErrors } from '@/lib/nodeForm'
@@ -16,6 +16,7 @@ import NodeConfigForm from './NodeConfigForm'
 import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
 import { DecisionLog, TestChat, useTestSession } from './TestPanel'
+import InfoTip from './InfoTip'
 import { useIsNarrow } from '@/lib/useIsNarrow'
 import { useEmbed } from '@/lib/embed'
 import { turnPath, type TestTurn } from '@/lib/testTrace'
@@ -53,7 +54,7 @@ export default function FlowEditorPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
-  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>('config')
+  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && backend.firstTab ? backend.firstTab : 'config') // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터
   const [sheet, setSheet] = useState<'config' | 'test' | 'log' | 'versions' | null>(null)
   const [highlight, setHighlight] = useState<{ nodes: Set<string>; edges: Set<string> } | null>(null)
   const [save, setSave] = useState<{ state: SaveState; message: string }>({ state: 'saved', message: '' })
@@ -63,6 +64,11 @@ export default function FlowEditorPage() {
   const pending = useRef(0) // 보냈거나 줄 서 있는 저장 묶음 수 — 0이 돼야 「저장됨」
   const sheetRef = useRef<HTMLElement>(null) // 폰 하단 시트 — 캔버스가 고른 노드를 시트 위로 옮길 때 높이를 잰다(#150)
   const spotRef = useRef<(() => { x: number; y: number }) | null>(null)
+  // 단계를 더하거나 지운 결과 알림(#538) — 화면과 낭독 모두에 알린다. 초점은 새 단계의 설정 머리·지운 뒤엔 캔버스로 둔다.
+  const [notice, setNotice] = useState('')
+  const [focusHeadId, setFocusHeadId] = useState<string | null>(null)
+  const [canvasFocusTick, setCanvasFocusTick] = useState(0)
+  useEffect(() => { if (canvasFocusTick > 0) document.getElementById('flow-canvas-group')?.focus({ preventScroll: true }) }, [canvasFocusTick])
   // 폰 시트(#476): 열면 시트로 초점, 닫으면 연 단추(없어졌으면 그 시트의 하단 탭)로 되돌린다.
   const sheetOpener = useRef<HTMLElement | null>(null)
   const prevSheet = useRef<typeof sheet>(null)
@@ -125,8 +131,8 @@ export default function FlowEditorPage() {
   useEffect(loadAccount, [loadAccount])
 
   useEffect(() => {
-    // 폼 틀(종류별 JSON 스키마). 못 받아도 「고급」 JSON 탭으로 편집할 수 있다.
-    backend.nodeSchemas().then(setSchemas).catch(() => {}) // failure-ok: 폼 틀이 없어도 「고급」 JSON 탭으로 편집한다
+    // 폼 틀(종류별 JSON 스키마). 못 받아도 「JSON」 탭으로 편집할 수 있다.
+    backend.nodeSchemas().then(setSchemas).catch(() => {}) // failure-ok: 양식 틀이 없어도 「JSON」 탭으로 편집한다
   }, [backend])
 
   useEffect(() => {
@@ -164,12 +170,20 @@ export default function FlowEditorPage() {
     if (nodeId && graphRef.current.nodes.some((n) => n.id === nodeId)) setSelectedId(nodeId)
   }
 
-  const addNode = (kind: string, at?: { x: number; y: number }) => {
+  const addNode = (kind: string, at?: { x: number; y: number }, fromList = false) => {
     const g = graphRef.current
     const position = at ?? spotRef.current?.() ?? { x: 40 + (g.nodes.length % 4) * 240, y: 40 }
     const n = newNode(g, kind, position)
     commit([{ op: 'upsert_node', id: n.id, kind: n.kind, code: n.code, name: n.name, position: n.position, config: n.config }])
     setSelectedId(n.id)
+    setNotice(`‘${kindLabel(kind)}’ 단계를 더했습니다.`)
+    if (fromList) { setRightTab('config'); setFocusHeadId(n.id) } // 눌러서 더하면 초점이 새 단계의 설정 머리로 간다 — 같은 단추에서 Space 연타가 단계를 쌓지 않게
+  }
+  /** 단계를 지운 뒤: 알리고, 초점은 캔버스로(지운 단추가 사라져 body 로 빠지지 않게). */
+  const afterDelete = (names: string[]) => {
+    setSelectedId(null)
+    setNotice(`‘${names.join('’, ‘')}’ 단계를 지웠습니다.`)
+    setCanvasFocusTick((n) => n + 1)
   }
 
   const shownGraph = viewing?.graph ?? graph
@@ -187,16 +201,17 @@ export default function FlowEditorPage() {
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
   ) : (
-    <p className="text-xs text-muted-foreground">{backend.versionsNote}</p>
+    <InfoTip label="버전 안내">{backend.versionsNote}</InfoTip>
   )
   const panelBody = (
     <>
       {tab === 'test' && <TestChat {...testSession} readOnly={readOnly} />}
       {tab === 'log' && <DecisionLog turns={testSession.turns} graph={shownGraph} onFocus={focusTurn} />}
       {tab === 'config' && (selected ? (
-        <NodePanel key={selected.id} node={selected} schema={schemas[selected.kind]?.config} errors={errors} readOnly={readOnly} canDelete={!narrow} commit={commit} onDeleted={() => setSelectedId(null)} />
+        <NodePanel key={selected.id} node={selected} title={displayTitles(shownGraph).get(selected.id) ?? selected.name ?? kindLabel(selected.kind)} schema={schemas[selected.kind]?.config} errors={errors} readOnly={readOnly} canDelete={!narrow} commit={commit}
+          focusHead={focusHeadId === selected.id} onFocusedHead={() => setFocusHeadId(null)} onDeleted={() => afterDelete([displayTitles(shownGraph).get(selected.id) ?? selected.name ?? kindLabel(selected.kind)])} />
       ) : (
-        <Overview errors={errors} graph={graph} onPick={(nid) => { setSelectedId(nid); if (narrow) setSheet('config') }} />
+        <Overview errors={errors} graph={graph} onPick={(nid) => { setSelectedId(nid); setFocusHeadId(nid); if (narrow) setSheet('config') }} />
       ))}
       {tab === 'versions' && versionsBody}
     </>
@@ -227,7 +242,7 @@ export default function FlowEditorPage() {
       onConnect={(from, handle, to) => commit([{ op: 'connect', from, to, handle }])}
       onDelete={(ids, cuts) => {
         commit([...ids.map((x): PatchOp => ({ op: 'delete_node', id: x })), ...cuts.map((c): PatchOp => ({ op: 'disconnect', from: c.from, handle: c.handle }))])
-        if (selectedId && ids.includes(selectedId)) setSelectedId(null)
+        if (ids.length > 0) afterDelete(ids.map((x) => displayTitles(graphRef.current).get(x) ?? x))
       }}
       onDropKind={(kind, position) => addNode(kind, { x: Math.round(position.x), y: Math.round(position.y) })}
     />
@@ -265,6 +280,7 @@ export default function FlowEditorPage() {
             <span className="hmi-label">{errors.length === 0 ? '검증 통과' : `검증 오류 ${errors.length}건`}</span>
           </>
         )}
+        {notice && <span role="status" className="hmi-label">{notice}</span>}
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.embedMenu && flowInfo && (
@@ -289,7 +305,9 @@ export default function FlowEditorPage() {
             {viewingBar}
             {canvas}
           </div>
-          <div className="h-12" aria-hidden="true" />
+          {/* 폰에는 단계 목록이 없다 — 보기·시험만 두고, 더할 수 없는 까닭은 한 줄로 알린다(#553) */}
+          {/* 아래 탭 높이(3rem)만큼 비워 둔 자리에 두면 문서가 길어져 세로로 넘치지 않는다 */}
+          {isAdmin && !viewing ? <p className="h-12 text-xs text-muted-foreground">단계 더하기는 넓은 화면에서</p> : <div className="h-12" aria-hidden="true" />}
           {sheet && (
             <section ref={sheetRef} role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={onSheetKeyDown} aria-label={SHEET_LABEL[sheet]} data-testid="phone-sheet" className="fixed inset-x-0 bottom-12 z-40 flex max-h-[62dvh] flex-col border-t-2 border-ink bg-surface shadow-lg outline-none">
               <div className="flex items-center justify-between border-b border-line-soft px-3 py-1.5">
@@ -330,7 +348,7 @@ export default function FlowEditorPage() {
                       type="button"
                       draggable
                       onDragStart={(e) => { e.dataTransfer.setData('application/x-flow-kind', k.kind); e.dataTransfer.effectAllowed = 'copy' }}
-                      onClick={() => addNode(k.kind)}
+                      onClick={() => addNode(k.kind, undefined, true)}
                       title={k.hint}
                       className="w-full truncate border border-line-soft bg-raised px-2 py-1.5 text-left text-xs hover:bg-accent"
                     >
@@ -352,7 +370,7 @@ export default function FlowEditorPage() {
           {canvas}
         </div>
 
-        <aside id="editor-panel" tabIndex={-1} className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 outline-none lg:min-h-0 lg:overflow-y-auto" aria-label="단계 설정">
+        <aside id="editor-panel" tabIndex={-1} className="min-w-0 space-y-3 border border-line-soft bg-surface p-3 outline-none lg:min-h-0 lg:overflow-y-auto" aria-label={RIGHT_TABS.find(([k]) => k === rightTab)?.[1]}>
           <div role="tablist" aria-label="편집 패널" className="flex border-b border-line-soft">
             {RIGHT_TABS.filter(([k]) => k === 'config' || backend.testChat).map(([k, label], _i, shown) => (
               <button
@@ -374,6 +392,7 @@ const RIGHT_TABS = [['test', '시험 대화'], ['log', '판단 기록'], ['confi
 const SHEET_LABEL = { config: '단계 설정', test: '시험 대화', log: '판단 기록', versions: '버전' } as const
 
 function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowGraph; onPick: (id: string) => void }) {
+  const titles = displayTitles(graph)
   return (
     <div className="space-y-2">
       <h2 className="hmi-label">검증</h2>
@@ -385,7 +404,7 @@ function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowG
             const n = graph.nodes.find((x) => x.id === e.node_id)
             return (
               <li key={i} className="border-l-2 border-alarm pl-2">
-                {n ? <button type="button" className="font-semibold underline" onClick={() => onPick(n.id)}>{n.name || kindLabel(n.kind)}</button> : <span className="font-semibold">흐름</span>}
+                {n ? <button type="button" className="font-semibold underline" onClick={() => onPick(n.id)}>{titles.get(n.id)}</button> : <span className="font-semibold">흐름</span>}
                 <p data-code={e.code} className="text-muted-foreground">{e.message}</p>
               </li>
             )
@@ -396,10 +415,19 @@ function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowG
   )
 }
 
-/** 노드 하나의 설정: 이름 + 「폼」(종류별) / 「고급」(JSON) 탭. 저장은 어느 쪽이든 config 통째 교체. */
-function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDeleted }: {
-  node: FlowNodeJson; schema?: object; errors: FlowError[]; readOnly: boolean; canDelete: boolean; commit: (ops: PatchOp[]) => void; onDeleted: () => void
+/** 노드 하나의 설정: 이름 + 「양식」(종류별) / 「JSON」 탭. 저장은 어느 쪽이든 config 통째 교체. */
+function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, onDeleted, focusHead, onFocusedHead }: {
+  node: FlowNodeJson; title: string; schema?: object; errors: FlowError[]; readOnly: boolean; canDelete: boolean; commit: (ops: PatchOp[]) => void; onDeleted: () => void
+  focusHead: boolean; onFocusedHead: () => void
 }) {
+  const headRef = useRef<HTMLHeadingElement>(null)
+  // 단계를 더하거나 검증 오류 항목을 눌러 이 패널이 열리면 머리로 초점을 둔다(#538) — 눌렀던 단추가 사라져도 body 로 빠지지 않는다.
+  useEffect(() => {
+    if (!focusHead) return
+    headRef.current?.focus({ preventScroll: true })
+    onFocusedHead()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusHead])
   const pretty = JSON.stringify(node.config ?? {}, null, 2)
   const [text, setText] = useState(pretty)
   const [nameDraft, setNameDraft] = useState(node.name ?? '')
@@ -433,12 +461,12 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
   return (
     <div className="space-y-3">
       <div>
-        <p className="hmi-code text-muted-foreground">{node.code} · {kindLabel(node.kind)}</p>
-        <h2 className="font-cond text-base font-semibold text-ink">{node.name || kindLabel(node.kind)}</h2>
+        <p className="hmi-code text-muted-foreground" data-code={node.code}>{kindLabel(node.kind)}</p>
+        <h2 ref={headRef} tabIndex={-1} className="font-cond text-base font-semibold text-ink outline-none">{title}</h2>
       </div>
       {general.length > 0 && (
         <div role="alert" className="space-y-1 text-sm">
-          {general.map((e, i) => <p key={i} className="border-l-2 border-alarm pl-2"><span className="hmi-code">{e.code}</span> <span className="text-muted-foreground">{e.message}</span></p>)}
+          {general.map((e, i) => <p key={i} data-code={e.code} className="border-l-2 border-alarm pl-2 text-muted-foreground">{e.message}</p>)}
         </div>
       )}
       <div className="space-y-1">
@@ -451,7 +479,7 @@ function NodePanel({ node, schema, errors, readOnly, canDelete, commit, onDelete
           onBlur={() => { if (!readOnly && nameDraft !== (node.name ?? '')) commit([{ op: 'upsert_node', id: node.id, name: nameDraft }]) }}
         />
       </div>
-      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '폼')}{tabButton('json', '고급')}</div>}
+      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '양식')}{tabButton('json', 'JSON')}</div>}
       <div {...(schema !== undefined ? panelProps('node', nodeTab) : {})}>
       {showForm ? (
         <NodeConfigForm

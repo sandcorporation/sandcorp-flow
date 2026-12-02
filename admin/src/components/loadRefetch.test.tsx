@@ -82,7 +82,7 @@ const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id:
 
 describe('FlowsTab — 승인은 됐는데 재조회만 실패', () => {
   it('두 버튼이 비활성으로 굳지 않고, 「처리는 됐지만 목록을 불러오지 못했어요」 + 다시 시도로 알린다', async () => {
-    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ()], me: { name: '나', email: 'me@example.com' } })
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '박둘째', created_at: '2026-10-02T09:00:00Z' }], requests: [REQ()], me: { name: '나', email: 'me@example.com' } })
     let approved = false
     vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) => {
       const u = String(url)

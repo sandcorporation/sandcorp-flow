@@ -14,6 +14,7 @@ test.describe('설정 > 비밀·허용 도메인 (#113)', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, ROUTE)
 
     // 허용 도메인: 와일드카드 설명 → 추가 → IP 는 서버 422 문구 → 삭제
+    await page.getByRole('button', { name: '도메인 적는 법' }).click() // 와일드카드 설명은 ⓘ 툴팁이다(#541)
     await expect(page.getByText(/example\.com.*하위 도메인/)).toBeVisible()
     await page.getByLabel('허용 도메인 패턴').fill('*.E2E-Example.com')
     await page.getByRole('button', { name: '도메인 추가' }).click()
