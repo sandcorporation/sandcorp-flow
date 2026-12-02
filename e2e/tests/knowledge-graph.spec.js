@@ -20,7 +20,7 @@ test.describe('Knowledge Graph 인스펙터', () => {
     tenant = ctx.tenant
   })
 
-  test('지식그래프 탭 진입 시 빈 안내가 보인다', async ({ page }) => {
+  test('지식 탭 진입 시 빈 안내가 보인다', async ({ page }) => {
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/graph') // 첫 화면을 거치지 않고 곧바로(#257)
     await expect(page.locator('[data-testid="kg-empty"]')).toBeVisible({ timeout: 5000 })
     await expect(page.locator('[data-testid="kg-search"]')).toBeVisible()

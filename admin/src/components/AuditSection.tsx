@@ -7,6 +7,7 @@ import { formatDateTime } from '../lib/dateFormat'
 import { Button } from './ui/button'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './ui/table'
 import LoadError from './LoadError'
+import { clientLabel, toolLabel } from '../lib/auditNames'
 
 /** 결과 코드의 화면 말(코드 자체는 data-code 로 둔다). 모르는 코드는 「실패」 — 사유는 코드가 알려 준다. */
 const RESULT_LABEL: Record<string, string> = { ok: '성공', started: '끝나지 않음', internal: '서버 오류' }
@@ -52,9 +53,9 @@ export default function AuditSection() {
             {items.map((e) => (
               <TableRow key={e.id} data-testid="audit-row">
                 <TableCell className="whitespace-nowrap">{formatDateTime(e.created_at)}</TableCell>
-                <TableCell className="break-all font-mono text-xs">{e.tool}</TableCell>
+                <TableCell className="break-all" title={e.tool}>{toolLabel(e.tool)}</TableCell>
                 <TableCell><span data-code={e.result_code}>{resultLabel(e.result_code)}</span></TableCell>
-                <TableCell className="break-all">{who(e)}{e.client_id && <span className="block text-xs text-muted-foreground">{e.client_id}</span>}</TableCell>
+                <TableCell className="break-all">{who(e)}{e.client_id && <span className="block text-xs text-muted-foreground" title={e.client_id}>{clientLabel(e.client_id)}</span>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

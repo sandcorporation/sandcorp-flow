@@ -305,6 +305,14 @@ function Inner(p: FlowCanvasProps) {
     return () => clearTimeout(t)
   }, [runningId, p.coverRef, rf])
 
+  // 「React Flow」 출처 표기는 라이선스상 화면에 남기고, 영어 링크라 낭독에서만 뺀다(#575) — 마우스로는 눌린다.
+  useEffect(() => {
+    const box = wrap.current?.querySelector<HTMLElement>('.react-flow__attribution')
+    if (!box) return
+    box.setAttribute('aria-hidden', 'true')
+    box.querySelectorAll('a').forEach((a) => a.setAttribute('tabindex', '-1'))
+  })
+
   const onNodesChange = useCallback((changes: NodeChange<Node<CardData>>[]) => setRfNodes((ns) => applyNodeChanges(changes, ns)), [])
 
   const onConnect = (c: Connection) => {

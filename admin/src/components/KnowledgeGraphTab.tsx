@@ -88,7 +88,7 @@ export default function KnowledgeGraphTab() {
       </div>
 
       {error && <LoadError message={error} onRetry={() => retry.current()} />}
-      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식그래프가 여기에 표시됩니다.</div>}
+      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식이 여기에 표시됩니다.</div>}
       {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 낱말이 없습니다.</div>}
 
       {searched && nodes.length > 0 && (

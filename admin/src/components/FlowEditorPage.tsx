@@ -26,6 +26,7 @@ import { Label } from './ui/label'
 import { Textarea } from './ui/textarea'
 import { focusSettled } from '@/lib/focus'
 import { panelProps, tabProps, tabsKeyDown } from '@/lib/tabs'
+import { koreanDetail } from '@/lib/failure'
 
 type SaveState = 'saved' | 'saving' | 'failed'
 const EMPTY: FlowGraph = { nodes: [], edges: [] }
@@ -159,7 +160,7 @@ export default function FlowEditorPage() {
         pending.current -= 1
         await load().catch(() => {}) // failure-ok: 바로 아래에서 저장 실패를 알린다
         const kept = backend.keepsEditsOnFailure?.() ?? false // 세션 전 첫 저장 거절 — 고친 내용은 화면에 그대로 있다(#196)
-        setSave({ state: 'failed', message: `저장하지 못했습니다${body?.detail ? `: ${body.detail}` : '.'} ${kept ? '고친 내용은 화면에 남아 있고, 다음에 고칠 때 다시 저장해 봅니다.' : '서버의 초안으로 다시 맞췄습니다.'}` })
+        setSave({ state: 'failed', message: `저장하지 못했습니다${koreanDetail(body?.detail, '') ? `: ${body?.detail}` : '.'} ${kept ? '고친 내용은 화면에 남아 있고, 다음에 고칠 때 다시 저장해 봅니다.' : '서버의 초안으로 다시 맞췄습니다.'}` })
       }
     })
   }, [id, load, readOnly, backend])
@@ -440,8 +441,8 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
 
   const apply = () => {
     let parsed: unknown
-    try { parsed = JSON.parse(text) } catch (e) { setProblem(`JSON 이 올바르지 않습니다: ${(e as Error).message}`); return }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { setProblem('JSON 이 올바르지 않습니다: 객체({ … })여야 합니다.'); return }
+    try { parsed = JSON.parse(text) } catch (e) { setProblem(`원본 형식이 올바르지 않습니다: ${(e as Error).message}`); return }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { setProblem('원본 형식이 올바르지 않습니다: 객체({ … })여야 합니다.'); return }
     setProblem('')
     commit([{ op: 'upsert_node', id: node.id, config: parsed as Record<string, unknown> }])
   }
@@ -479,7 +480,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
           onBlur={() => { if (!readOnly && nameDraft !== (node.name ?? '')) commit([{ op: 'upsert_node', id: node.id, name: nameDraft }]) }}
         />
       </div>
-      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '양식')}{tabButton('json', 'JSON')}</div>}
+      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '양식')}{tabButton('json', '원본')}</div>}
       <div {...(schema !== undefined ? panelProps('node', nodeTab) : {})}>
       {showForm ? (
         <NodeConfigForm
@@ -488,7 +489,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
         />
       ) : (
         <div className="space-y-1">
-          <Label htmlFor="node-config">설정(JSON)</Label>
+          <Label htmlFor="node-config">설정 원본</Label>
           <Textarea id="node-config" className="hmi-code min-h-[180px] w-full" value={text} readOnly={readOnly} onChange={(e) => setText(e.target.value)} spellCheck={false} />
           {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
           {!readOnly && <Button type="button" size="sm" onClick={apply}>설정 적용</Button>}

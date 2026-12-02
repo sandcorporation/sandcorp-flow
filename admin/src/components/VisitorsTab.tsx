@@ -19,7 +19,7 @@ import { useRowBusy } from '../lib/useRowBusy'
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  // 실패를 「방문자 없음」으로 보이지 않는다(#412). 같은 말로 다시 검색해도 다시 받는다.
+  // 실패를 「손님 없음」으로 보이지 않는다(#412). 같은 말로 다시 검색해도 다시 받는다.
   const list = useLoad<VisitorOut[]>(async () => {
     const data = await listVisitors(query || undefined)
     return Array.isArray(data) ? data : []
@@ -30,14 +30,14 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
   return (
     <div className="w-56 flex-shrink-0 border-r border-border pr-4">
       <div className="mb-3 flex gap-1.5">
-        <Input aria-label="방문자 ID 검색" className="h-8 flex-1 text-xs" placeholder="visitor_id 검색" value={search}
+        <Input aria-label="손님 ID 검색" className="h-8 flex-1 text-xs" placeholder="ID 검색" value={search}
           onChange={e => setSearch(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && load(e.currentTarget.value)} />
         <Button size="sm" variant="outline" onClick={() => load(search)}>검색</Button>
       </div>
       {list.error && <LoadError message={list.error} onRetry={list.reload} />}
       {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
-      {list.data?.length === 0 && <p className="text-xs text-muted-foreground">방문자 없음</p>}
+      {list.data?.length === 0 && <p className="text-xs text-muted-foreground">손님 없음</p>}
       {visitors.map(v => (
         <button key={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
           className={cn(
@@ -174,7 +174,7 @@ export default function VisitorsTab() {
       <VisitorList selectedId={visitorId ?? null} onSelect={id => navigate(`/tenant/visitors/${id}`)} />
       <div className="min-w-0 flex-1">
         {!visitorId ? (
-          <p className="pt-10 text-center text-sm text-muted-foreground">왼쪽에서 방문자를 선택하세요</p>
+          <p className="pt-10 text-center text-sm text-muted-foreground">왼쪽에서 손님을 선택하세요</p>
         ) : (
           <div>
             <h4 className="mb-3 break-all text-sm font-semibold">{visitorId}</h4>
@@ -182,7 +182,7 @@ export default function VisitorsTab() {
               <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
             </Section>
             <Section title="Memory">
-              {/* 방문자마다 새 인스턴스 — 앞 방문자의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}
+              {/* 손님마다 새 인스턴스 — 앞 손님의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}
               <MemoryEditor key={visitorId} visitorId={visitorId} />
             </Section>
           </div>

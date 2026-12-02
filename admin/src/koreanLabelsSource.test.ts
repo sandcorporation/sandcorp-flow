@@ -20,11 +20,13 @@ const FORBIDDEN = /\b(Visitors|Zoom In|Zoom Out|Fit View|Control Panel|Mini Map|
 const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash)(?![\w-])/i
 /**
  * 낱말표(#481, CONTEXT.md 「화면 낱말」): 옛 낱말은 보이는 글에 없다. 테넌트→조직 · 노드→단계 · 턴→대화 한 번 · 임베드→사이트에 붙이기 ·
- * HITL→사람 상담 · 웹훅→알림 주소 · Operator→운영자. 영어(Operator·Tenant)는 글 속 낱말일 때만 본다(경로·식별자는 넘긴다).
+ * HITL→사람 상담 · 웹훅→알림 주소 · Operator→운영자. 9바퀴(#575): 방문자→손님 · 지식그래프→지식 · HTTP 도구→외부 연결 · 「숫자 지문」·visitor_id·Asia/Seoul 은 화면에 없다. 영어(Operator·Tenant)는 글 속 낱말일 때만 본다(경로·식별자는 넘긴다).
  * 검사 대상은 admin 소스와 위젯·랜딩(`widget/src`)이다 — 랜딩·개인정보처리방침의 「노드」「HITL」이 빠져나갔던 탓(#515). 면제 파일은 없다.
  * 위젯 소스는 이 시험이 도는 곳에서 `../widget/src` 로 닿는다(dev compose 는 읽기 전용 마운트, PR 검사는 tar 에 같이 넣는다).
  */
 const OLD_KOREAN = /테넌트|노드|임베드|HITL|웹훅|(?<![가-힣])턴/
+/** 어드민 화면에만(#575) — 약관·방침의 법적 정의어 「방문자」는 위젯 소스 몫이라 widget/ 파일은 보지 않는다. */
+const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id/
 const OLD_ENGLISH = /\b(Operator|Tenants?)\b/
 const hasOldWord = (raw: string) => {
   const text = raw.replace(/알림 주소\(웹훅\)/g, '알림 주소') // 처음 한 번의 병기는 낱말표가 정한 것
@@ -47,7 +49,7 @@ export function englishInVisibleText(fileName: string, code: string): string[] {
   const report = (n: ts.Node, text: string, jsx = false) => {
     const m = FORBIDDEN.exec(text) ?? (jsx || /[가-힣]/.test(text) ? DEV_WORDS.exec(text) : null)
     if (m) found.push(`${fileName}:${lineOf(n)} ${m[0]}`)
-    else if (hasOldWord(text)) found.push(`${fileName}:${lineOf(n)} 옛 낱말 「${text.trim().slice(0, 30)}」`)
+    else if (hasOldWord(text) || (!fileName.startsWith('widget/') && ADMIN_OLD.test(text))) found.push(`${fileName}:${lineOf(n)} 옛 낱말 「${text.trim().slice(0, 30)}」`)
   }
   const visit = (n: ts.Node) => {
     if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return // 경로 문자열
@@ -105,5 +107,16 @@ describe('보이는 글에 영어가 섞이지 않는다(소스)', () => {
   it('옛 낱말 검사는 위젯 쪽 글(랜딩·방침)과 상담 콘솔 파일도 잡는다', () => {
     expect(englishInVisibleText('widget/landing/Hero.tsx', "const a = <p>노드와 HITL 로 연결</p>")).toEqual(['widget/landing/Hero.tsx:1 옛 낱말 「노드와 HITL 로 연결」'])
     expect(englishInVisibleText('components/HitlTab.tsx', "const a = '턴 수'")).toEqual(['components/HitlTab.tsx:1 옛 낱말 「턴 수」'])
+  })
+
+  it('정적 HTML(admin/index.html)의 제목·설명에도 옛 낱말과 자기 설명 문장이 없다(#575)', () => {
+    const html = readFileSync(join(SRC, '..', 'index.html'), 'utf8')
+    const texts = [...html.matchAll(/<title>([^<]*)<\/title>|<meta [^>]*content="([^"]*)"/g)].map((m) => m[1] ?? m[2])
+    expect(texts.length).toBeGreaterThan(3)
+    expect(texts.filter((t) => hasOldWord(t) || ADMIN_OLD.test(t))).toEqual([])
+    const descriptions = [...html.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1])
+    expect(descriptions).toHaveLength(3)
+    expect(new Set(descriptions).size).toBe(1) // 셋이 같은 짧은 값
+    expect(descriptions[0]).not.toMatch(/니다|가입 없이|체험/)
   })
 })

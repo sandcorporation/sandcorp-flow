@@ -20,7 +20,7 @@ import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
-import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
+import { ACTION_FAILED, LOAD_FAILED, failureMessage, koreanDetail, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 import ScreenTitle from './ScreenTitle'
@@ -28,6 +28,12 @@ import { SCREEN } from '../lib/screenNames'
 import { focusSettled } from '../lib/focus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
+/** 상담 시간 기준 시간대 — 서버에는 IANA 이름을 그대로 보낸다. 목록에 없는 저장값은 그 값이 선택지로 더해진다(#575). */
+const TIMEZONES: [string, string][] = [
+  ['Asia/Seoul', '서울'], ['Asia/Tokyo', '도쿄'], ['Asia/Shanghai', '상하이'], ['Asia/Singapore', '싱가포르'], ['Asia/Bangkok', '방콕'],
+  ['Europe/London', '런던'], ['Europe/Paris', '파리'], ['America/New_York', '뉴욕'], ['America/Los_Angeles', '로스앤젤레스'], ['UTC', '협정 세계시(UTC)'],
+]
+
 const WEEKDAYS: [string, string][] = [
   ['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금'], ['sat', '토'], ['sun', '일'],
 ]
@@ -186,7 +192,7 @@ export default function ConfigTab() {
     } catch (e) {
       // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
-      setSaveError(`저장 실패 — ${typeof detail === 'string' && detail ? detail : failureMessage(e, ACTION_FAILED)}`)
+      setSaveError(`저장 실패 — ${koreanDetail(detail, '') || failureMessage(e, ACTION_FAILED)}`)
     }
   }
   const handleResetKey = async () => {
@@ -247,7 +253,7 @@ export default function ConfigTab() {
             <Label htmlFor="welcome-message">환영 메시지</Label>
             <Textarea id="welcome-message" value={config.welcome_message}
               onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
-              placeholder="위젯이 열릴 때 방문자에게 표시될 메시지 (비워두면 표시 안 함)" />
+              placeholder="위젯이 열릴 때 손님에게 표시될 메시지 (비워두면 표시 안 함)" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="system-prompt">기본 지시문</Label>
@@ -430,10 +436,10 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, embed_model: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
             </div>
             <div className="space-y-2">
-              <Label>문서 색인 모델 차원</Label>
-              <Input type="number" aria-label="문서 색인 모델 차원" className="w-40" value={config.embed_dim ?? 1024}
+              <Label>문서 색인 값 길이</Label>
+              <Input type="number" aria-label="문서 색인 값 길이" className="w-40" value={config.embed_dim ?? 1024}
                 onChange={e => setConfig(c => ({ ...c, embed_dim: Number(e.target.value) }))} />
-              <InfoTip label="차원 안내">문서를 검색용 값으로 바꿀 때 모델이 만드는 값의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
+              <InfoTip label="값 길이 안내">문서를 검색용 값으로 바꿀 때 모델이 만드는 값의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
             </div>
           </div>
 
@@ -524,8 +530,12 @@ export default function ConfigTab() {
               </div>
               <div className="space-y-2">
                 <Label>시간대</Label>
-                <Input aria-label="시간대" className="w-64" value={config.hitl_timezone || ''}
-                  onChange={e => setConfig(c => ({ ...c, hitl_timezone: e.target.value }))} placeholder="예: Asia/Seoul" />
+                <Select aria-label="시간대" className="w-64" value={config.hitl_timezone || ''}
+                  onChange={e => setConfig(c => ({ ...c, hitl_timezone: e.target.value }))}>
+                  <option value="">선택 안 함</option>
+                  {config.hitl_timezone && !TIMEZONES.some(([v]) => v === config.hitl_timezone) && <option value={config.hitl_timezone}>{config.hitl_timezone}</option>}
+                  {TIMEZONES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label>요일별 시간</Label>

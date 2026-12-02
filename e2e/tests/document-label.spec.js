@@ -38,7 +38,7 @@ test.describe('Document Label', () => {
     // Enter 와 나란히 걸면 가로채기가 켜지기 전에 파일 창이 열려 사건이 오지 않는다 — 앞선 동작들의 왕복이 구독을 먼저 끝낸다.
     const chooserOpened = page.waitForEvent('filechooser')
     await page.locator('a:has-text("문서")').click()
-    const uploadButton = page.getByRole('button', { name: /문서 업로드/ })
+    const uploadButton = page.getByRole('button', { name: /문서 올리기/ })
     await uploadButton.focus()
     await expect(uploadButton).toBeFocused()
     await page.keyboard.press('Enter')

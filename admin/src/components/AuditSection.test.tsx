@@ -18,17 +18,22 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('연결 기록(#552)', () => {
   it('표 머리는 시각·도구·결과·누가이고, 행마다 한국어 결과와 계정 끝자리를 읽는다', async () => {
-    stub([() => json({ items: [ev(2), ev(1, { result_code: 'forbidden', tool: 'delete_document' })], next_cursor: null })])
+    stub([() => json({ items: [ev(2, { tool: 'create_flow' }), ev(1, { result_code: 'forbidden', tool: 'delete_document' })], next_cursor: null })])
     render(<AuditSection />)
     expect(await screen.findByRole('heading', { name: '연결 기록' })).toBeInTheDocument()
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['시각', '도구', '결과', '누가'])
     const rows = screen.getAllByTestId('audit-row')
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toHaveTextContent('upload_document')
+    expect(rows[0]).toHaveTextContent('흐름 만들기') // 도구 이름 create_flow 는 한국어 이름표로(#575) — 원문은 툴팁
+    expect(rows[0]).not.toHaveTextContent('create_flow')
+    expect(rows[0].querySelector('[title="create_flow"]')).not.toBeNull()
+    expect(rows[1]).toHaveTextContent('문서 삭제')
     expect(rows[0]).toHaveTextContent('성공')
     expect(rows[0]).toHaveTextContent('계정 …123456')
-    expect(rows[0]).toHaveTextContent('claude-connector')
+    expect(rows[0]).toHaveTextContent('연결 앱 …nector') // 클라이언트 이름 원문은 보이지 않고 툴팁에 있다
+    expect(rows[0]).not.toHaveTextContent('claude-connector')
+    expect(rows[0].querySelector('[title="claude-connector"]')).not.toBeNull()
     expect(rows[1]).toHaveTextContent('실패')
     expect(rows[1].querySelector('[data-code]')).toHaveAttribute('data-code', 'forbidden')
   })

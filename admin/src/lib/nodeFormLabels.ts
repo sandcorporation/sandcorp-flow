@@ -19,7 +19,7 @@ export const FIELD_TEXT: Record<string, FieldText> = {
 
   'knowledge_search.top_k': { label: '가져올 근거 수', help: '1~20. 많을수록 넓게 찾지만 답이 길어질 수 있습니다.' },
 
-  'handoff.reason': { label: '넘기는 사유', help: '상담원이 보는 한 문장. 방문자에게는 보이지 않습니다.' },
+  'handoff.reason': { label: '넘기는 사유', help: '상담원이 보는 한 문장. 손님에게는 보이지 않습니다.' },
 
   'guardrail.rules': {
     label: '검사 종류',
@@ -31,7 +31,7 @@ export const FIELD_TEXT: Record<string, FieldText> = {
     help: '걸렸을 때. 가리기는 금지어·개인정보에만 쓸 수 있습니다.',
     options: { block: '막기(막을 때 문구로 바꿈)', rewrite: '다시 쓰기(AI가 고쳐 씀)', mask: '가리기(걸린 부분만)' },
   },
-  'guardrail.target': { label: '대상', options: { output: '나가는 말(직전 AI 답변)', input: '들어오는 말(방문자 입력)' } },
+  'guardrail.target': { label: '대상', options: { output: '나가는 말(직전 AI 답변)', input: '들어오는 말(손님 입력)' } },
   'guardrail.banned_words': { label: '금지어 목록', help: '한 줄에 하나. 「금지어」 검사를 고르면 필요합니다.' },
   'guardrail.block_message': { label: '막을 때 문구', help: '비우면 기본 문구를 씁니다.' },
 
@@ -41,14 +41,14 @@ export const FIELD_TEXT: Record<string, FieldText> = {
   'http_tool.body_template': { label: '본문 틀', help: '비우면 본문 없이 보냅니다. 쓸 수 있는 참조: {{state.user_message}} · {{state.label}} · {{state.confidence}} · {{state.fields.이름}} · {{secret.이름}}. 값은 JSON 문자열 안쪽으로 들어가니 "{{state.user_message}}" 처럼 따옴표 안에 씁니다.' },
   'http_tool.save': {
     label: '응답→상태', add: '저장할 값 추가', keyLabel: '상태 이름', valueLabel: '응답 경로', keyPlaceholder: 'order_status', valuePlaceholder: '$.data.status',
-    help: '응답 JSON의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 단계와 다음 HTTP 도구가 읽습니다.',
+    help: '응답 JSON의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 단계와 다음 외부 연결 단계가 읽습니다.',
   },
 }
 
 /** 종류별로 폼 위에 붙는 안내. */
 export const KIND_NOTE: Record<string, string> = {
   http_tool: '2xx 응답이면 next 갈래로, 차단·시간 초과·크기 초과·HTTP 오류 등 실패면 error 갈래로 갑니다. error 갈래에 선이 없으면 대화가 거기서 끝납니다.',
-  start: '시작 단계는 설정할 항목이 없습니다. 방문자가 말을 걸면 여기서 출발합니다.',
+  start: '시작 단계는 설정할 항목이 없습니다. 손님이 말을 걸면 여기서 출발합니다.',
 }
 
 /** 조건식에서 읽을 수 있는 상태 키(백엔드 expr.SCOPE_NAMES). */
@@ -56,10 +56,10 @@ export const WHEN_KEYS: { name: string; help: string }[] = [
   { name: 'label', help: '분류 단계가 고른 라벨' },
   { name: 'confidence', help: '확신도 0~1' },
   { name: 'fields.이름', help: '추출한 값(못 뽑으면 null)' },
-  { name: 'user_message', help: '방문자의 마지막 말' },
+  { name: 'user_message', help: '손님의 마지막 말' },
 ]
 
-export const GUARDRAIL_WARNING = '가드레일은 방문자에게 나가는 말을 바꾸거나 막을 수 있습니다. 처리와 대상을 확인하고, 저장 전에 시험 대화로 살펴보세요.'
+export const GUARDRAIL_WARNING = '가드레일은 손님에게 나가는 말을 바꾸거나 막을 수 있습니다. 처리와 대상을 확인하고, 저장 전에 시험 대화로 살펴보세요.'
 
 export const SENSITIVE_HEADER_RE = /authorization|cookie|token|secret|api[-_]?key|password/i
 export const SECRET_REF_RE = /\{\{\s*secret\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/
@@ -70,5 +70,5 @@ export function headerNeedsSecretRef(name: string, value: string): boolean {
   return !SECRET_REF_RE.test(value) || (rest !== '' && !/^[A-Za-z]+$/.test(rest))
 }
 
-/** 시험 대화·실제 방문자 모두 이 API를 실제로 부른다. */
+/** 시험 대화·실제 손님 모두 이 API를 실제로 부른다. */
 export const HTTP_LIVE_NOTICE = '시험 대화도 이 API를 실제로 호출합니다(POST면 실제로 접수됨).'

@@ -16,6 +16,7 @@ import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
 import RemainingFree from './RemainingFree'
 import { focusSettled } from '@/lib/focus'
+import { koreanDetail } from '@/lib/failure'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -101,7 +102,7 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
       sent = false
       const status = err instanceof HttpError ? err.status : 0
       const detail = err instanceof HttpError ? (err.body as { detail?: string } | undefined)?.detail : undefined
-      const failure = status === 429 && detail ? `저장하지 못했습니다: ${detail} 쓴 글은 입력창에 남겨 뒀어요.`
+      const failure = status === 429 && koreanDetail(detail, '') ? `저장하지 못했습니다: ${detail} 쓴 글은 입력창에 남겨 뒀어요.`
         : status === 403 ? '시험 대화를 돌릴 권한이 없습니다. 관리자에게 요청하세요.'
         : status === 404 ? '이 흐름을 찾지 못했습니다.' : '시험 대화를 보내지 못했습니다. 잠시 뒤 다시 시도하세요.'
       patchLast((t) => ({ ...t, failure }))
@@ -169,7 +170,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
       </ol>
       <div className="flex items-end gap-2">
         <Textarea
-          ref={areaRef} aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="방문자처럼 말해 보세요"
+          ref={areaRef} aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="손님처럼 말해 보세요"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
         />

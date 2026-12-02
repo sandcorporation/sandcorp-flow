@@ -59,7 +59,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   // 노드 설정 바꾸기(고급 JSON) — 새로고침해도 남는다
   const aside = page.locator('aside#editor-panel')
   await page.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: 'JSON' }).click()
+  await aside.getByRole('tab', { name: '원본' }).click()
   const cfg = aside.locator('#node-config')
   const parsed = JSON.parse(await cfg.inputValue())
   parsed.instructions = '항상 한 문장으로 답한다. (체험에서 고침)'
@@ -74,7 +74,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await expect(page).toHaveURL(/\/try\?template=home$/)
   expect((await sessionNow())?.flow_id).toBe(made.flow_id) // 새로고침 뒤 같은 사본
   await page.locator('[data-node-id="general"]').click()
-  await aside.getByRole('tab', { name: 'JSON' }).click()
+  await aside.getByRole('tab', { name: '원본' }).click()
   await expect(aside.locator('#node-config')).toHaveValue(/체험에서 고침/)
 
   await aside.getByRole('tab', { name: '시험 대화' }).click()

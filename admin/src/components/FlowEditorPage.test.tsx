@@ -68,6 +68,17 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('시작 단계가 정확히 하나여야 합니다')
   })
 
+  it('「React Flow」 출처 표기는 화면에 남기고 낭독에서만 뺀다(#575)', async () => {
+    fakeFlowsApi({ graph: GRAPH })
+    const { container } = renderEditor()
+    await findCard('guard1')
+    const box = container.querySelector('.react-flow__attribution') as HTMLElement
+    expect(box).not.toBeNull()
+    expect(box).toHaveAttribute('aria-hidden', 'true')
+    expect(box.querySelector('a')).toHaveAttribute('tabindex', '-1')
+    expect(box).toHaveTextContent('React Flow')
+  })
+
   it('검증 목록·툴팁에 코드 식별자(start_count·invalid_config)가 보이지 않고 메시지만 나온다(#501)', async () => {
     fakeFlowsApi({ graph: GRAPH, errors: [
       { node_id: 'guard1', code: 'invalid_config', message: 'rules 가 비었습니다' },
@@ -104,8 +115,8 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('답변')
-    await userEvent.click(await screen.findByRole('tab', { name: 'JSON' }))
-    const box = screen.getByLabelText('설정(JSON)')
+    await userEvent.click(await screen.findByRole('tab', { name: '원본' }))
+    const box = screen.getByLabelText('설정 원본')
     expect(box).toHaveValue(JSON.stringify({ instructions: '친절하게' }, null, 2))
     await userEvent.clear(box)
     await userEvent.click(box)
@@ -119,13 +130,13 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('답변')
-    await userEvent.click(await screen.findByRole('tab', { name: 'JSON' }))
-    const box = screen.getByLabelText('설정(JSON)')
+    await userEvent.click(await screen.findByRole('tab', { name: '원본' }))
+    const box = screen.getByLabelText('설정 원본')
     await userEvent.clear(box)
     await userEvent.click(box)
     await userEvent.paste('{ 깨진')
     await userEvent.click(screen.getByRole('button', { name: '설정 적용' }))
-    expect(await screen.findByText(/JSON 이 올바르지 않습니다/)).toBeInTheDocument()
+    expect(await screen.findByText(/원본 형식이 올바르지 않습니다/)).toBeInTheDocument()
     expect(fake.patches()).toHaveLength(0)
   })
 
@@ -152,8 +163,8 @@ describe('FlowEditorPage — 캔버스·단계 목록·초안 저장', () => {
     renderEditor()
     await pick('답변')
     expect(screen.queryByRole('button', { name: /AI 분류·추출/ })).toBeNull()
-    await userEvent.click(await screen.findByRole('tab', { name: 'JSON' }))
-    expect(screen.getByLabelText('설정(JSON)')).toHaveAttribute('readonly')
+    await userEvent.click(await screen.findByRole('tab', { name: '원본' }))
+    expect(screen.getByLabelText('설정 원본')).toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '설정 적용' })).toBeNull()
     expect(screen.queryByRole('button', { name: '단계 삭제' })).toBeNull()
     expect(screen.getByText(/읽기 전용/)).toBeInTheDocument()

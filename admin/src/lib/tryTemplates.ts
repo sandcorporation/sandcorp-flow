@@ -1,5 +1,6 @@
 // /try 의 템플릿 이름·시작 호출(#37).
 import { HttpError } from '../mutator'
+import { koreanDetail } from './failure'
 
 /** `?template=home` 같은 짧은 이름 → 템플릿 id. id 를 그대로 주어도 된다. */
 const SHORT: Record<string, string> = { home: 'sandcorp_home', shop: 'shop_support', academy: 'academy_reservation' }
@@ -21,5 +22,5 @@ export const TRY_ERRORS: Record<string, string> = {
 /** 체험 시작 실패를 사람이 읽을 사유로. */
 export function tryFailureText(e: unknown): string {
   const body = e instanceof HttpError ? (e.body as { detail?: string; code?: string } | undefined) : undefined
-  return body?.detail || (body?.code && TRY_ERRORS[body.code]) || '체험을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요.'
+  return (body?.code && TRY_ERRORS[body.code]) || koreanDetail(body?.detail, '체험을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요.')
 }

@@ -11,6 +11,7 @@ import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import LoadError from './LoadError'
+import { koreanDetail } from '@/lib/failure'
 
 /** 왼쪽 아래 「버전 이력」: 저장(note) · 보기 · 배포(또는 배포 요청) · 되돌리기 · 이 흐름의 승인 대기 요청. */
 export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged }: {
@@ -64,7 +65,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       if (msg) setInfo(msg)
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
-      setError(body?.detail ?? fail)
+      setError(koreanDetail(body?.detail, fail))
       setBusy(false)
       setFinished((n) => n + 1)
       return

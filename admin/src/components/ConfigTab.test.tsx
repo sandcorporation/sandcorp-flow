@@ -98,7 +98,7 @@ describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
     renderConfig('handoff')
     await screen.findByLabelText('사람 상담 사용')
 
-    await userEvent.type(screen.getByLabelText('시간대'), 'Asia/Seoul')
+    await userEvent.selectOptions(screen.getByLabelText('시간대'), 'Asia/Seoul')
     await userEvent.click(screen.getByLabelText('월 영업'))            // 월요일 켜기 → 시간 입력 활성화
     fireEvent.change(screen.getByLabelText('월 시작'), { target: { value: '09:00' } })
     fireEvent.change(screen.getByLabelText('월 종료'), { target: { value: '18:00' } })
@@ -120,7 +120,7 @@ describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
     )
     renderConfig('handoff')
     await screen.findByLabelText('사람 상담 사용')
-    await userEvent.type(screen.getByLabelText('시간대'), 'Mars/Base')
+    await userEvent.selectOptions(screen.getByLabelText('시간대'), 'Asia/Tokyo')
     await save()
     expect(await screen.findByText(/저장 실패 — hitl_timezone 'Mars\/Base'/)).toBeInTheDocument()
   })
@@ -241,7 +241,7 @@ describe('ConfigTab — Embedding 공급자', () => {
     await userEvent.type(screen.getByLabelText('문서 색인 모델 접속 주소'), 'https://api.openai.com/v1')
     await userEvent.type(screen.getByLabelText('문서 색인 모델 API 키'), 'sk-emb')
     await userEvent.type(screen.getByLabelText('문서 색인 모델 직접 입력'), 'text-embedding-3-small')
-    const dim = screen.getByLabelText('문서 색인 모델 차원')
+    const dim = screen.getByLabelText('문서 색인 값 길이')
     await userEvent.clear(dim)
     await userEvent.type(dim, '1536')
     await save()

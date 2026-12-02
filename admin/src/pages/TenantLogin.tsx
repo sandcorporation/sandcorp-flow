@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import TenantOnboarding from './TenantOnboarding'
 import FlowMark from '../components/FlowMark'
+import { ACCOUNT_BLOCKED } from '../lib/accountNotices'
 import { tenantMark, MANY_TENANTS_KEY } from '@/lib/tenantMark'
 
 // 고객(팀원) 로그인(#56). 비밀번호 폼 없이 sandcorp-auth로 보낸다. 콜백이 돌려보낸 쿼리로 다음 걸음을 정한다:
@@ -22,8 +23,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   token: 'sandcorp 계정 응답을 확인하지 못했습니다. 다시 로그인하세요.',
   config: 'Flow가 아직 sandcorp 계정 로그인으로 설정되지 않았습니다. 관리자에게 알려 주세요.',
   // 조직이 정지되면 콜백이 사유를 준다(#527). 읽는 사람은 정지된 조직의 관리자 본인이다 — 「대표」는 서비스 운영자를 부르는 안쪽 말이라 쓰지 않는다.
-  tenant_suspended: '조직이 정지되어 로그인할 수 없습니다. 서비스 운영팀에 문의하세요.',
-  membership_inactive: '이 조직에서의 팀원 자격이 중지되어 로그인할 수 없습니다. 조직 관리자에게 문의하세요.',
+  ...ACCOUNT_BLOCKED,
 }
 const UNKNOWN_ERROR = '로그인하지 못했습니다. 다시 시도하세요.'
 
