@@ -67,7 +67,7 @@ describe('같은 이름 조직 구분(#478)', () => {
     render(<MemoryRouter><DashboardLayout brand="모래상회" brandMark={tenantMark('abcdef0123456789')} navItems={[]} onLogout={() => {}} onLogoutAll={() => {}} /></MemoryRouter>)
     const mark = screen.getByTitle('같은 이름 조직 구분 표시')
     expect(mark).toHaveTextContent('#abcdef01')
-    expect(mark).toHaveTextContent('같은 이름 조직 구분 표시 #abcdef01')
+    expect(mark).toHaveAccessibleName('같은 이름 조직 구분 표시 #abcdef01')
   })
 })
 

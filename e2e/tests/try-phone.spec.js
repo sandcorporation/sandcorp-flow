@@ -106,7 +106,7 @@ test.describe('폰 모드 — 실제 스택', () => {
     const chat = page.getByRole('dialog', { name: '시험 대화' })
     await chat.getByLabel('시험 메시지').fill('안녕하세요')
     await chat.getByRole('button', { name: '보내기' }).click()
-    await expect(chat.getByRole('region', { name: '시험 대화' }).locator('li').first().locator('[data-reply], :text("사람 넘김 노드에 닿았습니다")').first()).toBeVisible({ timeout: 90_000 })
+    await expect(chat.getByRole('region', { name: '시험 대화' }).locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
     expect(await noHorizontalOverflow(page)).toEqual([])
     expect(await noScrollDrag(page)).toEqual([])
     await shot(page, 'phone-test-light')
@@ -138,7 +138,7 @@ test.describe('폰 모드 — 실제 스택', () => {
     await page.getByLabel('새 흐름 이름').fill('폰 규칙')
     await page.getByRole('button', { name: '만들기' }).click()
     await page.waitForURL(/\/tenant\/flows\/[0-9a-f-]{36}$/)
-    await page.getByRole('button', { name: '시작', exact: true }).click()
+    // 새 흐름은 시작 단계로 시작한다(#492) — 따로 더하지 않는다
     await expect(page.locator('.react-flow__node')).toHaveCount(1)
     await expect(page.getByText('초안 저장됨')).toBeVisible()
     expect(await page.locator('.react-flow__node.draggable').count()).toBe(1)

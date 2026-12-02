@@ -75,8 +75,8 @@ export default function DashboardLayout({
           <FlowMark />
           <span className="min-w-0 flex-1 break-words leading-tight [overflow-wrap:anywhere]">{brand}</span>
           {brandMark && (
-            <span title="같은 이름 조직 구분 표시" className="shrink-0 font-mono text-xs font-normal opacity-70">
-              <span className="sr-only">같은 이름 조직 구분 표시 </span>{brandMark}
+            <span role="img" aria-label={`같은 이름 조직 구분 표시 ${brandMark}`} title="같은 이름 조직 구분 표시" className="shrink-0 font-mono text-xs font-normal opacity-70">
+              {brandMark}
             </span>
           )}
           <button type="button" aria-label="메뉴" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}

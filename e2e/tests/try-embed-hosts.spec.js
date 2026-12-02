@@ -97,7 +97,7 @@ test('①-나 iframe 안 시험 대화: 한 턴을 보내면 답이 온다', asy
   await aside.getByLabel('시험 메시지').fill('안녕하세요')
   await aside.getByRole('button', { name: '보내기' }).click()
   const chat = aside.getByRole('region', { name: '시험 대화' })
-  await expect(chat.locator('li').first().locator('[data-reply], :text("사람 넘김 노드에 닿았습니다")').first()).toBeVisible({ timeout: 90_000 })
+  await expect(chat.locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
 })
 
 test('② 세션 없는 iframe 에서 「이 흐름으로 가입」: 새 탭이 signup 을 거쳐 authorize 에 닿고, 그 뒤 iframe 의 세션이 새 탭과 같다', async ({ page, context }) => {

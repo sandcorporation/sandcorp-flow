@@ -41,8 +41,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await page.waitForURL(/\/tenant\/flows\/[0-9a-f-]{36}$/)
     const editorUrl = page.url()
 
-    // 노드 추가(시작 → AI 답변 → 사람 넘김)
-    await page.getByRole('button', { name: '시작', exact: true }).click()
+    // 새 흐름은 시작 단계로 시작한다(#492) — 노드 추가(AI 답변 → 사람 넘김 → 가드레일)
     await page.getByRole('button', { name: 'AI 답변', exact: true }).click()
     await page.getByRole('button', { name: '사람 넘김', exact: true }).click()
     await page.getByRole('button', { name: '가드레일', exact: true }).click()
