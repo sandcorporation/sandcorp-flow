@@ -35,10 +35,12 @@ const busyProps = (busy: boolean) => ({
 
 /**
  * 동작이 끝난 뒤 초점을 둘 곳의 요청(#504). 누른 요소(origin)를 기억해 두고, 끝났을 때 초점이 그 요소에 있거나 body 로 빠졌을 때만 옮긴다 —
- * 그 사이 사용자가 다른 곳으로 옮겼으면 빼앗지 않는다. 동작이 끝나(settled) 한 번 그린 뒤에도 쓰이지 않았으면 버린다(뒤 재조회가 되살리지 않게).
+ * 그 사이 사용자가 다른 곳으로 옮겼으면 빼앗지 않는다.
  * input: 새로 열린 답 입력칸. after-close: 카드가 사라진 뒤 다음 카드의 첫 단추, 없으면 제목.
+ * keep: 동작이 끝나 한 번 그린 뒤에도 사건(입력칸이 그려짐·카드가 사라짐)이 올 때까지 살려 둔다(#535).
+ * 동작이 성공했어도 첫 재조회가 옛 목록을 줄 수 있어, settled 로 버리면 늦게 오는 사건을 놓친다.
  */
-type FocusReq = { kind: 'input' | 'after-close'; escId: string; origin: HTMLElement | null; nextId: string | null; settled: boolean }
+type FocusReq = { kind: 'input' | 'after-close'; escId: string; origin: HTMLElement | null; nextId: string | null; settled: boolean; keep: boolean }
 
 type ChatMsg = { id?: string; role: string; content: string; created_at?: string; localId?: number }
 
@@ -111,7 +113,7 @@ export function escalationActionError(status: number): string {
 
 function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
   esc: EscalationOut; visitorName: string; active: boolean | null; many?: boolean; standalone?: boolean; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
-  focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => void
+  focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null, keep?: boolean) => void
   onFocusSettled?: () => void; onFocusUsed?: () => void
 }) {
   const isPending = esc.status === 'pending'
@@ -125,10 +127,12 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
   // 카드 안 알림: status(상태가 바뀜 — 남이 맡음) 또는 alert(실패). 브라우저 alert() 는 쓰지 않는다(#506).
-  const [notice, setNotice] = useState<{ tone: 'status' | 'alert'; text: string } | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'status' | 'alert'; text: string; focus?: boolean } | null>(null)
   const [closing, setClosing] = useState<HTMLElement | null>(null)
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const noticeRef = useRef<HTMLParagraphElement>(null)
   // 앞 대화를 못 받으면 「대화 내역 없음」이 아니라 오류와 「다시 시도」를 보인다(#412).
   const history = useLoad<ChatMsg[]>(async () => {
     const data = await getEscalationMessages(esc.id)
@@ -157,14 +161,22 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
     }
   })
 
+  // 남이 먼저 맡았다는 안내가 그려지면 거기로 초점을 옮긴다 — 재조회 뒤 「수락하기」가 사라져 돌아갈 단추가 없다(#535).
+  useEffect(() => {
+    if (notice?.focus) focusSettled(noticeRef.current, cardRef.current)
+  }, [notice])
+
   const handleClaim = async (btn: HTMLElement) => {
     setNotice(null)
     const res = await claimEscalation(esc.id)
     if (res.ok) { onFocusRequest?.('input', esc.id, btn); await onUpdate() }
     else {
-      if (res.status === 409) { setNotice({ tone: 'status', text: '다른 상담원이 맡았습니다.' }); await onUpdate() }
-      else setNotice({ tone: 'alert', text: ACTION_FAILED })
-      focusSettled(btn, btn)
+      if (res.status === 409) {
+        // 카드가 목록에서 사라지는 경우(이미 끝남)는 다음 카드·제목으로, 남아 있으면 안내 문구로.
+        onFocusRequest?.('after-close', esc.id, btn, false)
+        setNotice({ tone: 'status', text: '다른 상담원이 맡았습니다.', focus: true })
+        await onUpdate()
+      } else { setNotice({ tone: 'alert', text: ACTION_FAILED }); focusSettled(btn, btn) }
     }
     onFocusSettled?.()
   }
@@ -182,7 +194,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   }
 
   const handleSend = async () => {
-    if (!msg.trim()) return
+    if (sending || !msg.trim()) return
     clearTimeout(typingDebounceRef.current)
     setSending(true)
     setSendFailed(false)
@@ -190,14 +202,16 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
     setMsg('')
     const res = await sendEscalationMessage(esc.id, content)
     setSending(false)
+    // 보내는 동안 입력칸·단추는 disabled 가 아니라 readOnly·aria-disabled 라 초점이 남는다. 단추로 보냈다면 입력칸으로 돌아온다(#535).
     if (!res.ok) {
       setMsg(content)
-      if (!isStateRefusal(res.status)) { setSendFailed(true); return }
+      if (!isStateRefusal(res.status)) { setSendFailed(true); focusSettled(inputRef.current, cardRef.current); return }
       setNotice({ tone: 'alert', text: escalationActionError(res.status) })
       onUpdate()
       return
     }
     addLocal({ id: res.messageId, role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
+    focusSettled(inputRef.current, cardRef.current)
   }
 
   // 끝내기·넘기기로 카드가 사라지면 초점이 갈 곳이 없다 — 부모가 다음 카드·제목으로 옮긴다(#504). 실패하면 누른 단추로.
@@ -214,7 +228,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const handleClose = async (btn: HTMLElement) => {
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await closeEscalation(esc.id)
-    if (!res.ok) { setNotice({ tone: 'alert', text: res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status) }); focusSettled(btn, btn) }
+    if (!res.ok) { onFocusUsed?.(); setNotice({ tone: 'alert', text: res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
   }
@@ -223,7 +237,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
     setNotice(null)
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await resolveEscalation(esc.id)
-    if (!res.ok) { setNotice({ tone: 'alert', text: escalationActionError(res.status) }); focusSettled(btn, btn) }
+    if (!res.ok) { onFocusUsed?.(); setNotice({ tone: 'alert', text: escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
   }
@@ -237,7 +251,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const isStale = isClaimed && idleMs >= STALE_ACTIVITY_MS
 
   return (
-    <Card role="article" aria-labelledby={`esc-head-${esc.id}`} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
+    <Card ref={cardRef} role="article" aria-labelledby={`esc-head-${esc.id}`} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
         {/* 낭독: 「손님 · 21:50, 대기 중, 자리 비움」 — 이름·상태·접속이 한 줄에 읽힌다(#505). */}
         <div id={`esc-head-${esc.id}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -263,8 +277,8 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
         {isClaimed && !canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
         {canSend && <div className="flex gap-2">
           <Input ref={inputRef} aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
-            placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
-          <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
+            placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
+          <Button onClick={handleSend} {...busyProps(sending || !msg.trim())}>전송</Button>
         </div>}
         {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
 
@@ -278,7 +292,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
           {((isPending && isAdmin) || (isClaimed && canResolve)) && <Button size="sm" variant="outline" {...who('대화 끝내기')} {...busyProps(isRowBusy(esc.id))} onClick={e => askClose(e.currentTarget)}>대화 끝내기</Button>}
           {!standalone && <Button size="sm" variant="ghost" aria-label={`${visitorName} 단독 보기`} onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>단독 보기</Button>}
         </div>
-        {notice && <p role={notice.tone} className={cn('text-sm', notice.tone === 'alert' ? 'text-destructive' : 'text-muted-foreground')}>{notice.text}</p>}
+        {notice && <p ref={noticeRef} tabIndex={-1} role={notice.tone} className={cn('text-sm focus:outline-none', notice.tone === 'alert' ? 'text-destructive' : 'text-muted-foreground')}>{notice.text}</p>}
         {closing && <HitlCloseConfirm visitorName={visitorName} message={CLOSE_CONFIRM} onConfirm={confirmClose} onCancel={cancelClose} />}
       </CardContent>
     </Card>
@@ -368,23 +382,28 @@ export default function HitlTab() {
 
   const changeFlow = (id: string) => setFlowId(id)
 
-  const requestFocus = (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => {
+  const requestFocus = (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null, keep = true) => {
     const ids = visibleIdsRef.current
     const nextId = kind === 'after-close' ? (ids[ids.indexOf(escId) + 1] ?? null) : null
-    setFocusReq({ kind, escId, origin, nextId, settled: false })
+    setFocusReq({ kind, escId, origin, nextId, settled: false, keep })
   }
   const settleFocus = () => setFocusReq(r => r && { ...r, settled: true })
 
-  // 카드가 사라진 뒤(끝내기·넘기기) 다음 카드의 첫 단추, 없으면 제목으로(#504). 동작이 끝나 한 번 그린 뒤에도 쓰이지 않은 요청은 버린다.
-  // 자식 카드의 effect 가 먼저 돈 뒤에 도는 부모 effect 라서, 카드가 입력칸으로 초점을 옮길 기회를 먼저 갖는다.
+  // 카드가 사라진 뒤(끝내기·넘기기) 다음 카드의 첫 단추, 없으면 제목으로(#504). 끝낸 카드가 아직 든 옛 재조회가 먼저 그려져도
+  // 카드가 사라지는 때까지 요청을 살려 둔다(#535). 자식 카드의 effect 가 먼저 돈 뒤에 도는 부모 effect 라서, 카드가 입력칸으로 초점을 옮길 기회를 먼저 갖는다.
   useEffect(() => {
     if (!focusReq) return
-    if (focusReq.kind === 'after-close' && lists.data && !lists.data.escalations.some(e => e.id === focusReq.escId)) {
+    const esc = lists.data?.escalations.find(e => e.id === focusReq.escId)
+    if (focusReq.kind === 'after-close' && lists.data && !esc) {
       const next = Array.from(document.querySelectorAll<HTMLElement>('[data-esc-id]')).find(el => el.dataset.escId === focusReq.nextId)
       const target = next?.querySelector<HTMLElement>('button:not([disabled]):not([aria-disabled="true"])') ?? headingRef.current
       focusSettled(target, focusReq.origin)
       setFocusReq(null)
-    } else if (focusReq.settled) setFocusReq(null)
+    } else if (focusReq.settled) {
+      // 입력칸 요청은 수락 뒤 첫 재조회가 아직 「대기」를 줘도 입력칸이 그려질 때까지 산다. 카드가 없거나 남이 맡았으면 끝난 것이다.
+      const over = focusReq.kind === 'input' ? !esc || esc.status === 'resolved' || (esc.status === 'claimed' && !esc.claimed_by_me) : !focusReq.keep
+      if (over) setFocusReq(null)
+    }
   })
 
   const header = (
