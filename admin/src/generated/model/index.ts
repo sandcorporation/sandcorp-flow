@@ -250,6 +250,7 @@ export * from './versionDetailOutGraph';
 export * from './versionOut';
 export * from './versionOutCreatedByName';
 export * from './visitorOut';
+export * from './visitorOutFirstSeenAt';
 export * from './visitorSessionOut';
 export * from './visitorSessionOutFlowId';
 export * from './visitorSessionOutFlowName';

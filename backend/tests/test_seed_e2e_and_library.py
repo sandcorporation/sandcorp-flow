@@ -44,7 +44,7 @@ def test_ensure_library_called_twice_at_once_makes_one_library():
     from apps.tenants.models import Tenant
 
     meet = Rendezvous(2)
-    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=Tenant, dispatch_uid="race-461-library")
+    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=Tenant, dispatch_uid="race-461-library", weak=False)
     try:
         workers = run_together(try_tenant.ensure_library, try_tenant.ensure_library)
     finally:

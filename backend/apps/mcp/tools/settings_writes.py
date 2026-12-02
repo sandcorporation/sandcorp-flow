@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Literal
 
 from asgiref.sync import sync_to_async
+from django.db import transaction
 from pydantic import ConfigDict, Field
 
 from apps.flows.schema import JSON
@@ -48,34 +49,35 @@ def _jsonable(value: object) -> JSON:
 
 def _apply(tenant: Tenant, changes: dict[str, object]) -> dict[str, JSON]:
     """``changes``(None 제외)를 검증·저장하고 바뀐 칸의 before/after를 돌려준다. 같은 값은 빠진다."""
-    config = TenantConfig.objects.get(tenant=tenant)
-    diff: dict[str, JSON] = {}
-    for field, value in changes.items():
-        before = getattr(config, field)
-        if value != before:
-            diff[field] = {"before": _jsonable(before), "after": _jsonable(value)}
-    scope_enabled = changes.get("topic_scope_enabled")
-    scope_description = changes.get("scope_description")
-    error = topic_scope_error(
-        config,
-        scope_enabled if isinstance(scope_enabled, bool) else None,
-        scope_description if isinstance(scope_description, str) else None,
-    )
-    if error:
-        raise ToolError("invalid_settings", error)
-    hours_problem = hours_changes_error(
-        changes.get("hitl_timezone"), changes.get("hitl_schedule"), changes.get("hitl_holidays")
-    )
-    if hours_problem:
-        raise ToolError("invalid_settings", hours_problem)
-    approval_problem = deploy_approval_error(config, changes.get("deploy_requires_approval") if isinstance(changes.get("deploy_requires_approval"), bool) else None)
-    if approval_problem:
-        raise ToolError("invalid_settings", approval_problem)
-    if diff:
-        for field in diff:
-            setattr(config, field, changes[field])
-        config.save(update_fields=list(diff))
-    return diff
+    with transaction.atomic():  # 승인 필요 켜기의 조직 잠금을 저장까지 쥔다(#627)
+        config = TenantConfig.objects.get(tenant=tenant)
+        diff: dict[str, JSON] = {}
+        for field, value in changes.items():
+            before = getattr(config, field)
+            if value != before:
+                diff[field] = {"before": _jsonable(before), "after": _jsonable(value)}
+        scope_enabled = changes.get("topic_scope_enabled")
+        scope_description = changes.get("scope_description")
+        error = topic_scope_error(
+            config,
+            scope_enabled if isinstance(scope_enabled, bool) else None,
+            scope_description if isinstance(scope_description, str) else None,
+        )
+        if error:
+            raise ToolError("invalid_settings", error)
+        hours_problem = hours_changes_error(
+            changes.get("hitl_timezone"), changes.get("hitl_schedule"), changes.get("hitl_holidays")
+        )
+        if hours_problem:
+            raise ToolError("invalid_settings", hours_problem)
+        approval_problem = deploy_approval_error(tenant.id, changes.get("deploy_requires_approval") if isinstance(changes.get("deploy_requires_approval"), bool) else None)
+        if approval_problem:
+            raise ToolError("invalid_settings", approval_problem)
+        if diff:
+            for field in diff:
+                setattr(config, field, changes[field])
+            config.save(update_fields=list(diff))
+        return diff
 
 
 @register(

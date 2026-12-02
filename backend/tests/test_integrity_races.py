@@ -23,7 +23,7 @@ def meeting_before_save(model, n: int = 2):
     """``model`` 저장 직전에 ``n`` 개 스레드가 만난다(한쪽이 DB 락에 막히면 기다리지 않는다)."""
     meet = Rendezvous(n)
     uid = f"race-459-{model.__name__}"
-    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=model, dispatch_uid=uid)
+    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=model, dispatch_uid=uid, weak=False)
     try:
         yield
     finally:

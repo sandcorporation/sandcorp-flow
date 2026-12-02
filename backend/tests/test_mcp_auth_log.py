@@ -180,7 +180,7 @@ def test_base_scope_missing_answers_a_json_rpc_insufficient_scope(signer: Signer
     body = response.json()
     assert body["id"] == 7 and body["jsonrpc"] == "2.0"
     assert body["error"]["data"] == {"error": "insufficient_scope", "scope": "flow.read"}
-    assert body["error"]["message"].startswith("insufficient_scope: ") and "flow.read 스코프가 필요합니다" in body["error"]["message"]
+    assert body["error"]["message"] == "이 연결에는 flow.read 스코프가 필요합니다. 다시 연결해 읽기 권한을 허용해 주세요."  # 코드는 data.error 에만(#631)
 
 
 def test_base_scope_missing_with_an_unreadable_body_still_answers_403(signer: Signer) -> None:  # noqa: F811

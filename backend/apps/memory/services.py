@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
-from django.db.models import Max, OuterRef, Q, Subquery
+from django.db.models import Max, Min, OuterRef, Q, Subquery
 from django.db.models.functions import Left
 
 from apps.chat import presence
@@ -112,10 +112,15 @@ def list_session_rows(
         last = getattr(s, "last_msg", None) or s.created_at  # .annotate() 동적 필드
         rows.append(SessionRow(sid, s.visitor_id, s.is_hitl, esc_map.get(sid, ""), sid in active_ids, s.created_at, last, tier(sid),
                         str(s.flow_id) if s.flow_id else None, s.flow.name if s.flow else None, s.ended_at,
-                        " ".join((getattr(s, "first_msg", None) or "").split())[:FIRST_MESSAGE_CHARS]))
+                        _excerpt(getattr(s, "first_msg", None))))
     rows.sort(key=lambda r: r.last_activity, reverse=True)
     rows.sort(key=lambda r: r.tier)  # stable
     return rows
+
+
+def _excerpt(content: str | None) -> str:
+    """첫 말 앞부분 — 공백을 접고 ``FIRST_MESSAGE_CHARS`` 까지."""
+    return " ".join((content or "").split())[:FIRST_MESSAGE_CHARS]
 
 
 def get_session(tenant_id: uuid.UUID | str, session_id: str) -> ChatSession | None:
@@ -142,6 +147,29 @@ def visitor_ids(tenant_id: uuid.UUID, search: str | None = None) -> list[str]:
     if search:
         qs = qs.filter(visitor_id__icontains=search)
     return sorted(set(qs.values_list("visitor_id", flat=True)))
+
+
+@dataclass(frozen=True)
+class VisitorSummary:
+    visitor_id: str
+    first_seen_at: datetime  # 가장 이른 대화의 시작
+    first_message: str  # 모든 대화를 통틀어 처음 한 말의 앞부분, 말이 없었으면 ""
+
+
+def visitor_summaries(tenant_id: uuid.UUID, search: str | None = None) -> list[VisitorSummary]:
+    """손님 목록(``visitor_ids`` 순서)에 첫 방문·첫 말을 붙인다(#639). 손님 수와 무관하게 쿼리 두 번."""
+    sessions = ChatSession.objects.filter(tenant_id=tenant_id, is_test=False)
+    said = ChatMessage.objects.filter(session__tenant_id=tenant_id, session__is_test=False, role=ChatMessage.ROLE_USER)
+    if search:
+        sessions = sessions.filter(visitor_id__icontains=search)
+        said = said.filter(session__visitor_id__icontains=search)
+    first_seen = dict(sessions.values_list("visitor_id").annotate(first=Min("created_at")))
+    first_said = dict(
+        said.order_by("session__visitor_id", "created_at", "id")
+        .distinct("session__visitor_id")  # 손님마다 가장 이른 한 줄(Postgres DISTINCT ON)
+        .values_list("session__visitor_id", Left("content", FIRST_MESSAGE_FETCH_CHARS))
+    )
+    return [VisitorSummary(vid, first_seen[vid], _excerpt(first_said.get(vid))) for vid in sorted(first_seen)]
 
 
 def visitor_memories(tenant_id: uuid.UUID, visitor_id: str) -> list[dict[str, str]]:
