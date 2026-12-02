@@ -41,6 +41,9 @@ export function clearAccess(kind: AuthKind): void {
 // 동시에 401→refresh를 부르면, single-flight가 없을 경우 같은 refresh 쿠키로 여러 번 회전해
 // 서버의 재사용 탐지가 Session Family를 폐기(=로그아웃)한다. 동시 호출은 한 번의 회전을 공유한다.
 const inflightRefresh: Record<AuthKind, Promise<boolean> | null> = { operator: null, agent: null }
+/** 마지막 refresh 요청의 HTTP 상태(kind별). 401 이면 세션이 서버에서 끝났다(만료·폐기·정지 조직 …) — 5xx 와 구분한다. */
+const lastRefreshStatus: Record<AuthKind, number> = { operator: 0, agent: 0 }
+export const refreshEnded = (kind: AuthKind): boolean => lastRefreshStatus[kind] === 401
 
 export function refresh(kind: AuthKind): Promise<boolean> {
   if (inflightRefresh[kind]) return inflightRefresh[kind]!
@@ -50,6 +53,7 @@ export function refresh(kind: AuthKind): Promise<boolean> {
         method: 'POST',
         credentials: 'include', // refresh 쿠키 동봉
       })
+      lastRefreshStatus[kind] = res.status
       if (!res.ok) {
         clearAccess(kind)
         return false

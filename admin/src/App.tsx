@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -25,8 +25,12 @@ import TenantUsageTab from './components/TenantUsageTab'
 import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh } from './auth'
 import { setRole, reloadRole } from './roleStore'
+import { SESSION_ENDED } from './mutator'
+import { tenantMark } from './lib/tenantMark'
+import JoinedNotice from './components/JoinedNotice'
 import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
+import SessionEndedNotice from './components/SessionEndedNotice'
 import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
@@ -36,17 +40,17 @@ const LOGOUT_FAILED_LEFT = `${LOGOUT_FAILED} 이 기기의 로그인 정보는 �
 const logoutAllFailed = (error: unknown) =>
   `모든 기기에서 로그아웃하지 못했습니다. 다른 기기의 로그인이 남아 있을 수 있습니다. ${failureMessage(error, '연결을 확인하고 다시 시도하세요.')}`
 const operatorNav: NavItem[] = [
-  { to: '/operator/tenants', label: 'Tenants', icon: <Building2 className={ICON} /> },
+  { to: '/operator/tenants', label: '조직', icon: <Building2 className={ICON} /> },
   { to: '/operator/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
 ]
 const tenantNav: NavItem[] = [
   { to: '/tenant/documents', label: '문서', icon: <FileText className={ICON} /> },
   { to: '/tenant/graph', label: '지식그래프', icon: <Network className={ICON} /> },
-  { to: '/tenant/visitors', label: 'Visitors', icon: <Users className={ICON} /> },
+  { to: '/tenant/visitors', label: '방문자', icon: <Users className={ICON} /> },
   { to: '/tenant/config', label: '설정', icon: <Settings className={ICON} /> },
   { to: '/tenant/agents', label: '팀원', icon: <UserCog className={ICON} /> },
   { to: '/tenant/flows', label: '흐름', icon: <Workflow className={ICON} /> },
-  { to: '/tenant/hitl', label: 'HITL 상담', icon: <Headphones className={ICON} /> },
+  { to: '/tenant/hitl', label: '사람 상담', icon: <Headphones className={ICON} /> },
   { to: '/tenant/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
 ]
 
@@ -60,6 +64,9 @@ export default function App() {
   const [agentBooting, setAgentBooting] = useState(true)
   const [agentUsername, setAgentUsername] = useState(() => localStorage.getItem('agent_username'))
   const [tenantName, setTenantName] = useState<string | null>(null)
+  const [myRole, setMyRole] = useState<string | null>(null)
+  const [tenantId, setTenantId] = useState<string | null>(null)
+  const endAgentSessionRef = useRef<() => void>(() => {})
   // 메뉴 「HITL 상담」 옆 대기 수 — 어느 화면에 있어도 갱신된다(#467).
   const pendingCount = usePendingEscalationCount(agentAuthed)
   const tenantNavWithBadge = useMemo(
@@ -76,12 +83,29 @@ export default function App() {
     ])
   }, [])
 
+  // 서버가 세션을 끝냈다(만료·폐기·조직 정지)는 신호(#477): 화면이 새로고침 전까지 그대로 남지 않고 로그인 화면으로 간다.
+  const [sessionEnded, setSessionEnded] = useState<'agent' | 'operator' | null>(null)
+  useEffect(() => {
+    const onEnded = (e: Event) => {
+      const kind = (e as CustomEvent<{ kind: 'agent' | 'operator' }>).detail?.kind
+      if (kind === 'operator') { setOperatorAuthed(false); setSessionEnded('operator') }
+      else if (kind === 'agent') { endAgentSessionRef.current(); setSessionEnded('agent') }
+    }
+    window.addEventListener(SESSION_ENDED, onEnded)
+    return () => window.removeEventListener(SESSION_ENDED, onEnded)
+  }, [])
+
+  // 초대로 합류한 직후(콜백이 ?joined=1 을 붙인다)에만 한 번 「○○ 조직에 합류했어요」를 보인다. 인증 게이트가 쿼리를 지우기 전에 읽는다.
+  const [joined, setJoined] = useState(() => new URLSearchParams(window.location.search).get('joined') === '1')
+
   // 콜백으로 바로 들어오면 이름을 모른다 — 세션이 열리면 /me 로 조직 이름과 내 이름을 채운다.
   useEffect(() => {
     if (!agentAuthed) return
     memberMe()
       .then((me) => {
         setTenantName(me.tenant_name)
+        setMyRole(me.role)
+        setTenantId(me.tenant_id)
         if (me.role === 'admin' || me.role === 'member') setRole(me.role)
         const who = me.name || me.email
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
@@ -112,6 +136,7 @@ export default function App() {
   }
 
   const handleTenantLogin = (username: string) => {
+    setSessionEnded(null)
     localStorage.setItem('agent_username', username)
     setAgentUsername(username)
     setAgentAuthed(true)
@@ -122,7 +147,10 @@ export default function App() {
     setAgentAuthed(false)
     setAgentUsername(null)
     setTenantName(null)
+    setMyRole(null)
+    setTenantId(null)
   }
+  endAgentSessionRef.current = endAgentSession
   // 조직 바꾸기: 이 세션을 닫고 고객 진입으로 다시 간다. sandcorp 계정 세션이 살아 있어 곧장 조직 선택으로 돌아온다.
   // api 가 지운 역할은 화면에 남을 때 서버에서 다시 읽는다(쓰기 컨트롤이 숨은 채 남지 않게).
   const stayAgent = (message: string) => { setAgentAlert(message); void reloadRole() }
@@ -156,14 +184,14 @@ export default function App() {
   const operatorEl = operatorBooting
     ? <div aria-busy="true" />
     : operatorAuthed
-      ? <DashboardLayout brand="Operator" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
-      : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}<OperatorLogin /></>
+      ? <DashboardLayout brand="운영자" navItems={operatorNav} onLogout={handleOperatorLogout} onLogoutAll={handleOperatorLogoutAll} alert={operatorAlert} />
+      : <>{operatorLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryOperatorLogout} />}{sessionEnded === 'operator' && <SessionEndedNotice />}<OperatorLogin /></>
 
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<TrialBanner />} alert={agentAlert} />
-      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}<TenantLogin onLogin={handleTenantLogin} /></>
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
     <Routes>

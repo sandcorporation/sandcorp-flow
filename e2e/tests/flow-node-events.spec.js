@@ -44,13 +44,13 @@ async function readEvents(response) {
 }
 
 async function newFlow(token) {
-  const made = await api(token, 'POST', '/api/tenant/flows/', { name: `노드 이벤트 ${Date.now()}`, graph: GRAPH })
+  const made = await api(token, 'POST', '/api/tenant/flows/', { name: `단계 이벤트 ${Date.now()}`, graph: GRAPH })
   expect(made.ok).toBeTruthy()
   return (await made.json()).id
 }
 
-test.describe('시험 대화 SSE 노드 이벤트', () => {
-  test('느린 LLM에서도 노드 이벤트가 차례대로, 턴이 끝나기 전에 온다', async () => {
+test.describe('시험 대화 SSE 단계 이벤트', () => {
+  test('느린 LLM에서도 단계 이벤트가 차례대로, 턴이 끝나기 전에 온다', async () => {
     const tenant = await provisionTenant(`Node Events ${Date.now()}`)
     const id = await newFlow(tenant.token)
 
@@ -75,7 +75,7 @@ test.describe('시험 대화 SSE 노드 이벤트', () => {
     expect(events.at(-1).data.ran).toBe(true)
   })
 
-  test('지식 검색 노드의 node_start는 검색이 끝나기 전에 온다(#256)', async () => {
+  test('지식 검색 단계의 node_start는 검색이 끝나기 전에 온다(#256)', async () => {
     // 실제 uvicorn(요청마다 thread-sensitive 스레드 하나) + 실제 HTTP 임베딩 수신부(fake-llm /v1/embeddings, #260).
     // 가짜는 즉시 답하므로 질의의 `[[delay:0.6]]` 마커로 임베딩 응답을 0.6초 늦춘다(옛 ollama 긴 질의 느림의 대체).
     // 마커는 답 노드 LLM 호출도 같이 늦춘다 — 3초 한도 안에 두려고 1초에서 줄였다(#257). 고치기 전 간격은 0ms였으니 0.3초 이상이면 가른다.

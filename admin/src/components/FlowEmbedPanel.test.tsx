@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -17,19 +18,19 @@ let writeText: ReturnType<typeof vi.fn>
 beforeEach(() => { writeText = vi.fn().mockResolvedValue(undefined); Object.assign(navigator, { clipboard: { writeText } }) })
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe('FlowEmbedPanel — 임베드 메뉴', () => {
-  it('Admin이 켜면 임베드 API를 부르고 바뀐 흐름을 알린다', async () => {
+describe('FlowEmbedPanel — 사이트에 붙이기 메뉴', () => {
+  it('Admin이 켜면 사이트에 붙이기 API를 부르고 바뀐 흐름을 알린다', async () => {
     const fake = fakeFlowsApi({ graph, flows: [flow()] })
     const onChange = vi.fn()
     render(<FlowEmbedPanel flow={flow()} deployed canManage origin={ORIGIN} onChange={onChange} />)
-    await userEvent.click(screen.getByRole('checkbox', { name: '임베드 켜기' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' }))
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ embed_enabled: true })))
     expect(fake.calls.find((c) => c.path.endsWith('/flows/f1/embed/'))?.body).toEqual({ enabled: true })
   })
 
   it('배포 전이면 켤 수 없고 이유를 보인다', () => {
     render(<FlowEmbedPanel flow={flow({ deployed_version: null })} deployed={false} canManage origin={ORIGIN} onChange={vi.fn()} />)
-    expect(screen.getByRole('checkbox', { name: '임베드 켜기' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toBeDisabled()
     expect(screen.getByText(/배포한 버전이 없어 켤 수 없습니다/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '기본 흐름으로' })).toBeDisabled()
   })
@@ -37,7 +38,7 @@ describe('FlowEmbedPanel — 임베드 메뉴', () => {
   it('서버가 거절하면 그 이유를 화면에 보인다', async () => {
     fakeFlowsApi({ graph, flows: [flow()], embedStatus: 409 })
     render(<FlowEmbedPanel flow={flow()} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
-    await userEvent.click(screen.getByRole('checkbox', { name: '임베드 켜기' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('먼저 배포하세요')
   })
 
@@ -47,14 +48,14 @@ describe('FlowEmbedPanel — 임베드 메뉴', () => {
     await userEvent.click(screen.getByRole('button', { name: '코드 복사' }))
     expect(writeText).toHaveBeenCalledWith(CODE)
     expect(screen.getByRole('link', { name: /미리보기/ })).toHaveAttribute('href', `${ORIGIN}/chatbot/acme/abcd1234/`)
-    expect(screen.getByRole('checkbox', { name: '임베드 켜기' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '기본 흐름으로' })).not.toBeInTheDocument()
   })
 
   it('꺼진 흐름에는 코드가 없고 켜라는 안내가 나온다', () => {
     render(<FlowEmbedPanel flow={flow()} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
     expect(screen.queryByTestId('flow-embed-code')).not.toBeInTheDocument()
-    expect(screen.getByText(/임베드를 켜면 붙일 코드가 나타납니다/)).toBeInTheDocument()
+    expect(screen.getByText(/사이트에 붙이기를 켜면 붙일 코드가 나타납니다/)).toBeInTheDocument()
   })
 
   it('「기본 흐름으로」를 누르면 기본 흐름 API를 부른다', async () => {
@@ -66,16 +67,16 @@ describe('FlowEmbedPanel — 임베드 메뉴', () => {
     expect(fake.calls.some((c) => c.method === 'POST' && c.path.endsWith('/flows/f1/default/'))).toBe(true)
   })
 
-  it('기본 흐름은 임베드를 꺼도 열려 있고 코드를 보이며 「기본 흐름으로」가 없다', () => {
+  it('기본 흐름은 사이트에 붙이기를 꺼도 열려 있고 코드를 보이며 「기본 흐름으로」가 없다', () => {
     render(<FlowEmbedPanel flow={flow({ is_public: true })} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
-    expect(screen.getByText(/기본 흐름은 임베드를 꺼도 열려 있습니다/)).toBeInTheDocument()
+    expect(screen.getByText(/기본 흐름은 사이트에 붙이기를 꺼도 열려 있습니다/)).toBeInTheDocument()
     expect(screen.getByTestId('flow-embed-code')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '기본 흐름으로' })).not.toBeInTheDocument()
   })
 
-  it('허용 사이트가 비면 「테넌트 목록을 따름」이라고 보인다', () => {
+  it('허용 사이트가 비면 「조직 목록을 따름」이라고 보인다', () => {
     render(<FlowEmbedPanel flow={flow()} deployed canManage origin={ORIGIN} onChange={vi.fn()} />)
-    expect(screen.getByText(/테넌트 목록을 따름/)).toBeInTheDocument()
+    expect(screen.getByText(/조직 목록을 따름/)).toBeInTheDocument()
   })
 
   it('Admin이 허용 사이트를 저장하면 줄마다 한 출처로 보내고 바뀐 흐름을 알린다', async () => {
@@ -112,5 +113,39 @@ describe('FlowEmbedPanel — 복사 실패', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
     expect(window.getSelection()?.toString()).toBe(CODE)
     expect(screen.queryByRole('button', { name: '✓ 복사됨' })).not.toBeInTheDocument()
+  })
+})
+
+describe('FlowEmbedPanel — 동작 뒤 초점(#475)', () => {
+  function Harness({ initial }: { initial: FlowOut }) {
+    const [f, setF] = useState(initial)
+    return <FlowEmbedPanel flow={f} deployed canManage origin={ORIGIN} onChange={setF} />
+  }
+
+  it('사이트에 붙이기를 켜면 초점이 body 로 빠지지 않고 그 칸에 남으며 결과를 알린다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()] })
+    render(<Harness initial={flow()} />)
+    const toggle = screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })
+    await userEvent.click(toggle)
+    expect(await screen.findByText(/사이트에 붙이기를 켰습니다/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toHaveFocus())
+    expect(screen.getByRole('status')).toHaveTextContent('사이트에 붙이기를 켰습니다')
+  })
+
+  it('「기본 흐름으로」를 누르면 단추가 사라지지만 초점은 결과 알림으로 간다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()] })
+    render(<Harness initial={flow()} />)
+    await userEvent.click(screen.getByRole('button', { name: '기본 흐름으로' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '기본 흐름으로' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
+    expect(screen.getByRole('status')).toHaveTextContent('기본 흐름으로 바꿨습니다')
+  })
+
+  it('거절돼도 초점이 body 로 빠지지 않고 누른 칸으로 돌아온다', async () => {
+    fakeFlowsApi({ graph, flows: [flow()], embedStatus: 409 })
+    render(<Harness initial={flow()} />)
+    await userEvent.click(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' }))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toHaveFocus())
   })
 })

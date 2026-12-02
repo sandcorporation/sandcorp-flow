@@ -46,7 +46,7 @@ async function publicTenant(request, { publicView }) {
 }
 
 test.describe('공개 흐름 보기 — 실제 스택', () => {
-  test('익명으로 읽기 전용 보기 → 노드 설정 → 「고쳐 보기」가 체험 템플릿으로 간다', async ({ page, request }) => {
+  test('익명으로 읽기 전용 보기 → 단계 설정 → 「고쳐 보기」가 체험 템플릿으로 간다', async ({ page, request }) => {
     const { slug, flowName } = await publicTenant(request, { publicView: true })
 
     // 데스크톱: 끌기·선 잇기·저장·시험 대화 없음
@@ -61,7 +61,7 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await expect(page.getByRole('tab', { name: '시험 대화' })).toHaveCount(0)
     expect(await page.evaluate(() => sessionStorage.getItem('agent_access'))).toBeNull() // 로그인 없이
     await page.locator('.react-flow__node', { hasText: 'N-02' }).first().click()
-    const aside = page.getByRole('complementary', { name: '노드 설정' })
+    const aside = page.getByRole('complementary', { name: '단계 설정' })
     await expect(aside.getByLabel('이름', { exact: true })).toHaveAttribute('readonly', '')
     await shot(page, 'public-desktop')
     expect(await overflow(page)).toEqual([])
@@ -70,11 +70,11 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.reload()
     await expect(page.getByRole('heading', { name: flowName })).toBeVisible({ timeout: 15000 })
-    await expect(page.getByRole('navigation', { name: '하단 탭' }).getByRole('button')).toHaveText(['노드 설정'])
+    await expect(page.getByRole('navigation', { name: '하단 탭' }).getByRole('button')).toHaveText(['단계 설정'])
     expect(await overflow(page)).toEqual([])
     await shot(page, 'public-390-light')
     await page.locator('.react-flow__node', { hasText: 'N-02' }).first().click()
-    const sheet = page.getByRole('dialog', { name: '노드 설정' })
+    const sheet = page.getByRole('dialog', { name: '단계 설정' })
     await expect(sheet.getByLabel('이름', { exact: true })).toHaveAttribute('readonly', '')
     expect(await overflow(page)).toEqual([])
     await shot(page, 'public-390-sheet')
@@ -90,7 +90,7 @@ test.describe('공개 흐름 보기 — 실제 스택', () => {
     await page.getByRole('link', { name: '고쳐 보기' }).click()
     await expect(page).toHaveURL(/\/admin-ui\/try\?template=home$/)
     await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15000 })
-    await expect(page.getByText('첫 저장 때 체험이 시작돼요')).toBeAttached() // 폰 폭에선 머리줄 안내를 숨긴다
+    await expect(page.getByText('처음 고치면 체험이 시작돼요')).toBeAttached() // 폰 폭에선 머리줄 안내를 숨긴다
   })
 
   test('공개 보기를 끈 조직은 없는 slug 와 같은 404 — 화면은 「공개된 흐름이 없습니다」', async ({ page, request }) => {

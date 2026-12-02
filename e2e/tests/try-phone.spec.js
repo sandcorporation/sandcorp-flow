@@ -36,7 +36,7 @@ const noScrollDrag = (page) => page.evaluate(() => {
 const noVerticalOverflow = (page) => page.evaluate(() => document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight)
 /** 화면 맞춤 버튼을 누르고 뷰포트가 멈출 때까지 기다린다 — 앞 단계의 끌기(팬)가 그래프를 화면 밖으로 밀었어도 노드를 누를 수 있게(#167). */
 const refit = async (page) => {
-  await page.getByRole('button', { name: 'fit view' }).click()
+  await page.getByRole('button', { name: '전체 보기' }).click()
   let last = ''
   await expect.poll(async () => {
     const now = await viewportOf(page)
@@ -48,7 +48,7 @@ const refit = async (page) => {
 const viewportOf = (page) => page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform)
 
 test.describe('폰 모드 — 실제 스택', () => {
-  test('/try 고쳐 보기: 팬은 되고 선 잇기·노드 추가는 안 된다 → 노드 설정 시트 → 시험 대화 한 턴', async ({ page }) => {
+  test('/try 고쳐 보기: 팬은 되고 선 잇기·단계 추가는 안 된다 → 단계 설정 시트 → 시험 대화 한 턴', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
     const nodes = page.locator('.react-flow__node')
@@ -87,9 +87,9 @@ test.describe('폰 모드 — 실제 스택', () => {
     // 노드를 누르면 설정 시트 — 읽기 전용 캔버스에서 손잡이를 끌면 팬이 될 수 있으니(트레이스에서 그래프가 화면 밖으로 밀린 것을 봄) 먼저 화면에 맞춘다
     await refit(page)
     await page.locator('[data-node-id="general"]').click()
-    const sheet = page.getByRole('dialog', { name: '노드 설정' })
+    const sheet = page.getByRole('dialog', { name: '단계 설정' })
     await expect(sheet).toBeVisible()
-    await expect(sheet.getByRole('button', { name: /노드 삭제/ })).toHaveCount(0)
+    await expect(sheet.getByRole('button', { name: /단계 삭제/ })).toHaveCount(0)
     await sheet.getByRole('tab', { name: '고급' }).click()
     const cfg = sheet.locator('#node-config')
     const parsed = JSON.parse(await cfg.inputValue())
@@ -117,7 +117,7 @@ test.describe('폰 모드 — 실제 스택', () => {
       await expect(nodes.first()).toBeVisible()
       await shot(page, 'phone-view-dark')
       await page.locator('[data-node-id="general"]').click()
-      await expect(page.getByRole('dialog', { name: '노드 설정' })).toBeVisible()
+      await expect(page.getByRole('dialog', { name: '단계 설정' })).toBeVisible()
       await shot(page, 'phone-sheet-dark')
       await page.getByRole('navigation', { name: '하단 탭' }).getByRole('button', { name: '시험 대화' }).click()
       await expect(page.getByLabel('시험 메시지')).toBeVisible()

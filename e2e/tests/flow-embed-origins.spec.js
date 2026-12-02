@@ -63,7 +63,7 @@ test.describe('허용 사이트와 frame-ancestors(운영 nginx 경유)', () => 
     await t.api.dispose()
   })
 
-  test('테넌트 목록이 두 주소에 나오고, 흐름 목록은 그 흐름의 키 주소에서만 대신한다', async () => {
+  test('조직 목록이 두 주소에 나오고, 흐름 목록은 그 흐름의 키 주소에서만 대신한다', async () => {
     const t = await prepare('Origins Lists')
     expect((await t.api.patch('/api/tenant/config/', { data: { embed_origins: ['https://shop.example.com'] } })).ok()).toBeTruthy()
     expect(await csp(t.defaultPath)).toBe("frame-ancestors 'self' https://shop.example.com")
@@ -92,12 +92,12 @@ test.describe('허용 사이트와 frame-ancestors(운영 nginx 경유)', () => 
     await t.api.dispose()
   })
 
-  test('Admin이 흐름 「임베드」 패널에서 허용 사이트가 틀리면 서버 문구를 보인다', async ({ page }) => {
+  test('Admin이 흐름 「사이트에 붙이기」 패널에서 허용 사이트가 틀리면 서버 문구를 보인다', async ({ page }) => {
     const t = await prepare('Origins Panel')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
-    const panel = page.getByRole('region', { name: '봄 이벤트 임베드' })
-    await expect(panel.getByText(/테넌트 목록을 따름/)).toBeVisible()
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
+    const panel = page.getByRole('region', { name: '봄 이벤트 사이트에 붙이기' })
+    await expect(panel.getByText(/조직 목록을 따름/)).toBeVisible()
     const box = panel.getByRole('textbox', { name: '허용 사이트' })
     await box.fill('http://example.com')
     await panel.getByRole('button', { name: '허용 사이트 저장' }).click()
@@ -105,11 +105,11 @@ test.describe('허용 사이트와 frame-ancestors(운영 nginx 경유)', () => 
     await t.api.dispose()
   })
 
-  test('Admin이 흐름 「임베드」 패널에서 맞는 허용 사이트를 저장하면 키 주소 헤더에 반영된다', async ({ page }) => {
+  test('Admin이 흐름 「사이트에 붙이기」 패널에서 맞는 허용 사이트를 저장하면 키 주소 헤더에 반영된다', async ({ page }) => {
     const t = await prepare('Origins Panel Ok')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
-    const panel = page.getByRole('region', { name: '봄 이벤트 임베드' })
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
+    const panel = page.getByRole('region', { name: '봄 이벤트 사이트에 붙이기' })
     const box = panel.getByRole('textbox', { name: '허용 사이트' })
     await box.fill('https://Campaign.example.net')
     await panel.getByRole('button', { name: '허용 사이트 저장' }).click()
@@ -119,7 +119,7 @@ test.describe('허용 사이트와 frame-ancestors(운영 nginx 경유)', () => 
     await t.api.dispose()
   })
 
-  test('Admin이 보안 카드에서 테넌트 목록을 저장하면 기본 주소 헤더에 반영된다', async ({ page }) => {
+  test('Admin이 보안 카드에서 조직 목록을 저장하면 기본 주소 헤더에 반영된다', async ({ page }) => {
     const t = await prepare('Origins Card')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/config?section=security')
     const card = page.locator('section[aria-label="내 사이트에 붙이기"]')

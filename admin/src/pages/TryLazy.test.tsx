@@ -41,7 +41,7 @@ function renderAt(path: string) {
 const posts = (fake: ReturnType<typeof fakeFlowsApi>) => fake.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/api/try/sessions/'))
 async function rename(nodeName: string, to: string) {
   fireEvent.click((await screen.findAllByText(nodeName)).map((el) => el.closest('[data-node-id]')).find(Boolean)!)
-  const name = await within(await screen.findByRole('complementary', { name: '노드 설정' })).findByLabelText('이름')
+  const name = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByLabelText('이름')
   await userEvent.clear(name)
   await userEvent.type(name, to)
   fireEvent.blur(name)
@@ -50,7 +50,7 @@ beforeEach(() => resetEmbedForTest())
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다', () => {
-  it('?template=home 이면 카드 없이 홈 템플릿 편집기가 뜨고, 템플릿·노드 틀·세션 읽기 세 가지만 부른다', async () => {
+  it('?template=home 이면 카드 없이 홈 템플릿 편집기가 뜨고, 템플릿·단계 틀·세션 읽기 세 가지만 부른다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
     expect(await screen.findByText('N-02')).toBeInTheDocument()
@@ -75,7 +75,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
     renderAt('/try?template=home')
     expect(await screen.findByText('N-02')).toBeInTheDocument()
     expect(fake.calls.some((c) => c.method === 'GET' && c.path.endsWith('/api/try/flows/f1/'))).toBe(true)
-    expect(await screen.findByText(/남은 대화 17턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/남은 대화 17번/)).toBeInTheDocument()
     expect(posts(fake)).toHaveLength(0)
     expect(screen.getByTestId('where')).toHaveTextContent('/try?template=home')
   })
@@ -97,10 +97,10 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
 })
 
 describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
-  it('첫 노드 설정 변경이 세션을 한 번 만들고, 고친 지역 그래프를 그 POST 에 실어 보낸다(연산 PATCH 없음)', async () => {
+  it('첫 단계 설정 변경이 세션을 한 번 만들고, 고친 지역 그래프를 그 POST 에 실어 보낸다(연산 PATCH 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('첫 저장 때 체험이 시작돼요')).toBeInTheDocument() // 세션 전 머리줄 — 「초안 저장됨」이 아니다
+    expect(await screen.findByText('처음 고치면 체험이 시작돼요')).toBeInTheDocument() // 세션 전 머리줄 — 「초안 저장됨」이 아니다
     expect(screen.queryByText('초안 저장됨')).toBeNull()
     await rename('답변', '새 답변')
     await waitFor(() => expect(posts(fake)).toHaveLength(1))
@@ -110,7 +110,7 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
     expect(body.graph.nodes.find((n) => n.id === 'ai1')!.name).toBe('새 답변')
     expect(fake.patches()).toHaveLength(0)
     expect(await screen.findByText('초안 저장됨')).toBeInTheDocument()
-    expect(await screen.findByText(/남은 대화 20턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/남은 대화 20번/)).toBeInTheDocument()
   })
 
   it('세션을 만드는 동안 편집이 더 들어와도 POST 는 한 번이고 두 편집 모두 순서대로 저장된다', async () => {
@@ -135,7 +135,7 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
   it('세션 없이 시험 대화를 보내면 세션을 만든 뒤 그 사본으로 턴을 돈다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, testTurns: [RAN], try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    await userEvent.click(await within(await screen.findByRole('complementary', { name: '노드 설정' })).findByRole('tab', { name: '시험 대화' }))
+    await userEvent.click(await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByRole('tab', { name: '시험 대화' }))
     await userEvent.type(await screen.findByLabelText('시험 메시지'), '안녕')
     await userEvent.click(screen.getByRole('button', { name: '보내기' }))
     expect(await screen.findByText('안녕하세요')).toBeInTheDocument()
@@ -160,13 +160,13 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
 })
 
 describe('방문 즉시 편집기 — 세션을 만드는 동안·직후 이어 친 입력은 유실되지 않는다(#196, 운영 관찰)', () => {
-  it('이름 칸: 첫 글자로 생성이 시작된 뒤 이어 친 글자가 입력칸·노드 제목·저장값에 모두 남는다', async () => {
+  it('이름 칸: 첫 글자로 생성이 시작된 뒤 이어 친 글자가 입력칸·단계 제목·저장값에 모두 남는다', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, startGate: () => gate } })
     renderAt('/try?template=home')
     fireEvent.click((await screen.findAllByText('답변')).map((el) => el.closest('[data-node-id]')).find(Boolean)!)
-    const name = await within(await screen.findByRole('complementary', { name: '노드 설정' })).findByLabelText('이름')
+    const name = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByLabelText('이름')
     await userEvent.clear(name)
     await userEvent.type(name, '가')
     fireEvent.blur(name) // 첫 쓰기 — 세션 생성 시작(응답은 붙잡힌 상태)
@@ -209,7 +209,7 @@ describe('방문 즉시 편집기 — 첫 저장 거절(#196)', () => {
   it('시험 대화가 429 로 거절되면 사유와 보낸 말이 남고 입력창에 글이 돌아온다', async () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [RAN], try: { templates: TEMPLATES, session: null, startStatus: 429 } })
     renderAt('/try?template=home')
-    await userEvent.click(await within(await screen.findByRole('complementary', { name: '노드 설정' })).findByRole('tab', { name: '시험 대화' }))
+    await userEvent.click(await within(await screen.findByRole('complementary', { name: '단계 설정' })).findByRole('tab', { name: '시험 대화' }))
     await userEvent.type(await screen.findByLabelText('시험 메시지'), '안녕하세요 질문')
     await userEvent.click(screen.getByRole('button', { name: '보내기' }))
     expect(await screen.findByText(/저장하지 못했습니다: 오늘 이 네트워크에서/)).toBeInTheDocument()
@@ -229,7 +229,7 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
     expect(posts(fake)).toHaveLength(0)
   })
 
-  it('임베드: 세션이 없어도 가입 링크가 새 탭 중간 페이지로 열린다(noopener nofollow)', async () => {
+  it('사이트에 붙이기: 세션이 없어도 가입 링크가 새 탭 중간 페이지로 열린다(noopener nofollow)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
     const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
@@ -240,7 +240,7 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
     expect(posts(fake)).toHaveLength(0)
   })
 
-  it('임베드: 첫 저장으로 세션이 생기면 가입 링크가 옮기기 로그인으로 바로 열린다(nofollow)', async () => {
+  it('사이트에 붙이기: 첫 저장으로 세션이 생기면 가입 링크가 옮기기 로그인으로 바로 열린다(nofollow)', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
     await rename('답변', '새 답변')

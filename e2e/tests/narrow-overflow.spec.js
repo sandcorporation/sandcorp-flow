@@ -170,7 +170,7 @@ test('설정 탭 줄: 세로 넘침 0', async ({ page }) => {
 })
 
 // HITL 화면을 열어도 페이지가 아래로 끌려가지 않는다(#90): 대화 로그 scrollIntoView 가 페이지까지 올리던 결함.
-test('HITL 진입: window.scrollY == 0', async ({ page }) => {
+test('사람 상담 진입: window.scrollY == 0', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
   await mockApi(page)
@@ -197,7 +197,7 @@ async function scrolledAncestors(page) {
 }
 for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱', { width: 1280, height: 720 }]]) {
   for (const short of [false, true]) {
-    test(`HITL 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }) => {
+    test(`사람 상담 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }) => {
       await page.setViewportSize(size)
       await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
       await mockApi(page)

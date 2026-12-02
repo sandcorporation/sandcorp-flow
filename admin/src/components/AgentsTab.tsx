@@ -7,20 +7,21 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
-import { useIsAdmin } from '../lib/useAgentRole'
+import { useAgentRole } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
+import { focusSettled } from '../lib/focus'
+import { formatDateTime } from '../lib/dateFormat'
+import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
+import LoadError from './LoadError'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
 
 type Invite = { id: string; role: string; expires_at: string; created_at: string }
 type CreatedInvite = Invite & { url: string }
 
-function formatExpiry(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
+const formatExpiry = formatDateTime
 
 // 이름 → 이메일 → sub 끝 6자리 순으로 보여 준다(이름·이메일은 sandcorp-auth에서 받은 캐시다).
 function memberLabel(m: MemberOut): string {
@@ -29,28 +30,47 @@ function memberLabel(m: MemberOut): string {
 
 // 팀원(멤버십) 관리 + 초대 링크(#40, #56). 비밀번호 계정은 없다 — 초대 링크로 sandcorp 계정 로그인하면 팀원이 된다.
 export default function AgentsTab() {
-  const isAdmin = useIsAdmin()
+  const role = useAgentRole() // null = 서버에서 아직 못 읽음 — 읽는 동안은 「관리자만」 문구를 보이지 않는다(#477)
+  const isAdmin = role === 'admin'
   const { isRowBusy, runRow } = useRowBusy()
-  const [members, setMembers] = useState<MemberOut[]>([])
-  const [invites, setInvites] = useState<Invite[]>([])
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const linkRef = useRef<HTMLInputElement>(null)
+  const inviteRef = useRef<HTMLElement>(null) // 초대 구역(폼·링크 카드)
+  const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadMembers = async () => setMembers(await listMembers()) // failure-ok: 부르는 쪽이 .catch·try 로 받는다
-  const loadInvites = async () => { if (isAdmin) setInvites((await listInvites()) as Invite[]) } // failure-ok: 부르는 쪽이 .catch·try 로 받는다
+  // 목록 조회와 동작(만들기·바꾸기·내보내기)은 결과를 나눈다 — 동작은 됐는데 목록만 못 받은 것을 「못 했습니다」로 알리지 않는다(#473).
+  const memberList = useLoad<MemberOut[]>(listMembers, [], '팀원 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
+  const inviteList = useLoad<Invite[]>(async () => (isAdmin ? ((await listInvites()) as Invite[]) : []), [isAdmin], '초대 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const members = memberList.data ?? []
+  const activeAdmins = members.filter(m => m.is_active && m.role === 'admin').length
+  const lastAdmin = (m: MemberOut) => m.is_active && m.role === 'admin' && activeAdmins <= 1 // 서버도 409 로 막는다 — 누르기 전에 이유를 보인다
+  const invites = inviteList.data ?? []
+  // 동작은 됐고 목록 재조회만 실패했을 때 목록 오류 앞에 붙는 말.
+  const [doneNote, setDoneNote] = useState({ members: '', invites: '' })
+
+  // 링크를 만들면 눌린 단추가 잠깐 비활성이 되어 초점이 body 로 빠진다 — 새로 생긴 링크 칸으로 둔다(#475).
+  useEffect(() => { if (created) focusSettled(linkRef.current, inviteRef.current) }, [created?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    loadMembers().catch(() => setError('팀원 목록을 불러오지 못했습니다.'))
     memberMe().then((me) => setMyId(me.id)).catch(() => {}) // failure-ok: 「(나)」 표시만 빠진다 — 목록·권한은 서버가 정한다
   }, [])
-  // 역할을 서버에서 읽은 뒤(또는 바뀐 뒤) Admin 이면 초대 목록을 불러온다.
-  useEffect(() => { loadInvites().catch(() => setError('초대 목록을 불러오지 못했습니다.')) }, [isAdmin])
+
+  /** 동작 성공 뒤 목록을 다시 받는다. 실패하면 「…는 됐지만 목록을 못 불러왔어요」로 알린다. */
+  const refreshAfter = async (which: 'members' | 'invites', done: string) => {
+    const ok = await (which === 'members' ? memberList.refetch() : inviteList.refetch())
+    setDoneNote((n) => ({ ...n, [which]: ok ? '' : done }))
+  }
+  const listError = (which: 'members' | 'invites', own: string) => {
+    const done = doneNote[which]
+    return done && own ? `${done} 목록은 새로 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.` : own
+  }
 
   const handleInvite = async (e: FormEvent) => {
     e.preventDefault()
@@ -61,11 +81,13 @@ export default function AgentsTab() {
     try {
       const data = await createInvite(newRole)
       setCreated({ id: data.id, url: data.url, role: data.role, expires_at: data.expires_at, created_at: data.created_at })
-      await loadInvites()
     } catch {
       setError('초대 링크를 만들지 못했습니다.')
+      setLoading(false)
+      return
     }
     setLoading(false)
+    await refreshAfter('invites', '초대 링크는 만들었습니다.')
   }
 
   const handleCopy = async () => {
@@ -73,10 +95,8 @@ export default function AgentsTab() {
     const ok = await copyText(created.url)
     setCopied(ok)
     setCopyFailed(!ok)
-    if (!ok) {
-      linkRef.current?.focus()
-      linkRef.current?.select()
-    }
+    // 클립보드 거절은 늦게 온다 — 그 사이 초점을 다른 곳으로 옮겼으면 빼앗지 않는다(복사 단추가 있는 카드 안일 때만).
+    if (!ok && focusSettled(linkRef.current, cardRef.current, { allowLost: false })) linkRef.current?.select()
   }
 
   const handleRevoke = async (id: string) => {
@@ -84,20 +104,22 @@ export default function AgentsTab() {
     try {
       await revokeInvite(id)
       if (created?.id === id) setCreated(null)
-      await loadInvites()
     } catch {
       setError('초대 링크를 취소하지 못했습니다.')
+      return
     }
+    await refreshAfter('invites', '초대 링크는 취소했습니다.')
   }
 
   const handleRole = async (m: MemberOut, role: 'admin' | 'member') => {
     setError('')
     try {
       await changeMemberRole(m.id, role)
-      await loadMembers()
     } catch (e) {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 팀원으로 바꿀 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '역할을 바꾸지 못했습니다.')
+      return
     }
+    await refreshAfter('members', '역할은 바꿨습니다.')
   }
 
   const handleRemove = async (m: MemberOut) => {
@@ -105,16 +127,17 @@ export default function AgentsTab() {
     setError('')
     try {
       await deactivateMember(m.id)
-      await loadMembers()
     } catch (e) {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '내보내지 못했습니다.')
+      return
     }
+    await refreshAfter('members', '내보냈습니다.')
   }
 
   return (
     <div className="max-w-3xl space-y-6">
       {isAdmin && (
-        <section className="space-y-3">
+        <section ref={inviteRef} className="space-y-3">
           <h2 className="text-sm font-semibold">팀원 초대</h2>
           <form onSubmit={handleInvite} className="flex flex-wrap items-center gap-2">
             <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={newRole}
@@ -126,7 +149,10 @@ export default function AgentsTab() {
             <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
           </form>
 
+          {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}
+          <p role="status" className="sr-only">{created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다. 한 번만 보이니 지금 복사하세요.` : ''}</p>
           {created && (
+            <div ref={cardRef}>
             <Card className="border-primary bg-primary/15 border-l-4">
               <CardContent className="space-y-2 pt-5 text-sm">
                 <p>
@@ -141,11 +167,13 @@ export default function AgentsTab() {
                 {copyFailed && <CopyFailed />}
               </CardContent>
             </Card>
+            </div>
           )}
 
           <div className="space-y-1">
             <h3 className="text-xs font-semibold text-muted-foreground">대기 중인 초대</h3>
-            {invites.length === 0 ? (
+            {inviteList.error && <LoadError message={listError('invites', inviteList.error)} onRetry={inviteList.reload} />}
+            {inviteList.data === undefined ? null : invites.length === 0 ? (
               <p className="text-xs text-muted-foreground">대기 중인 초대가 없습니다.</p>
             ) : (
               <ul className="divide-y divide-border rounded-md border border-border text-sm">
@@ -167,7 +195,8 @@ export default function AgentsTab() {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">팀원 목록</h2>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {!isAdmin && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
+        {memberList.error && <LoadError message={listError('members', memberList.error)} onRetry={memberList.reload} />}
+        {role === 'member' && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -187,10 +216,11 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRemove(m))}>내보내기</Button>
+                        {lastAdmin(m) && <p id={`last-admin-${m.id}`} className="w-full text-xs text-muted-foreground">마지막 관리자라 바꾸거나 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.</p>}
                       </div>
                     )}
                   </TableCell>

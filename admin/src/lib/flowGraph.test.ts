@@ -5,7 +5,7 @@ const g = (nodes: FlowGraph['nodes'] = [], edges: FlowGraph['edges'] = []): Flow
 const n = (id: string, kind: string, code: string, config = {}) => ({ id, kind, code, name: '', position: { x: 0, y: 0 }, config })
 
 describe('flowGraph — 편집기 순수 규칙', () => {
-  it('새 노드의 N-코드는 비어 있는 가장 작은 번호이고 id는 겹치지 않는다', () => {
+  it('새 단계의 N-코드는 비어 있는 가장 작은 번호이고 id는 겹치지 않는다', () => {
     const graph = g([n('start', 'start', 'N-01'), n('ai_answer_1', 'ai_answer', 'N-03')])
     const a = newNode(graph, 'ai_answer', { x: 10, y: 20 })
     expect(a.code).toBe('N-02')
@@ -14,7 +14,7 @@ describe('flowGraph — 편집기 순수 규칙', () => {
     expect(nextCode(g())).toBe('N-01')
   })
 
-  it('새 노드의 기본 config는 종류별 검증을 통과하는 모양이다', () => {
+  it('새 단계의 기본 config는 종류별 검증을 통과하는 모양이다', () => {
     const graph = g()
     expect(newNode(graph, 'guardrail', { x: 0, y: 0 }).config).toMatchObject({ rules: ['pii'], action: 'block' })
     expect(newNode(graph, 'condition', { x: 0, y: 0 }).config).toMatchObject({ branches: [{ name: 'a', when: 'true' }] })
@@ -30,7 +30,7 @@ describe('flowGraph — 편집기 순수 규칙', () => {
       .toEqual(['환불', '배송', 'else'])
   })
 
-  it('검증 오류를 노드 id별로 묶고 흐름 전체 오류는 따로 돌려준다', () => {
+  it('검증 오류를 단계 id별로 묶고 흐름 전체 오류는 따로 돌려준다', () => {
     const errors = [
       { node_id: 'a', code: 'invalid_config', message: 'x' },
       { node_id: 'a', code: 'unreachable_node', message: 'y' },
@@ -40,7 +40,7 @@ describe('flowGraph — 편집기 순수 규칙', () => {
     expect(flowLevelErrors(errors)).toEqual([errors[2]])
   })
 
-  it('노드 모양은 종류에서: 가드레일=경고띠, 사람 넘김=적색', () => {
+  it('단계 모양은 종류에서: 가드레일=경고띠, 사람 넘김=적색', () => {
     expect(nodeStyle('guardrail')).toBe('guard')
     expect(nodeStyle('handoff')).toBe('human')
     expect(nodeStyle('start')).toBe('plain')
@@ -60,7 +60,7 @@ describe('flowGraph — 편집기 순수 규칙', () => {
     expect(base.nodes).toHaveLength(3) // 원본은 바뀌지 않는다
   })
 
-  it('시작에서 고른 노드까지 오는 길을 찾는다', () => {
+  it('시작에서 고른 단계까지 오는 길을 찾는다', () => {
     const graph = g(
       [n('s', 'start', 'N-01'), n('a', 'ai_answer', 'N-02'), n('b', 'ai_answer', 'N-03'), n('x', 'handoff', 'N-04')],
       [{ from: 's', to: 'a' }, { from: 'a', to: 'b' }, { from: 'a', to: 'x', handle: 'handoff' }],
@@ -90,16 +90,16 @@ describe('fitViewport — 맞춤 보기는 글자가 읽히는 배율 아래로 
   })
 })
 
-describe('panIntoView — 폰 시트가 가린 캔버스에서 고른 노드를 남은 영역으로(#150)', () => {
+describe('panIntoView — 폰 시트가 가린 캔버스에서 고른 단계를 남은 영역으로(#150)', () => {
   const visible = { left: 0, top: 0, right: 390, bottom: 300 } // 시트 위 남은 영역
   it('이미 남은 영역 안에 다 보이면 움직이지 않는다', () => {
     expect(panIntoView({ left: 100, top: 100, right: 280, bottom: 180 }, visible, 12)).toBeNull()
   })
-  it('시트 밑에 가려진 노드는 남은 영역의 세로 가운데로 끌어올린다', () => {
+  it('시트 밑에 가려진 단계는 남은 영역의 세로 가운데로 끌어올린다', () => {
     // 노드 중심 y=550 → 영역 중심 150, 가로는 이미 안이라 그대로
     expect(panIntoView({ left: 100, top: 510, right: 280, bottom: 590 }, visible, 12)).toEqual({ dx: 0, dy: -400 })
   })
-  it('반쯤 걸친 노드도 끌어올린다', () => {
+  it('반쯤 걸친 단계도 끌어올린다', () => {
     expect(panIntoView({ left: 100, top: 260, right: 280, bottom: 340 }, visible, 12)?.dy).toBe(-150)
   })
   it('가로로 밖이면 가로도 가운데로 맞춘다', () => {

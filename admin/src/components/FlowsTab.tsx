@@ -14,35 +14,36 @@ import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { useLoad } from '../lib/useLoad'
+import { formatDateTime } from '../lib/dateFormat'
+import LoadError from './LoadError'
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
+const fmt = formatDateTime
 
 /** 흐름 목록 + 새 흐름 + 보관. 쓰기(만들기·보관)는 flow.edit 가 있는 Admin 만 보인다. */
 export default function FlowsTab() {
   const canEdit = useIsAdmin()
   const navigate = useNavigate()
-  const [flows, setFlows] = useState<FlowOut[] | null>(null)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [embedId, setEmbedId] = useState<string | null>(null) // 임베드 패널이 펼쳐진 행
 
-  const [requests, setRequests] = useState<DeployRequestOut[]>([])
   const [me, setMe] = useState<Me>(null)
 
+  const flowList = useLoad<FlowOut[]>(async () => (await appsFlowsApiFlowsList()).data as unknown as FlowOut[], [], '흐름 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const flows = flowList.data
+  const setFlows = flowList.setData
   // 배포 요청 목록은 flow.approve(Admin)만 — Member 는 부르지 않는다(403, #371). 승인 대기 여부는 흐름 행 배지로 본다.
-  const loadRequests = () => {
-    if (!canEdit) { setRequests([]); return }
-    appsFlowsApiDeployRequestsList({ status: 'pending' }).then((r) => setRequests(r.data as unknown as DeployRequestOut[])).catch(() => setError('배포 요청 목록을 불러오지 못했습니다.'))
-  }
-  const loadFlows = () => {
-    appsFlowsApiFlowsList().then((r) => setFlows(r.data as unknown as FlowOut[])).catch(() => setError('흐름 목록을 불러오지 못했습니다.'))
-  }
-  const loadAll = () => { loadFlows(); loadRequests() }
-  useEffect(() => { loadRequests() }, [canEdit]) // 역할은 늦게 알려진다(처음엔 null)
+  // 역할은 늦게 알려진다(처음엔 null) — 알려지면 deps 가 바뀌어 다시 받는다.
+  const requestList = useLoad<DeployRequestOut[]>(
+    async () => (canEdit ? ((await appsFlowsApiDeployRequestsList({ status: 'pending' })).data as unknown as DeployRequestOut[]) : []),
+    [canEdit], '배포 요청 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
+  const requests = requestList.data ?? []
+  // 승인·거절 뒤: 둘 다 다시 받는다. 실패는 카드가 「처리는 됐지만 목록을 불러오지 못했어요 + 다시 시도」로 알린다(#473).
+  const loadAll = async () => (await Promise.all([flowList.refetch(), requestList.refetch()])).every(Boolean)
   useEffect(() => {
-    loadFlows()
     appsTenantsApiMemberMe().then((r) => setMe({ user_id: r.data.user_id })).catch(() => {}) // failure-ok: 본인 요청 표시만 빠진다 — 승인 권한은 서버가 판정한다
   }, [])
 
@@ -81,7 +82,7 @@ export default function FlowsTab() {
     <div className="space-y-4">
       <div>
         <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">흐름</h1>
-        <p className="text-sm text-muted-foreground">방문자 대화가 지나가는 길. 노드를 이어 만들고, 시험한 뒤 배포합니다.</p>
+        <p className="text-sm text-muted-foreground">방문자 대화가 지나가는 길. 단계를 이어 만들고, 시험한 뒤 배포합니다.</p>
       </div>
       {canEdit && (
         <Card>
@@ -98,6 +99,8 @@ export default function FlowsTab() {
         </Card>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {requestList.error && <LoadError message={requestList.error} onRetry={requestList.reload} />}
+      {flowList.error && <LoadError message={flowList.error} onRetry={flowList.reload} />}
       {requests.length > 0 && (
         <section aria-label="배포 요청" className="space-y-2">
           <h2 className="hmi-label">배포 요청 · 승인 대기 {requests.length}건</h2>
@@ -109,7 +112,7 @@ export default function FlowsTab() {
       <Card>
         <CardContent className="p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">임베드</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">사이트에 붙이기</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
             <TableBody>
               {flows?.map((f) => (
                 <Fragment key={f.id}>
@@ -122,9 +125,9 @@ export default function FlowsTab() {
                   <TableCell className="hmi-code text-muted-foreground">{fmt(f.updated_at)}</TableCell>
                   <TableCell className="whitespace-nowrap text-right">
                     {f.is_public && <Badge variant="secondary" className="mr-1">기본 흐름</Badge>}
-                    {f.embed_enabled && !f.is_public && <Badge variant="default" className="mr-1">임베드 켬</Badge>}
-                    <Button type="button" size="sm" variant="outline" aria-expanded={embedId === f.id} aria-label={`${f.name} 임베드`}
-                      onClick={() => setEmbedId(embedId === f.id ? null : f.id)}><Code2 className="h-4 w-4" />임베드</Button>
+                    {f.embed_enabled && !f.is_public && <Badge variant="default" className="mr-1">사이트에 붙이기 켬</Badge>}
+                    <Button type="button" size="sm" variant="outline" aria-expanded={embedId === f.id} aria-label={`${f.name} 사이트에 붙이기`}
+                      onClick={() => setEmbedId(embedId === f.id ? null : f.id)}><Code2 className="h-4 w-4" />사이트에 붙이기</Button>
                   </TableCell>
                   {canEdit && (
                     <TableCell className="text-right">
@@ -132,7 +135,7 @@ export default function FlowsTab() {
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           <span className="text-xs text-muted-foreground">
                             {f.embed_enabled
-                              ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 임베드가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
+                              ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 사이트에 붙이기가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
                               : '보관하면 목록에서 사라집니다. 대화 기록은 남습니다.'}
                           </span>
                           <Button type="button" size="sm" variant="destructive" disabled={busy} aria-label="보관 확인" onClick={() => archive(f.id)}>보관</Button>

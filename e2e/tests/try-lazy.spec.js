@@ -8,7 +8,7 @@ const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const isPost = (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/try/sessions/'
 
 async function rename(page, name) {
-  const aside = page.locator('aside[aria-label="노드 설정"]')
+  const aside = page.locator('aside[aria-label="단계 설정"]')
   await page.locator('[data-node-id="general"]').click()
   const field = aside.getByLabel('이름')
   await field.fill(name)
@@ -49,11 +49,11 @@ test('IP 한도로 세션 생성이 거절돼도 고친 내용은 화면에 남�
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await rename(page, '한도에 막힌 이름')
   await expect(page.getByRole('alert').filter({ hasText: '내일 다시 찾아 주세요' }).first()).toBeVisible()
-  await expect(page.locator('aside[aria-label="노드 설정"]').getByLabel('이름')).toHaveValue('한도에 막힌 이름') // 되돌아가지 않는다
+  await expect(page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')).toHaveValue('한도에 막힌 이름') // 되돌아가지 않는다
   expect(await page.evaluate(async () => (await fetch('/api/try/session/')).json())).toBeNull()
 
   await page.reload() // 편집은 새로고침을 넘겨 남는다(#197)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await page.locator('[data-node-id="general"]').click()
-  await expect(page.locator('aside[aria-label="노드 설정"]').getByLabel('이름')).toHaveValue('한도에 막힌 이름')
+  await expect(page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')).toHaveValue('한도에 막힌 이름')
 })

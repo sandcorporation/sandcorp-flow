@@ -1,4 +1,5 @@
 import { useState, FormEvent } from 'react'
+import { formatDate } from '@/lib/dateFormat'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
@@ -85,7 +86,7 @@ export default function OperatorTenants() {
       )}
 
       <div className="space-y-2">
-        <h2 className="text-sm font-semibold">새 Tenant 추가</h2>
+        <h2 className="text-sm font-semibold">새 조직 추가</h2>
         <form onSubmit={handleCreate} className="flex gap-2">
           <Input aria-label="고객사 이름" className="flex-1" placeholder="고객사 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
@@ -94,7 +95,7 @@ export default function OperatorTenants() {
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Tenant 목록</h2>
+          <h2 className="text-sm font-semibold">조직 목록</h2>
           <Button size="sm" variant={ownerlessOnly ? 'default' : 'outline'} onClick={() => setOwnerlessOnly(v => !v)}>
             주인 없음만 보기 ({ownerlessCount})
           </Button>
@@ -114,7 +115,7 @@ export default function OperatorTenants() {
                 <TableCell><Badge className="whitespace-nowrap" variant={t.is_active ? 'success' : 'destructive'}>{t.is_active ? '활성' : '정지'}</Badge>
                   {ownerless(t) && <Badge variant="warning" className="mt-1 whitespace-nowrap sm:ml-1 sm:mt-0">주인 없음</Badge>}
                 </TableCell>
-                <TableCell className="hidden sm:table-cell">{t.created_at ? new Date(t.created_at).toLocaleDateString('ko') : '-'}</TableCell>
+                <TableCell className="hidden sm:table-cell">{formatDate(t.created_at) || '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
                   {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>Admin 초대 링크 만들기</Button>}
                   {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}
@@ -126,7 +127,7 @@ export default function OperatorTenants() {
               <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">불러오는 중...</TableCell></TableRow>
             )}
             {list.data && shown.length === 0 && (
-              <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">테넌트가 없습니다</TableCell></TableRow>
+              <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">조직이 없습니다</TableCell></TableRow>
             )}
           </TableBody>
         </Table>

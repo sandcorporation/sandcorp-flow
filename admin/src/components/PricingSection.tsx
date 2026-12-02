@@ -4,7 +4,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { PRICING_NOTICE } from '../lib/pricing'
 
 const STATE_TEXT: Record<TrialState, (r: number, l: number) => string> = {
-  trial: (r, l) => `플랫폼 체험 중 — 남은 대화 ${r}/${l}턴`,
+  trial: (r, l) => `플랫폼 체험 중 — 남은 대화 ${r}/${l}번`,
   exhausted: () => '체험 한도를 다 썼습니다 — LLM 키를 넣으면 다시 답합니다',
   unavailable: () => '플랫폼 체험이 준비되지 않았습니다 — LLM 키를 넣으면 바로 씁니다',
   byok: () => '내 LLM 키로 쓰는 중 — 대화 수 한도 없음',

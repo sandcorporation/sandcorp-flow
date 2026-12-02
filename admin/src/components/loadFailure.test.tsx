@@ -81,7 +81,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
 
   it.each([
     ['조직 사용량', <TenantUsageTab />, '/api/tenant/usage/'],
-    ['Operator 사용량', <OperatorUsageTab />, '/api/operator/usage/'],
+    ['운영자 사용량', <OperatorUsageTab />, '/api/operator/usage/'],
   ])('%s: 실패하면 「불러오는 중」이 풀리고, 기간을 바꾸면 옛 숫자를 보이지 않는다', async (_n, el, path) => {
     const usage = { total_tokens: 4242, cost_usd: '0', unpriced_models: [], unpriced_requests: 0, by_call_type: [], by_tenant: [], daily: [] }
     serve({ [path]: usage })
@@ -223,12 +223,12 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     expect(screen.getByText(/sess-000/)).toBeInTheDocument()
   })
 
-  it('Operator 조직 목록: 실패를 빈 표로 보이지 않는다', async () => {
+  it('운영자 조직 목록: 실패를 빈 표로 보이지 않는다', async () => {
     serve({ '/api/operator/tenants/': [{ id: 't1', name: 'Acme', slug: 'acme', is_active: true, active_admin_count: 1, created_at: '2026-06-22T00:00:00Z' }] })
     failing.add('/api/operator/tenants/')
     render(<MemoryRouter><OperatorTenants /></MemoryRouter>)
     await screen.findByRole('alert')
-    expect(screen.queryByText('테넌트가 없습니다')).not.toBeInTheDocument()
+    expect(screen.queryByText('조직이 없습니다')).not.toBeInTheDocument()
     await retryAfterFailure('/api/operator/tenants/')
     expect(await screen.findByText('Acme')).toBeInTheDocument()
   })
