@@ -1,8 +1,8 @@
 import { useMemo, useEffect, useState } from 'react'
 import ChatWidget, { CLOSED_NOTICE, NOT_READY_NOTICE } from './components/ChatWidget'
 import NoticeFrame from './components/NoticeFrame'
-import { realTransport, resolveTenant as defaultResolveTenant } from './transport'
-import type { ChatTransport, ResolveResult } from './transport'
+import { realTransport, resolveWidget as defaultResolveWidget } from './transport'
+import type { ChatTransport, WidgetInfo } from './transport'
 
 // /chatbot/{slug}/ 경로에서 Tenant Slug를 추출한다 (EmbedToken 폐지, issue 85).
 // 한글 slug(issue 187): percent-encoded path를 디코딩하고 NFC로 정규화한다 — 브라우저/OS가
@@ -36,17 +36,17 @@ function resolveVisitorId(): string {
 }
 
 // 안내도 위젯 머리말 틀 안에 둔다(#509·#511).
-const notice = (msg: string, tone: 'info' | 'error' = 'info') => <NoticeFrame tone={tone}>{msg}</NoticeFrame>
+const notice = (msg: string, tone: 'info' | 'error' = 'info', title = '') => <NoticeFrame tone={tone} title={title || undefined}>{msg}</NoticeFrame>
 
 /** 없는 주소와 정지된 조직은 같은 404 로 온다 — 정지 여부를 드러내지 않고 주소 탓으로도 들리지 않는 한 문구(#511). */
 export const UNAVAILABLE_NOTICE = '지금은 상담을 받을 수 없습니다.'
 
 function App({
   transport = realTransport,
-  resolveTenant = defaultResolveTenant,
+  resolveWidget = defaultResolveWidget,
 }: {
   transport?: ChatTransport
-  resolveTenant?: (slug: string, flowKey: string) => Promise<ResolveResult>
+  resolveWidget?: (slug: string, flowKey: string) => Promise<WidgetInfo>
 } = {}) {
   const slug = useMemo(resolveSlug, [])
   const flowKey = useMemo(resolveFlowKey, [])
@@ -57,23 +57,27 @@ function App({
     []
   )
   // 렌더 전에 주소가 열려 있는지 검증한다 — 무효 slug·닫힌 흐름이면 챗 셸 대신 안내를 띄운다(입력도 없다).
-  const [state, setState] = useState<'checking' | ResolveResult>('checking')
+  const [info, setInfo] = useState<WidgetInfo | null>(null)
   useEffect(() => {
     if (!slug) return
     let alive = true
-    resolveTenant(slug, flowKey).then((s) => { if (alive) setState(s) })
+    resolveWidget(slug, flowKey).then((i) => { if (alive) setInfo(i) })
     return () => { alive = false }
-  }, [slug, flowKey, resolveTenant])
+  }, [slug, flowKey, resolveWidget])
+  const brandName = info?.brandName ?? ''
+  // 탭 제목은 가게 이름이다(없으면 index.html 의 「AI 상담」).
+  useEffect(() => { if (brandName) document.title = brandName }, [brandName])
+  const state = info ? info.result : 'checking'
 
   if (!slug) return notice('잘못된 챗봇 주소입니다.', 'error')
   if (state === 'checking') return notice('불러오는 중…')
   // 키 주소의 404는 없는 키·임베드 꺼짐·보관·미배포를 구별하지 않는다 — 기본 흐름으로 넘기지 않는다.
   if (state === 'notfound' && flowKey) return notice(CLOSED_NOTICE)
   if (state === 'notfound') return notice(UNAVAILABLE_NOTICE)
-  if (state === 'notready') return notice(NOT_READY_NOTICE)
+  if (state === 'notready') return notice(NOT_READY_NOTICE, 'info', brandName)
   if (state === 'error') return notice('일시적으로 연결할 수 없습니다. 잠시 후 새로고침해 주세요.', 'error')
 
-  return <ChatWidget slug={slug} flowKey={flowKey} visitorId={visitorId} hash={hash} transport={transport} />
+  return <ChatWidget slug={slug} flowKey={flowKey} visitorId={visitorId} hash={hash} brandName={brandName} identityRequired={info?.identityRequired ?? false} transport={transport} />
 }
 
 export default App

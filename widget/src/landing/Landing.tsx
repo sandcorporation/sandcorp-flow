@@ -20,9 +20,9 @@ const FEATURES = [
 ]
 
 const TEMPLATES = [
-  { key: 'home', title: '홈 상담', desc: '회사 질문은 지식 검색으로, 문의 방법은 문의 폼으로 안내합니다.' },
-  { key: 'shop', title: '쇼핑몰 고객 지원', desc: '주문 조회·환불 규정 안내, 필요하면 사람에게 넘깁니다.' },
-  { key: 'academy', title: '학원 상담', desc: '레벨 테스트 예약을 도구로 잡아 줍니다.' },
+  { key: 'home', title: 'Sandcorp 홈 상담 에이전트', desc: '회사 질문은 지식 검색으로, 문의 방법은 문의 폼으로 안내합니다.' },
+  { key: 'shop', title: '쇼핑몰 배송·반품 상담', desc: '주문 조회·환불 규정 안내, 필요하면 사람에게 넘깁니다.' },
+  { key: 'academy', title: '학원 수강 상담·레벨 테스트 예약', desc: '레벨 테스트 예약을 도구로 잡아 줍니다.' },
 ]
 
 export default function Landing() {
@@ -69,13 +69,11 @@ export default function Landing() {
 
         <section className="container section" role="region" aria-label="손님이 보는 모습">
           <h2>손님이 보는 모습</h2>
-          <p className="sub">내 사이트에 붙이면 손님은 이런 챗봇과 대화합니다.</p>
           <WidgetPreview />
         </section>
 
         <section className="container section" role="region" aria-label="템플릿으로 바로 체험">
           <h2>템플릿으로 바로 체험</h2>
-          <p className="sub">골라서 열면 그 흐름이 선택된 채로 시작합니다.</p>
           <ul className="rows">
             {TEMPLATES.map(t => (
               <li key={t.key}>
