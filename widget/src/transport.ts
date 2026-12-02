@@ -8,21 +8,34 @@ export type ResolveResult = 'valid' | 'notfound' | 'notready' | 'error'
 /** 흐름 키 주소면 `&flow=<key>`, 기존 주소(기본 흐름)면 빈 문자열(#246). */
 export const flowParam = (flowKey: string): string => (flowKey ? `&flow=${encodeURIComponent(flowKey)}` : '')
 
+/** resolve 결과 + 손님 화면에 쓰는 공개 값(가게 이름·신원 확인 필요 여부, #549). */
+export interface WidgetInfo {
+  result: ResolveResult
+  brandName: string
+  /** 신원 확인을 쓰는 조직인가 — 첫 연결 실패 문구를 가르는 데 쓴다. */
+  identityRequired: boolean
+}
+
 /** 공개 위젯 진입 가드 — 위젯 주소(slug·흐름 키)가 열려 있는지 확인(렌더 전 호출).
  *  200=valid, 404=notfound(없는 챗봇 또는 닫힌 흐름), 그 외/네트워크 오류=error(일시적). */
-export async function resolveTenant(slug: string, flowKey = ''): Promise<ResolveResult> {
+export async function resolveWidget(slug: string, flowKey = ''): Promise<WidgetInfo> {
+  const info = (result: ResolveResult, brandName = '', identityRequired = false): WidgetInfo => ({ result, brandName, identityRequired })
   try {
     const res = await fetch(`${API_BASE}/api/chat/resolve?slug=${encodeURIComponent(slug)}${flowParam(flowKey)}`)
     if (res.ok) {
       // 배포한 버전이 없는 흐름이면 ready=false(#463) — 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다.
-      const body = await res.json().catch(() => null) as { ready?: boolean } | null
-      return body?.ready === false ? 'notready' : 'valid'
+      const body = await res.json().catch(() => null) as { ready?: boolean; brand_name?: string; identity_required?: boolean } | null
+      return info(body?.ready === false ? 'notready' : 'valid', body?.brand_name ?? '', body?.identity_required === true)
     }
-    if (res.status === 404) return 'notfound'
-    return 'error'
+    if (res.status === 404) return info('notfound')
+    return info('error')
   } catch {
-    return 'error'
+    return info('error')
   }
+}
+
+export async function resolveTenant(slug: string, flowKey = ''): Promise<ResolveResult> {
+  return (await resolveWidget(slug, flowKey)).result
 }
 
 /** ChatWidget이 쓰는 최소 EventSource 표면(실제 EventSource·mock 둘 다 만족). */
