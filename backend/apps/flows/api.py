@@ -297,11 +297,16 @@ def flows_node_schema(request):
 
 @flow_router.get("/{flow_id}/", response=FlowDetailOut)
 def flows_get(request, flow_id: str):
-    return flow_detail_body(_tenant_id(request.auth), flow_id)
+    # 대기 중인 배포 요청의 요청자·버전·시각은 승인 권한이 있는 사람만 본다 — 요청 목록 API 와 같다(#371, #462).
+    # 나머지는 ``flow.has_pending_request`` 배지만 받는다.
+    return flow_detail_body(
+        _tenant_id(request.auth), flow_id, show_pending_request=has_permission(request.auth, DEPLOY_REQUEST_LIST_PERMISSION)
+    )
 
 
-def flow_detail_body(tenant_id: uuid.UUID, flow_id: str) -> dict[str, object]:
-    """``FlowDetailOut`` 본문 — 편집기와 체험(``apps.tenants.try_api``)이 같이 쓴다."""
+def flow_detail_body(tenant_id: uuid.UUID, flow_id: str, *, show_pending_request: bool = True) -> dict[str, object]:
+    """``FlowDetailOut`` 본문 — 편집기와 체험(``apps.tenants.try_api``)이 같이 쓴다.
+    ``show_pending_request`` 가 거짓이면 ``pending_request`` 는 비우고 ``flow.has_pending_request`` 만 남긴다."""
     detail = services.flow_detail(tenant_id, flow_id)
     deployed_id = detail.flow.deployed_version_id
     versions = FlowVersion.objects.for_tenant(tenant_id).filter(flow=detail.flow).select_related("created_by").order_by("number")
@@ -310,7 +315,7 @@ def flow_detail_body(tenant_id: uuid.UUID, flow_id: str) -> dict[str, object]:
         "flow": _flow_out(detail.flow, pending is not None),
         "draft": _draft_out(detail.draft),
         "versions": [_version_out(v, deployed_id) for v in versions],
-        "pending_request": _request_out(pending) if pending else None,
+        "pending_request": _request_out(pending) if pending and show_pending_request else None,
     }
 
 
