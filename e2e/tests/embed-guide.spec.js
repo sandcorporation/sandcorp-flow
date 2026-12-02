@@ -42,7 +42,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, ROUTE)
 
     // slug 없음: 안내만, 코드·복사 없음
-    await expect(page.getByText(/slug를 먼저 정하고 저장/)).toBeVisible()
+    await expect(page.getByText(/공개 주소를 먼저 정하고 저장/)).toBeVisible()
     await expect(page.getByTestId('embed-code')).toHaveCount(0)
 
     const slug = `embed-e2e-${Date.now()}`
