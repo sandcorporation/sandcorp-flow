@@ -93,3 +93,12 @@ describe('Privacy (처리방침) — 낱말(#510)', () => {
     expect(main).not.toHaveTextContent(/HITL|\(Visitor\)|\(Tenant\)/)
   })
 })
+
+describe('Privacy (처리방침) — 개정일 (#580)', () => {
+  it('머리의 「최근 개정」은 개정 이력의 마지막 날짜다', () => {
+    const { container } = render(<Privacy />)
+    const history = [...container.querySelectorAll('main p')].map(p => p.textContent ?? '').filter(t => t.startsWith('개정 이력:'))
+    const last = history[history.length - 1].match(/^개정 이력: (\d{4}\. \d{1,2}\. \d{1,2}\.)/)![1]
+    expect(container.querySelector('.doc-meta')!.textContent).toBe(`시행일: 2026. 6. 24. (최근 개정: ${last})`)
+  })
+})

@@ -113,6 +113,11 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
           // 안내 줄은 이 화면에서만 만든 것이라 history 에 없다 — 다시 붙으면 history 뒤에 다시 만든다.
           setMessages([...history, { role: 'system', content: WAITING_NOTICE }, ...(joined ? [{ role: 'system', content: JOINED_NOTICE }] : [])])
         } else {
+          // 끊긴 사이 상담원이 「AI에게 넘기기」를 했으면 hitl_end 를 못 받았다 — 표지를 되돌려야 뒤의 AI 답이 버려지지 않는다(#579).
+          hitlRef.current = false
+          setIsHitl(false)
+          joinedRef.current = false
+          setAgentJoined(false)
           setMessages(history)
         }
       } else if (data.welcome_message) {
@@ -266,12 +271,13 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
   // 눌렀던 단추가 사라지거나 처음 열려 초점이 body 면, 입력칸이 켜지는 대로(연결 중 readOnly·연결 뒤) 입력칸으로 둔다.
   // 그 사이 사용자가 다른 곳에 초점을 뒀다면 뺏지 않는다.
+  // 붙인 페이지(iframe)에서는 바깥에 초점이 있어도 안쪽 activeElement 가 body 다 — 위젯 문서가 초점을 가졌을 때만 옮긴다(#579).
   useEffect(() => {
     if (!restoreFocusRef.current) return
     if (status !== 'connecting' && status !== 'ready') return
     const active = document.activeElement
     if (active && active !== document.body && active !== document.documentElement) { if (status === 'ready') restoreFocusRef.current = false; return }
-    inputRef.current?.focus()
+    if (window.top === window || document.hasFocus()) inputRef.current?.focus({ preventScroll: true })
     if (status === 'ready') restoreFocusRef.current = false
   }, [status])
 

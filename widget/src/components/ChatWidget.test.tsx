@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef } from 'react'
-import { render, act, screen, waitFor } from '@testing-library/react'
+import { render, act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ChatWidget from './ChatWidget'
 import type { ChatWidgetHandle } from './ChatWidget'
@@ -653,6 +653,30 @@ describe('ChatWidget — 연결 상태(#548)', () => {
     act(() => { es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: false, history: [{ role: 'user', content: '도와주세요' }] }) })
     expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
     expect(screen.queryByText('상담원이 들어왔어요')).toBeNull()
+  })
+
+  // 끊긴 사이 상담원이 「AI에게 넘기기」를 하면 hitl_end 를 못 받는다 — 다시 붙은 connected 가 사람 상담 표지를 되돌려야 한다(#579).
+  it('사람 상담 중 끊긴 뒤 AI 로 넘어갔으면, 다시 붙은 뒤 AI 답이 말풍선으로 보인다', async () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
+    act(() => { sources[0].emit('hitl_start', {}) })
+    act(() => { sources[0].emit('hitl_joined', {}) })
+    act(() => { sources[0].disconnect() })
+    await userEvent.click(screen.getByRole('button', { name: '다시 연결' }))
+    act(() => { sources[1].emit('connected', { session_id: 's1', history: [{ role: 'user', content: '도와주세요' }] }) })
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
+
+    act(() => { sources[1].emit('token', { content: '다시 AI 답' }) })
+    act(() => { sources[1].emit('done', {}) })
+    expect(within(screen.getByRole('log')).getByText('다시 AI 답')).toBeInTheDocument()
+    expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false')
+
+    // 다음 사람 상담의 「들어왔어요」 안내도 다시 붙는다(joined 표지가 남지 않았다).
+    act(() => { sources[1].emit('hitl_start', {}) })
+    expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
+    act(() => { sources[1].emit('hitl_joined', {}) })
+    expect(screen.getByText('상담원이 들어왔어요')).toBeInTheDocument()
   })
 
   it('환영 인사만 보고 끊겼다 다시 붙어도 환영 인사는 한 번이다', async () => {
