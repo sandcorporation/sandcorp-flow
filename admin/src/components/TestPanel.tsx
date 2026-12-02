@@ -191,7 +191,21 @@ const short = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v)).sl
 /** 서버 문구 속 「확신도 0.90」은 소수가 아니라 「확신도 90%」로 읽힌다(#539). */
 const reasonText = (v: unknown) => short(v).replace(/확신도\s+(\d+(?:\.\d+)?)(으로|로)?/g, (m, n: string, josa?: string) => (Number(n) <= 1 ? `확신도 ${Math.round(Number(n) * 100)}%${josa ? euro('퍼센트') : ''}` : m))
 
-type Found = { document?: string | null; text?: string | null; entity_type?: string | null }
+type Found = {
+  document?: string | null; text?: string | null; entity_type?: string | null
+  rank?: number | null; sources?: string[] | null; vector_rank?: number | null; similarity?: number | null
+}
+const SOURCE_LABEL: Record<string, string> = { graph: '지식 연결', vector: '의미 검색' }
+/** 근거 한 줄의 순위·출처·유사도(#567). 서버가 합친 단일 점수는 주지 않는다 — 있는 값만 읽는다(옛 기록은 빈 줄). */
+const rankLine = (f: Found): string => {
+  const parts: string[] = []
+  if (typeof f.rank === 'number') parts.push(`순위 ${f.rank}`)
+  const via = (f.sources ?? []).map((s) => SOURCE_LABEL[s] ?? s)
+  if (via.length > 0) parts.push(via.join('·'))
+  if (typeof f.vector_rank === 'number') parts.push(`의미 검색 ${f.vector_rank}위`)
+  if (typeof f.similarity === 'number') parts.push(`유사도 ${f.similarity.toFixed(2)}`)
+  return parts.join(' · ')
+}
 /** 지식 검색이 어느 문서의 어느 조각을 찾았는지(서버가 판단 기록에 싣는다, #533). 옛 기록에는 없다. */
 /** 지식 검색 요약 값(서버가 output 에 싣는다) — 근거 조각 수·지식 건수·관계 수. 없는 옛 기록은 null. */
 const evidenceSummary = (output: unknown): string | null => {
@@ -254,6 +268,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
                               {found.map((f, j) => (
                                 <li key={j} className="break-words">
                                   <span className="font-semibold">{f.document || '문서 정보 없음'}</span>
+                                  {rankLine(f) && <span className="block text-ink" data-testid="evidence-rank">{rankLine(f)}</span>}
                                   {f.text && <span className="block text-muted-foreground">{f.text}</span>}
                                 </li>
                               ))}

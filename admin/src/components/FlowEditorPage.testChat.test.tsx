@@ -350,8 +350,8 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     { event: 'trace', data: ent({}) },
     { event: 'trace', data: ent({ node_id: 'ai1', kind: 'ai_answer', handle: 'next', duration_ms: 12, record: {
       reason: '라벨 문의, 확신도 0.90', input: '배송비', output: { chunks: 3, entities: 2, relations: 1, found: [
-        { document: '배송 안내.txt', text: '배송비는 3천원이며 5만원 이상 무료', entity_type: 'POLICY' },
-        { document: '환불 규정.txt', text: '7일 이내 환불', entity_type: 'POLICY' },
+        { document: '배송 안내.txt', text: '배송비는 3천원이며 5만원 이상 무료', entity_type: 'POLICY', rank: 1, sources: ['graph', 'vector'], vector_rank: 2, similarity: 0.8123 },
+        { document: '환불 규정.txt', text: '7일 이내 환불', entity_type: 'POLICY', rank: 2, sources: ['graph'], vector_rank: null, similarity: null },
       ] } } }) },
     { event: 'reply', data: { text: '3천원입니다' } },
     { event: 'done', data: { ran: true, handoff: false, note: '', errors: [], session_id: 's1' } },
@@ -375,6 +375,9 @@ describe('시험 대화·판단 기록 표시(#539)', () => {
     expect(within(evidence).getByText('배송 안내.txt')).toBeInTheDocument()
     expect(within(evidence).getByText(/배송비는 3천원이며/)).toBeInTheDocument()
     expect(evidence).not.toHaveAttribute('open') // 접혀 있다
+    // 근거마다 순위·출처·유사도가 읽힌다(#567) — 합친 점수는 없고 의미 검색에 없는 근거는 순위·출처만
+    const ranks = within(evidence).getAllByTestId('evidence-rank').map((e) => e.textContent)
+    expect(ranks).toEqual(['순위 1 · 지식 연결·의미 검색 · 의미 검색 2위 · 유사도 0.81', '순위 2 · 지식 연결'])
     expect(within(log).getByText('라벨 문의, 확신도 90%')).toBeInTheDocument()
     expect(log.textContent).not.toMatch(/\b0\.90\b/)
     expect(within(log).getAllByText('다음').length).toBeGreaterThan(0) // next → 다음

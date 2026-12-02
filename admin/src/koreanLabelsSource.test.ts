@@ -109,14 +109,24 @@ describe('보이는 글에 영어가 섞이지 않는다(소스)', () => {
     expect(englishInVisibleText('components/HitlTab.tsx', "const a = '턴 수'")).toEqual(['components/HitlTab.tsx:1 옛 낱말 「턴 수」'])
   })
 
-  it('정적 HTML(admin/index.html)의 제목·설명에도 옛 낱말과 자기 설명 문장이 없다(#575)', () => {
-    const html = readFileSync(join(SRC, '..', 'index.html'), 'utf8')
-    const texts = [...html.matchAll(/<title>([^<]*)<\/title>|<meta [^>]*content="([^"]*)"/g)].map((m) => m[1] ?? m[2])
-    expect(texts.length).toBeGreaterThan(3)
-    expect(texts.filter((t) => hasOldWord(t) || ADMIN_OLD.test(t))).toEqual([])
+  // 정적 html 의 제목·설명(검색·링크 공유 카드)은 .ts·.tsx 검사에 안 걸린다 — admin 과 위젯·랜딩의 html 을 같이 본다(#575·#567).
+  const metaTexts = (html: string) => [...html.matchAll(/<title>([^<]*)<\/title>|<meta [^>]*content="([^"]*)"/g)].map((m) => m[1] ?? m[2])
+  const staticHtml: [string, string][] = [
+    ['admin/index.html', join(SRC, '..', 'index.html')],
+    ...['index', 'landing', 'privacy', 'terms'].map((n): [string, string] => [`widget/${n}.html`, join(SRC, '..', '..', 'widget', `${n}.html`)]),
+  ]
+
+  it.each(staticHtml)('정적 HTML(%s)의 제목·설명에 옛 낱말이 없고, 설명 셋은 같은 짧은 값이다', (name, file) => {
+    const html = readFileSync(file, 'utf8')
+    const texts = metaTexts(html)
+    expect(texts.length).toBeGreaterThan(0)
+    // 약관·방침은 법적 정의어 「방문자」를 쓸 수 있다 — 위젯 html 은 admin 전용 낱말을 보지 않는다
+    expect(texts.filter((t) => hasOldWord(t) || (name.startsWith('admin/') && ADMIN_OLD.test(t)))).toEqual([])
     const descriptions = [...html.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1])
-    expect(descriptions).toHaveLength(3)
-    expect(new Set(descriptions).size).toBe(1) // 셋이 같은 짧은 값
-    expect(descriptions[0]).not.toMatch(/니다|가입 없이|체험/)
+    if (descriptions.length > 0) {
+      expect(descriptions).toHaveLength(3)
+      expect(new Set(descriptions).size).toBe(1)
+      expect(descriptions[0]).not.toMatch(/니다|가입 없이|체험/)
+    }
   })
 })

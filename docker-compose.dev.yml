@@ -90,6 +90,10 @@ services:
       - ${FLOW_ADMIN_NM:-./admin/node_modules}:/app/node_modules
       - ./e2e/tests/narrow-routes.json:/e2e/narrow-routes.json:ro  # 390폭 넘침 e2e 라우트 목록 일치 시험(#90)
       - ./widget/src:/widget/src:ro  # 낱말 검사가 위젯·랜딩 소스도 읽는다(#515, admin/src/koreanLabelsSource.test.ts)
+      - ./widget/index.html:/widget/index.html:ro  # 정적 html 의 제목·설명도 읽는다(#567)
+      - ./widget/landing.html:/widget/landing.html:ro
+      - ./widget/privacy.html:/widget/privacy.html:ro
+      - ./widget/terms.html:/widget/terms.html:ro
     # 공용 트리는 .flow-ready 가 있어 설치를 건너뛴다. vite 의 사전 번들 캐시(node_modules/.vite)는 스택마다 따로 쓰는 메모리라 공유 트리를 어지럽히지 않는다.
     command: sh -c "[ -e node_modules/.flow-ready ] || npm install; npm run dev"
     tmpfs:

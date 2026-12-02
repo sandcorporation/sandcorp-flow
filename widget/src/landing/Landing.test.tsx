@@ -45,7 +45,7 @@ describe('Landing (흐름 챗봇 소개)', () => {
     const org = within(sec).getByRole('link', { name: /^내 조직 로그인/ })
     const op = within(sec).getByRole('link', { name: /^운영자 로그인/ })
     expect(org).toHaveAttribute('href', '/admin-ui/tenant')
-    expect(op).toHaveAttribute('href', '/admin-ui/')
+    expect(op).toHaveAttribute('href', '/admin-ui/operator')
     // 문서 순서: 조직 로그인이 먼저, 운영자 로그인이 뒤
     expect(org.compareDocumentPosition(op) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // 조직 로그인은 큰 링크 줄(.row-main), 운영자 로그인은 줄이 아닌 작은 보조 줄(.login-sub)
