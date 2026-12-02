@@ -70,6 +70,9 @@ export default function DashboardLayout({
   )
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground md:h-screen md:flex-row">
+      {/* 첫 Tab 은 본문 건너뛰기 — 화면마다 메뉴 11~13번을 지나지 않게(#545) */}
+      <a href="#main-content" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:left-2 focus-visible:top-2 focus-visible:z-50 focus-visible:bg-raised focus-visible:px-3 focus-visible:py-1.5 focus-visible:text-sm focus-visible:text-ink focus-visible:shadow-md"
+        onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>본문으로 건너뛰기</a>
       <aside className="flex flex-shrink-0 flex-col md:overflow-y-auto border-b border-border bg-surface md:w-60 md:border-b-0 md:border-r">
         <div className="flex min-h-12 items-center gap-2 border-b-2 border-ink bg-head px-5 font-cond text-base font-semibold tracking-[0.02em] text-head-foreground">
           <FlowMark />
@@ -142,7 +145,7 @@ export default function DashboardLayout({
             </Button>
           </header>
         )}
-        <main className="flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6">
+        <main id="main-content" tabIndex={-1} className="flex min-h-0 flex-1 flex-col overflow-auto p-4 outline-none md:p-6">
           {alert && <p role="alert" className="mb-3 border-l-2 border-destructive pl-2 text-sm text-destructive">{alert}</p>}
           {banner}
           <Outlet />

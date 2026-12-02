@@ -120,7 +120,7 @@ export default function FlowsTab() {
       <Card>
         <CardContent className="p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead><span className="sr-only">사이트에 붙이기</span></TableHead>{canEdit && <TableHead><span className="sr-only">보관</span></TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>이름</TableHead><TableHead>배포</TableHead><TableHead>수정</TableHead><TableHead aria-label="사이트에 붙이기" />{canEdit && <TableHead aria-label="보관" />}</TableRow></TableHeader>
             <TableBody>
               {flows?.map((f) => (
                 <Fragment key={f.id}>

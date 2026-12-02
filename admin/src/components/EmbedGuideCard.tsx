@@ -4,6 +4,7 @@ import type { FlowOut } from '../generated/model'
 import { Button } from '@/components/ui/button'
 import EmbedOriginsField from './EmbedOriginsField'
 import CopyFailed from './CopyFailed'
+import InfoTip from './InfoTip'
 import { copyText, selectContents } from '../lib/clipboard'
 
 // 운영에서 쓰는 방식(docs/deployment.md portfolio 표)과 같은 iframe 문자열. 비밀은 없다.
@@ -74,9 +75,9 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
 
   return (
     <section aria-label="내 사이트에 붙이기" className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-4">
-      <div>
+      <div className="flex items-center gap-1">
         <h3 className="text-sm font-semibold">내 사이트에 붙이기</h3>
-        <p className={hint}>아래 코드를 내 사이트 HTML의 원하는 자리에 붙여 넣으면 공개 챗봇이 뜹니다.</p>
+        <InfoTip label="붙이는 법">아래 코드를 내 사이트 HTML의 원하는 자리에 붙여 넣으면 공개 챗봇이 뜹니다. 이 코드는 기본 흐름을 엽니다 — 기본 흐름은 「흐름」 화면에서 바꿀 수 있어요. 입력창의 공개 주소 기준이니, 바꿨다면 먼저 공개 주소를 저장하세요.</InfoTip>
       </div>
       {slug ? (
         <>
@@ -93,9 +94,11 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
           {topFailed && failure}
-          <p className={hint}>위 코드는 기본 흐름입니다. 기본 흐름은 「흐름」 화면에서 바꿀 수 있어요.</p>
-          <p className={hint}>입력창의 공개 주소 기준입니다. 바꿨다면 먼저 공개 주소를 저장하세요. 저장 뒤 주소가 바뀌면 이미 붙여 둔 코드가 끊깁니다.</p>
-          <p className={hint} title="HMAC 해시">이 코드에는 비밀 키가 들어 있지 않습니다. 방문자 신원 확인을 쓴다면 확인 값은 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</p>
+          <p className={hint}>공개 주소를 바꾸면 이미 붙여 둔 코드가 끊깁니다.</p>
+          <p className={`${hint} flex items-center gap-1`}>
+            이 코드에는 비밀 키가 들어 있지 않습니다.
+            <InfoTip label="손님 신원 확인 안내">손님 신원 확인을 쓴다면 확인 값은 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</InfoTip>
+          </p>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">

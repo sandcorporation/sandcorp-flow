@@ -32,7 +32,7 @@ import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
 import SessionEndedNotice from './components/SessionEndedNotice'
 import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
-import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
+import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberTenants, memberLoginUrl, ACCOUNT_URL } from './api'
 
 const ICON = 'h-4 w-4'
 const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'
@@ -103,6 +103,8 @@ export default function App() {
   }, [])
 
   // 초대로 합류한 직후(콜백이 ?joined=1 을 붙인다)에만 한 번 「○○ 조직에 합류했어요」를 보인다. 인증 게이트가 쿼리를 지우기 전에 읽는다.
+  // 조직 구분 표식(#e8fd0ec4)은 고를 조직이 둘 이상일 때만 머리띠에 보인다 — 조직이 하나면 뜻 모를 표식일 뿐이다(#545).
+  const [manyTenants, setManyTenants] = useState(false)
   const [joined, setJoined] = useState(() => new URLSearchParams(window.location.search).get('joined') === '1')
 
   // 콜백으로 바로 들어오면 이름을 모른다 — 세션이 열리면 /me 로 조직 이름과 내 이름을 채운다.
@@ -118,6 +120,9 @@ export default function App() {
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
       })
       .catch(() => {}) // failure-ok: 조직·내 이름 표시만 빠진다 — 역할은 roleStore 가 쓰기 403 때 다시 읽는다
+    memberTenants()
+      .then((r) => setManyTenants(r.tenants.length > 1))
+      .catch(() => {}) // failure-ok: 조직 구분 표식만 빠진다
   }, [agentAuthed])
 
   // 로그아웃 계열은 서버 결과를 본다(#424). api 는 결과와 무관하게 이 기기 access 를 지운다(#413).
@@ -197,7 +202,7 @@ export default function App() {
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId && manyTenants ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
       : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice reason={endedReason} />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
