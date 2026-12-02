@@ -4,6 +4,9 @@
 """
 
 
+from tests.utils import capture_ai_publishes
+
+
 # ── scope_decision: (refused, final_response) ────────────────────────────────
 
 def test_off_topic_is_refused_with_standard_message():
@@ -169,7 +172,6 @@ async def test_off_topic_refusal_published_once_even_when_context_insufficient(
 
     거절은 종단이라 source_search 폴백을 타면 안 된다 — 안 그러면 거절이 두 번 흘러 위젯에 중복 렌더된다.
     """
-    from apps.agent import nodes
     from apps.flows.chat_turn import run_chat_turn_async
     from apps.agent.nodes import HITLResponse
     from apps.chat.models import ChatSession
@@ -181,12 +183,7 @@ async def test_off_topic_refusal_published_once_even_when_context_insufficient(
         context_sufficient=False, in_scope=False)  # 근거 없음 + 범위 밖
 
     tokens = []
-    async def _atok(sid, content):
-        tokens.append(content)
-    async def _adone(sid):
-        pass
-    monkeypatch.setattr(nodes, "apublish_token", _atok)
-    monkeypatch.setattr(nodes, "apublish_done", _adone)
+    capture_ai_publishes(monkeypatch, tokens)
 
     session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-once")
     answer = await run_chat_turn_async(session, "파란색 설명해줘")

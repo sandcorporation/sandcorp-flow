@@ -55,15 +55,13 @@ def _admit_turn(session) -> bool:
 async def _pause_politely(session) -> None:
     """들이지 못한 턴 — 방문자에게는 내부 사정(한도·키) 없이 정중한 답 하나만 보낸다."""
     from apps.chat.models import ChatMessage
-    from apps.chat.sse import apublish_done, apublish_token
+    from apps.agent.nodes import publish_answer
     from apps.tenants.trial import VISITOR_PAUSED_MESSAGE
 
     await ChatMessage.objects.acreate(
         session=session, role=ChatMessage.ROLE_ASSISTANT, content=VISITOR_PAUSED_MESSAGE
     )
-    sid = str(session.id)
-    await apublish_token(sid, VISITOR_PAUSED_MESSAGE)
-    await apublish_done(sid)
+    await publish_answer(str(session.id), VISITOR_PAUSED_MESSAGE)
 
 
 async def dispatch_chat(session_id: str, user_message: str, message_id: str = "") -> None:
