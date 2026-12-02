@@ -33,13 +33,15 @@ trap 'exit 130' INT TERM
 
 # node 컨테이너에서 admin·widget 시험. 소스는 tar 로 넣는다(node_modules 제외).
 # admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령
+# FLOW_NPM_CACHE 가 있으면(CI: setup-node 가 잠금 파일 해시 키로 저장·복원하는 ~/.npm) 그 npm 캐시를 컨테이너에 마운트해 두 번째 실행부터 내려받지 않는다(#520).
 node_run() {
+  local cache=(); [ -n "${FLOW_NPM_CACHE:-}" ] && cache=(-v "$FLOW_NPM_CACHE:/root/.npm")
   # macos(bsdtar)는 확장 속성을 ._<파일> 로 끼워 넣어 vitest 가 그것까지 시험 파일로 읽는다 — COPYFILE_DISABLE·._* 제외.
   # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도 넣는다.
   extra=(); [ "$1" = admin ] && extra=(widget/src)
   COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
-    | docker run -i --rm node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
-        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --no-audit --no-fund --loglevel=error && $2"
+    | docker run -i --rm ${cache[@]+"${cache[@]}"} node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
+        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --prefer-offline --no-audit --no-fund --loglevel=error && $2"
 }
 
 if want lint; then
