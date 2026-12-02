@@ -100,3 +100,20 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ })).toContainText('내보냄')
   })
 })
+
+// 초대 합류 콜백은 `?joined=1` 을 붙여 화면을 연다(#489) — 화면은 그 쿼리로 합류 안내 status 를 한 번 보인다.
+// 콜백이 쿼리를 붙이는 것은 백엔드 시험이 보고(대역이 sandcorp-auth 를 대신하므로 여기선 쿼리를 열쇠로 건넨다), 여기선 화면 길을 본다.
+test.describe('초대 합류 안내 (#489)', () => {
+  for (const [label, size] of [['데스크톱', { width: 1280, height: 800 }], ['터치 390', { width: 390, height: 844 }]]) {
+    test(`합류 직후 「…조직에 합류했어요」가 status 로 보이고 닫으면 사라진다 — ${label}`, async ({ page }) => {
+      await page.setViewportSize(size)
+      await openMemberSession(page, ADMIN_URL, memberToken(), 'tenant/agents?joined=1')
+
+      const notice = page.getByRole('status').filter({ hasText: '합류했어요' })
+      await expect(notice).toBeVisible() // 초점 이동 없이 status 로 읽힌다
+      await expect(notice).toContainText(/E2E 고객사 조직에 관리자.{1,2} 합류했어요\./) // 조사는 화면 쪽(JoinedNotice) 몫이라 묶지 않는다
+      await notice.getByRole('button', { name: '합류 안내 닫기' }).click()
+      await expect(notice).toHaveCount(0)
+    })
+  }
+})

@@ -20,6 +20,11 @@ from typing import Literal
 
 from apps.flows.schema import ELSE_HANDLE, HANDOFF_HANDLE, JSON, NodeKind
 
+CLASSIFY_FAILED_SUMMARY = "분류 실패 · 확신도 0으로 이어 감"
+"""「의도 분류」 호출이 실패했을 때의 배지 문구(#493). 모델이 빈 라벨을 준 「라벨 없음」과 다르다."""
+CLASSIFY_FAILED_HANDOFF_NOTE = "분류에 실패해 사람 넘김으로 갔습니다."
+"""시험 대화 안내에 덧붙는 문구 — 분류가 실패한 채 사람 넘김에 닿았을 때."""
+
 NodeEventName = Literal["node_start", "node_end", "node_error"]
 NodeEventSink = Callable[[NodeEventName, dict[str, JSON]], None]
 
@@ -55,6 +60,8 @@ def summary(kind: str, handle: str | None, record: Mapping[str, object]) -> str 
     out_map: Mapping[str, object] = out if isinstance(out, Mapping) else {}
     match kind:
         case NodeKind.AI_CLASSIFY.value:
+            if record.get("failed"):  # 호출이 실패해 확신도 0으로 이어 갔다 — 빈 라벨을 돌려받은 정상 결과와 다르다(#493)
+                return CLASSIFY_FAILED_SUMMARY
             confidence = out_map.get("confidence")
             conf = f"확신도 {float(confidence):.2f}" if isinstance(confidence, int | float) else "확신도 -"
             if "label" in out_map:
@@ -87,7 +94,7 @@ def summary(kind: str, handle: str | None, record: Mapping[str, object]) -> str 
 def error_message(exc: BaseException) -> str:
     """사람이 읽는 짧은 오류 문구(가리기 전). 예외 문구에 방문자 입력·비밀이 섞일 수 있어 내보내기 전에 ``clean``을 거친다."""
     detail = str(exc).strip()
-    return f"노드 실행 중 오류가 났습니다 ({type(exc).__name__}{': ' + detail if detail else ''})"
+    return f"단계 실행 중 오류가 났습니다 ({type(exc).__name__}{': ' + detail if detail else ''})"
 
 
 EventCleaner = Callable[[NodeEventName, dict[str, JSON]], dict[str, JSON]]

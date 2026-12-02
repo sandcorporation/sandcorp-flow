@@ -19,7 +19,8 @@ class _FakeResp:
     def raise_for_status(self):
         if self.status_code >= 400:
             import httpx
-            raise httpx.HTTPStatusError("err", request=None, response=None)
+            request = httpx.Request("GET", "https://provider.example/v1/models")
+            raise httpx.HTTPStatusError("err", request=request, response=httpx.Response(self.status_code, request=request))
 
 
 # ── Tracer: OpenAI-호환 /models ───────────────────────────────────────────────
@@ -379,6 +380,38 @@ def test_quick_setup_invalid_key_400_nothing_saved(client, tenant_admin_token, m
     assert resp.status_code == 400
     g = client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}").json()
     assert g["llm_provider_type"] == "" and g["embed_provider_type"] == "" and g["ocr_provider_type"] == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status", [401, 403])
+def test_quick_setup_rejected_key_is_400(client, tenant_admin_token, monkeypatch, status):
+    _patch_get(monkeypatch, {}, status=status)
+    assert _quick_setup(client, tenant_admin_token, "bad").status_code == 400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("failure", ["5xx", "429", "timeout", "connect"])
+def test_quick_setup_provider_unreachable_is_502_not_key_error(client, tenant_admin_token, monkeypatch, failure):
+    """연결 오류·시간 초과·5xx 는 키 탓이 아니다 — 502 와 일반 안내, 아무것도 저장하지 않는다(#491)."""
+    import httpx
+
+    def fake_get(url, headers=None, timeout=None):
+        if failure == "5xx":
+            return _FakeResp(503, {})
+        if failure == "429":
+            return _FakeResp(429, {})
+        if failure == "timeout":
+            raise httpx.ReadTimeout("slow")
+        raise httpx.ConnectError("down")
+
+    patch_provider_http(monkeypatch, get=fake_get)
+
+    resp = _quick_setup(client, tenant_admin_token, "sk-fine")
+
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "OpenAI 에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요."}
+    g = client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}").json()
+    assert g["llm_provider_type"] == ""
 
 
 @pytest.mark.django_db

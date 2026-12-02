@@ -80,4 +80,4 @@ async def test_widget_message_with_malformed_session_id_is_404(session_id):
     )
 
     assert resp.status_code == 404
-    assert resp.json() == {"detail": "Session not found"}
+    assert resp.json() == {"detail": "상담 세션을 찾을 수 없습니다. 새로고침한 뒤 다시 시도해 주세요.", "code": "session_not_found"}

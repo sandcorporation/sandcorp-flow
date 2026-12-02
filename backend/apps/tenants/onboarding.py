@@ -44,7 +44,8 @@ class OnboardingRejected(Exception):
         return REJECT_MESSAGES[self.reason]
 
 
-def create_tenant_for(user: User, name: str, slug: str) -> Membership:
+def create_tenant_for(user: User, name: str, slug: str, *, seed_default_flow: bool = True) -> Membership:
+    """조직 + Admin 멤버십. ``seed_default_flow=False`` 는 체험 흐름을 옮겨 올 조직(#494) — 시드 기본 흐름을 만들지 않는다."""
     from apps.flows.defaults import ensure_default_flow
 
     clean_name = (name or "").strip()
@@ -64,7 +65,8 @@ def create_tenant_for(user: User, name: str, slug: str) -> Membership:
             tenant.slug = clean_slug
             tenant.created_by = user
             tenant.save(update_fields=["slug", "created_by"])
-            ensure_default_flow(tenant.id)
+            if seed_default_flow:
+                ensure_default_flow(tenant.id)
             return Membership.objects.create(user=user, tenant=tenant, role=Membership.ROLE_ADMIN)
     except IntegrityError as exc:
         # 검사와 저장 사이에 같은 slug가 먼저 들어온 경우(unique 제약이 최종 판정). 다른 제약 위반은 그대로 올린다(#459).

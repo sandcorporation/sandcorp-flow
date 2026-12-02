@@ -51,6 +51,7 @@ MCP_SCOPES: list[str] = ["flow.read", "flow.write", "flow.deploy", "flow.admin"]
 
 
 CONFIRM_FIELD = "confirm_token"
+SCOPE_LABEL = "필요 스코프:"  # tools/list 설명에 자동으로 붙는다(#491, 2단계 안내 앞) — 손으로 쓴 설명에 스코프를 또 쓰지 않는다.
 DESCRIPTION_SUFFIX = "(2단계) 먼저 미리보기를 사용자에게 보이고 확인을 받은 뒤 confirm_token으로 다시 부른다."
 
 
@@ -127,6 +128,8 @@ def register[A: BaseModel](
     if is_destructive and not writes:
         raise ValueError(f"read-only MCP tool {name} cannot be destructive")
     model: type[BaseModel] = args_model
+    scope_note = f"{SCOPE_LABEL} {scope}."
+    description = f"{description.rstrip()} {scope_note}"  # 2단계 안내(DESCRIPTION_SUFFIX)는 이 뒤에 붙는다
     if preview is not None:
         if not writes:
             raise ValueError(f"two-step MCP tool {name} must be a write tool")

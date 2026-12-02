@@ -130,7 +130,7 @@ def test_public_view_shows_deployed_graph_without_any_planted_value(client, plan
     assert "instructions" not in nodes["say_missing"]["config"]  # 비밀 참조가 든 값은 값째 빠진다
     assert nodes["guard"]["config"] == {"rules": ["banned_words"], "action": "block", "target": "output",
                                         "block_message": "죄송합니다. 해당 내용은 안내해 드릴 수 없습니다."}
-    assert nodes["route"]["config"]["branches"][0] == {"name": "status", "when": "label == 'order_status'"}
+    assert nodes["route"]["config"]["branches"][0] == {"name": "주문", "when": "label == '주문조회'"}
     assert {"from", "to", "handle"} >= set(body["graph"]["edges"][0])
     assert body["template"] is None  # 예제와 다른 흐름은 「고쳐 보기」가 없다
 

@@ -259,7 +259,7 @@ def test_message_blocked_after_key_flow_closes(client, tenant_with_key, close):
     resp = post()
 
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "Flow not open"}
+    assert resp.json() == {"detail": "지금 열려 있지 않은 상담입니다.", "code": "flow_not_open"}
     assert not ChatMessage.objects.filter(session_id=sid).exists()
 
 

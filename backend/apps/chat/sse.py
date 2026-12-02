@@ -30,6 +30,12 @@ def publish_hitl_start(session_id: str) -> None:
     r.publish(f"session:{session_id}", json.dumps({"type": "hitl_start"}))
 
 
+def publish_hitl_joined(session_id: str) -> None:
+    """상담원이 수락·넘겨받았다(#490) — 위젯은 「상담원 연결 중」을 「상담원이 함께합니다」로 바꾼다."""
+    r = get_redis_client()
+    r.publish(f"session:{session_id}", json.dumps({"type": "hitl_joined"}))
+
+
 def publish_hitl_message(session_id: str, content: str, agent_display_name: str = "상담원") -> None:
     r = get_redis_client()
     r.publish(f"session:{session_id}", json.dumps({
@@ -101,12 +107,14 @@ def publish_hitl_new(tenant_id: str, session_id: str, reason: str = "") -> None:
     r.publish(f"hitl:{tenant_id}", json.dumps({"type": "hitl_new", "session_id": session_id, "reason": reason}))
 
 
-def publish_visitor_message(tenant_id: str, session_id: str, content: str) -> None:
+def publish_visitor_message(tenant_id: str, session_id: str, content: str, message_id: str = "") -> None:
+    """방문자 말을 콘솔(hitl 채널)에 낸다. ``message_id`` 는 대화 재조회 응답의 id 와 같다 — 콘솔이 id 로 합친다(#490)."""
     r = get_redis_client()
     r.publish(f"hitl:{tenant_id}", json.dumps({
         "type": "visitor_message",
         "session_id": session_id,
         "content": content,
+        "message_id": message_id,
     }))
 
 

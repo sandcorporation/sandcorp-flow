@@ -185,7 +185,7 @@ async def _preview_delete(ctx: ToolContext, args: DocumentArgs) -> JSONObject:
 
 @register(
     "delete_document",
-    "지식 문서를 지운다(청크·지식그래프 기여분 포함, 복구 불가; 멤버도 쓸 수 있고 flow.admin 스코프가 필요). 미리보기는 문서 이름·청크 수·「복구 불가」. "
+    "지식 문서를 지운다(청크·지식그래프 기여분 포함, 복구 불가; 멤버도 쓸 수 있음). 미리보기는 문서 이름·청크 수·「복구 불가」. "
     "인자: document_id. 실패: document_not_found.",
     DocumentArgs,
     scope="flow.admin",
@@ -227,7 +227,7 @@ async def _preview_rebuild(ctx: ToolContext, args: RebuildArgs) -> JSONObject:
 
 @register(
     "rebuild_graph",
-    "지식그래프 커뮤니티를 다시 만든다(큐로 접수; 멤버도 쓸 수 있고 flow.admin 스코프가 필요). 미리보기는 문서 수·현재 graph_freshness·「LLM 비용 발생」. "
+    "지식그래프 커뮤니티를 다시 만든다(큐로 접수; 멤버도 쓸 수 있음). 미리보기는 문서 수·현재 graph_freshness·「LLM 비용 발생」. "
     "이미 재빌드 중이면 미리보기에 note(HTTP와 같이 막지는 않음). 인자 없음.",
     RebuildArgs,
     scope="flow.admin",
@@ -276,7 +276,7 @@ async def _preview_delete_memory(ctx: ToolContext, args: VisitorMemoryArgs) -> J
 
 @register(
     "delete_visitor_memory",
-    "방문자 기억 항목 하나를 지운다(복구 불가; 멤버도 쓸 수 있고 flow.admin 스코프가 필요). 미리보기는 기억 key와 내용 요약(앞 100자). "
+    "방문자 기억 항목 하나를 지운다(복구 불가; 멤버도 쓸 수 있음). 미리보기는 기억 key와 내용 요약(앞 100자). "
     "인자: visitor_id, memory_id. 실패: memory_not_found.",
     VisitorMemoryArgs,
     scope="flow.admin",
