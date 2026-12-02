@@ -134,6 +134,16 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     await userEvent.click(screen.getByRole('button', { name: '복사' }))
     expect(writeText).toHaveBeenCalledWith('http://flow/api/auth/authorize/member?invite=tok')
     expect(await screen.findByRole('button', { name: '복사됨' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('초대 링크를 복사했습니다.') // 낭독기에 결과가 읽힌다(#578)
+  })
+
+  it('팀원 계정에는 팀원 목록의 이메일이 보이지 않는다 — 이름·계정 끝자리만(#578)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+    render(<AgentsTab />)
+    expect(await screen.findByText('김관리')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('kim@example.com')
+    expect(document.body.textContent).not.toContain('bob@example.com')
+    expect(screen.getByText('계정 …BBBBBB')).toBeInTheDocument()
   })
 
   it('초대 링크 복사가 거부되면 실패 문구를 보이고 링크 칸을 선택해 둔다', async () => {

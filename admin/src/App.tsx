@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import CreatedNotice from './components/CreatedNotice'
 import { MANY_TENANTS_KEY } from './lib/tenantMark'
 import { useAgentRole } from './lib/useAgentRole'
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef, useMemo, type ComponentProps } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -58,6 +58,14 @@ const tenantNav: NavItem[] = [
   { to: '/tenant/hitl', label: SCREEN.hitl, icon: <Headphones className={ICON} /> },
   { to: '/tenant/usage', label: SCREEN.usage, icon: <BarChart3 className={ICON} /> },
 ]
+
+/** 팀원에게는 관리자 전용 메뉴(설정·팀원)를 보이지 않는다(#578) — 들어가도 「관리자만」으로 막히던 메뉴다. 역할을 읽기 전에는 다 보인다(관리자가 깜빡이지 않게). */
+const ADMIN_ONLY_NAV = new Set(['/tenant/config', '/tenant/agents'])
+function TenantShell(props: ComponentProps<typeof DashboardLayout>) {
+  const role = useAgentRole()
+  const navItems = role === 'member' ? props.navItems.filter(i => !ADMIN_ONLY_NAV.has(i.to)) : props.navItems
+  return <DashboardLayout {...props} navItems={navItems} />
+}
 
 /** 고객 화면의 첫 화면: 관리자는 흐름, 팀원은 사람 상담(대기 상담이 있어도 문서가 아니다, #544). 역할을 읽는 동안은 비워 둔다. */
 function TenantHome() {
@@ -215,12 +223,12 @@ export default function App() {
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId && manyTenants ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{justCreated && <CreatedNotice onClose={() => setJustCreated(false)} />}{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      ? <TenantShell brand={tenantName ?? '내 조직'} brandMark={tenantId && manyTenants ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{justCreated && <CreatedNotice onClose={() => setJustCreated(false)} />}{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
       : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice reason={endedReason} />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/operator" replace />} />
+      <Route path="/" element={<Navigate to="/tenant" replace />} />
 
       {/* 로그인 없는 체험(#37): 인증 게이트·대시보드 셸 밖이다 */}
       <Route path="/try" element={<TryPage />} />

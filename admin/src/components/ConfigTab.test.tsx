@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { SERVICE_FEE, TEST_CHAT_DEDUCT_TIP, TRIAL_TURNS } from '../lib/pricing'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
@@ -306,6 +306,16 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     expect(screen.queryByRole('option', { name: /dev:/ })).toBeNull()
   })
 
+  it('기본 공급자일 때 AI 모델 칸은 플랫폼 기본값 원문 대신 「기본 모델」이다(#578)', async () => {
+    mockConfig({ platform_default_providers_enabled: true, llm_provider_type: '', model_id: 'openrouter/auto' })
+    renderConfig('ai')
+    await userEvent.click(await screen.findByRole('button', { name: /고급 설정/ }))
+    const select = await screen.findByRole('combobox', { name: 'AI 모델' })
+    expect(within(select).getByRole('option', { name: '기본 모델' })).toHaveValue('openrouter/auto')
+    expect(document.body.textContent).not.toContain('openrouter/auto')
+    expect(screen.queryByLabelText('AI 모델 직접 입력')).toBeNull()
+  })
+
   it('LLM Provider 안내 문구도 게이팅된다 — prod면 OpenRouter 폴백 문구 대신 "설정 필수"를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: false })
     renderConfig('ai')
@@ -487,14 +497,15 @@ describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
     expect(screen.queryByText('API 키 재발급')).toBeNull()
   })
 
-  it('요금 탭은 이용료·무료 대화 값과 이 조직의 상태를 보여 주고 저장 버튼은 없다 (#41·#551)', async () => {
+  it('요금 탭은 이용료·무료 대화 값을 보여 주고 이 조직의 남은 수는 머리 띠 몫이라 되풀이하지 않으며 저장 버튼은 없다 (#41·#551·#578)', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 12, limit: 200 })
     renderConfig()
     await userEvent.click(await screen.findByRole('tab', { name: '요금' }))
     expect(screen.getByText(SERVICE_FEE)).toBeInTheDocument()
     expect(screen.getByText(`${TRIAL_TURNS}번(가입 때 한 번)`, { exact: false })).toBeInTheDocument()
-    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 무료 대화 12/200번')
-    expect(screen.getByRole('button', { name: '남은 무료 대화 차감 안내' })).toHaveAccessibleDescription(TEST_CHAT_DEDUCT_TIP)
+    expect(screen.queryByTestId('pricing-trial-status')).toBeNull()
+    expect(screen.queryByText(/이 조직:/)).toBeNull()
+    expect(screen.getByRole('button', { name: '무료 AI 대화 차감 안내' })).toHaveAccessibleDescription(TEST_CHAT_DEDUCT_TIP)
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 })

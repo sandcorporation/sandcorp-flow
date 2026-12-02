@@ -19,6 +19,7 @@ import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
+import CopiedStatus from './CopiedStatus'
 import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage, koreanDetail, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
@@ -84,6 +85,7 @@ export default function ConfigTab() {
   const [loadError, setLoadError] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyCopyFailed, setKeyCopyFailed] = useState(false)
+  const [keyCopied, setKeyCopied] = useState(false)
   const newKeyRef = useRef<HTMLElement>(null)
   const [flows, setFlows] = useState<FlowOut[] | undefined>(undefined) // 「내 사이트에 붙이기」 카드의 임베드 켠 흐름(#247)
   const [resetConfirm, setResetConfirm] = useState(false)
@@ -202,12 +204,14 @@ export default function ConfigTab() {
       const data = await resetTenantKey()
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
+      setKeyCopied(false)
       setResetConfirm(false)
     } catch (e) { setResetError(failureMessage(e, '재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {
     const ok = await copyText(key)
+    setKeyCopied(ok)
     setKeyCopyFailed(!ok)
     if (!ok) selectContents(newKeyRef.current)
   }
@@ -323,7 +327,7 @@ export default function ConfigTab() {
           {allSameProvider && (
             <div className="rounded-lg border border-border bg-card p-4 text-sm">
               <span className="font-medium">AI 제공자: {providerLabel(llmType)}</span>
-              <span className="ml-2 text-muted-foreground">· 챗 {config.model_id} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
+              <span className="ml-2 text-muted-foreground">· 챗 {config.llm_provider_type ? config.model_id : '기본 모델'} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
             </div>
           )}
           {/* 고급 설정 토글(섞임이면 항상 펼침이라 토글 숨김) */}
@@ -372,10 +376,13 @@ export default function ConfigTab() {
             <div className="space-y-2">
               <Label>AI 모델</Label>
               <Select aria-label="AI 모델" value={config.model_id} onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))}>
-                {modelOptions(llmModels, config.model_id).map(m => <option key={m} value={m}>{m}</option>)}
+                {modelOptions(llmModels, config.model_id).map(m => <option key={m} value={m}>{!config.llm_provider_type && m === config.model_id ? '기본 모델' : m}</option>)}
               </Select>
-              <Input aria-label="AI 모델 직접 입력" className="text-xs" value={config.model_id}
-                onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
+              {/* 기본 공급자일 때 모델 이름은 플랫폼 몫 — 원문(openrouter/…)을 보이지 않는다(#578). 직접 쓰려면 공급자를 고른다. */}
+              {config.llm_provider_type && (
+                <Input aria-label="AI 모델 직접 입력" className="text-xs" value={config.model_id}
+                  onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
+              )}
             </div>
             <Button type="button" variant="ghost" size="sm" className="px-0 text-muted-foreground hover:bg-transparent"
               onClick={() => setShowAdvanced(v => !v)}>{showAdvanced ? '▾' : '▸'} 자료 정리 모델</Button>
@@ -669,9 +676,10 @@ export default function ConfigTab() {
                   <p className="text-xs font-semibold text-foreground">새 API 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
                   <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => copyNewKey(newKey)}>복사</Button>
+                    <Button size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
                     <Button size="sm" variant="outline" onClick={() => setNewKey(null)}>확인 완료</Button>
                   </div>
+                  <CopiedStatus copied={keyCopied} />
                   {keyCopyFailed && <CopyFailed />}
                 </CardContent>
               </Card>

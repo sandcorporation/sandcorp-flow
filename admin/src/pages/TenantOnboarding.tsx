@@ -10,13 +10,24 @@ import InfoTip from '../components/InfoTip'
 // 속한 조직이 없는 사람(?onboarding=1)이 조직을 만든다(#41). 콜백이 심은 member_ticket 쿠키(경로 /api/auth/member)로
 // 서버가 사용자를 알고, 만들면 그 사람이 첫 관리자가 되어 바로 조직 화면으로 들어간다.
 
-// 이름에서 공개 주소 후보를 만든다 — 서버 규칙(완성형 한글·영문·숫자·단일 하이픈)에 맞게 접는다.
+// 한글 음절을 로마자로(국어의 로마자 표기법을 단순화) — 공개 주소 후보에 한글이 그대로 들어가지 않게(#578).
+const INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h']
+const MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i']
+const FINAL = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'p', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't']
+export function romanize(text: string): string {
+  return Array.from(text.normalize('NFC')).map((ch) => {
+    const code = ch.charCodeAt(0) - 0xac00
+    if (code < 0 || code > 11171) return ch
+    return INITIAL[Math.floor(code / 588)] + MEDIAL[Math.floor((code % 588) / 28)] + FINAL[code % 28]
+  }).join('')
+}
+
+// 이름에서 공개 주소 후보를 만든다 — 한글은 로마자로 옮기고, 서버 규칙(영문·숫자·단일 하이픈)에 맞게 접는다. 직접 쓰는 한글 주소(허용 문자)는 칸에서 그대로 된다.
 export function suggestSlug(name: string): string {
-  return name
-    .normalize('NFC')
+  return romanize(name)
     .trim()
     .replace(/\s+/g, '-')
-    .replace(/[^가-힣A-Za-z0-9-]/g, '')
+    .replace(/[^A-Za-z0-9-]/g, '')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 63)

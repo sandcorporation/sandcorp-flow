@@ -5,6 +5,7 @@ import { HttpError } from '../mutator'
 import { buildKeyIframeCode } from './EmbedGuideCard'
 import EmbedOriginsField from './EmbedOriginsField'
 import CopyFailed from './CopyFailed'
+import CopiedStatus from './CopiedStatus'
 import { copyText, selectContents } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
 import { Button } from './ui/button'
@@ -99,6 +100,7 @@ export default function FlowEmbedPanel({ flow, deployed, canManage, origin, onCh
             <a href={`${origin}${flow.embed_path}`} target="_blank" rel="noopener noreferrer"
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
+          <CopiedStatus copied={copied} />
           {copyFailed && <CopyFailed />}
         </>
       ) : null}

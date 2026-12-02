@@ -65,7 +65,7 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(screen.queryByRole('radio')).toBeNull() // 고를 기존 테넌트가 없다(Member 뿐)
     await userEvent.click(screen.getByRole('button', { name: '만들고 흐름 옮기기' }))
 
-    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회', '모래-상회')
+    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회', 'morae-sanghoe')
     expect(api.claimTryFlow).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('편집기')).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('/tenant/flows/f9?claimed=1')

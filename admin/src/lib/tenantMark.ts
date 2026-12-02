@@ -3,3 +3,8 @@ export const tenantMark = (id: string, slug?: string | null) => (slug ? `/${slug
 
 /** 조직 선택 화면에서 둘 이상 중 하나를 골라 들어왔다는 이 탭의 표시(sessionStorage). 머리띠 표식은 이때만 보인다(#545). */
 export const MANY_TENANTS_KEY = 'flow:many-tenants'
+
+/** 마지막으로 들어간 조직 id(이 브라우저, #578) — 조직이 둘 이상인 사람의 선택 화면에서 먼저 놓고 초점을 둔다. */
+const LAST_TENANT_KEY = 'flow:last-tenant'
+export const rememberTenant = (id: string) => { try { localStorage.setItem(LAST_TENANT_KEY, id) } catch { /* 저장소 불가 — 기억만 빠진다 */ } }
+export const lastTenant = (): string | null => { try { return localStorage.getItem(LAST_TENANT_KEY) } catch { return null } }

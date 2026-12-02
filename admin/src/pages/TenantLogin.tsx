@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import TenantOnboarding from './TenantOnboarding'
 import FlowMark from '../components/FlowMark'
 import { ACCOUNT_BLOCKED } from '../lib/accountNotices'
-import { tenantMark, MANY_TENANTS_KEY } from '@/lib/tenantMark'
+import { tenantMark, MANY_TENANTS_KEY, lastTenant, rememberTenant } from '@/lib/tenantMark'
 
 // 고객(팀원) 로그인(#56). 비밀번호 폼 없이 sandcorp-auth로 보낸다. 콜백이 돌려보낸 쿼리로 다음 걸음을 정한다:
 // ?select_tenant=1 → 조직 선택, ?onboarding=1 → 조직 없음, ?login_error=<사유> → 사유별 문구.
@@ -51,6 +51,7 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
     setError('')
     try {
       await selectTenant(t.tenant_id)
+      rememberTenant(t.tenant_id)
       try { sessionStorage.setItem(MANY_TENANTS_KEY, (tenants?.length ?? 0) > 1 ? '1' : '') } catch { /* 저장소 불가 — 표식만 빠진다 */ }
       onLogin(who)
     } catch (e) {
@@ -83,8 +84,9 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
               <p className="text-sm text-muted-foreground">
                 {who ? `${who}님, ` : ''}들어갈 조직을 고르세요.
               </p>
-              {tenants.map((t) => (
-                <Button key={t.tenant_id} type="button" variant="outline" className="h-auto w-full justify-between py-3" onClick={() => choose(t)}>
+              {/* 마지막으로 들어간 조직이 맨 위에 놓이고 초점을 받는다(#578) — Enter 한 번이면 들어간다. */}
+              {[...tenants].sort((a, b) => Number(b.tenant_id === lastTenant()) - Number(a.tenant_id === lastTenant())).map((t) => (
+                <Button key={t.tenant_id} type="button" variant="outline" className="h-auto w-full justify-between py-3" autoFocus={t.tenant_id === lastTenant()} onClick={() => choose(t)}>
                   <span className="min-w-0 text-left">
                     <span className="block truncate">{t.tenant_name}</span>
                     <span className="block truncate text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>
