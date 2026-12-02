@@ -28,7 +28,7 @@ test.describe('체험 모드 콘솔 정리·폰 시트 팬(#150)', () => {
     const net = trackRequests(page)
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`${ADMIN_URL}/admin-ui/try`)
-    await page.locator('[data-template="shop_support"]').getByRole('link', { name: '고쳐 보기' }).click()
+    await page.locator('[data-template="shop_support"]').getByRole('link', { name: /체험해 보기$/ }).click()
     await expect(page).toHaveURL(/\/try\?template=shop$/)
     await page.locator('[data-node-id="order"]').click()
     await expect(page.getByText('가짜 API').first()).toBeVisible()
@@ -63,7 +63,7 @@ test.describe('체험 모드 콘솔 정리·폰 시트 팬(#150)', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto(`${ADMIN_URL}/admin-ui/try`)
-      await page.locator('[data-template="shop_support"]').getByRole('link', { name: '고쳐 보기' }).click()
+      await page.locator('[data-template="shop_support"]').getByRole('link', { name: /체험해 보기$/ }).click()
       await expect(page).toHaveURL(/\/try\?template=shop$/)
       await expect(page.locator('.react-flow__node').first()).toBeVisible()
       // 캔버스 아래쪽(시트에 가려질 자리)에 있는 노드를 고른다

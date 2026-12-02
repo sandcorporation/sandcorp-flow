@@ -382,6 +382,11 @@ async def test_stream_reconnect_no_welcome_message_for_existing_session(tenant_w
     payload = json.loads(first_chunk.split("data: ", 1)[1])
 
     assert "welcome_message" not in payload
+    # 환영 인사는 저장하지 않으므로 history 맨 앞에 붙여 다시 붙은 화면에도 남긴다(#612).
+    assert payload["history"] == [
+        {"role": "assistant", "content": "안녕하세요! 무엇을 도와드릴까요?"},
+        {"role": "user", "content": "첫 메시지"},
+    ]
 
 
 @pytest.mark.django_db(transaction=True)

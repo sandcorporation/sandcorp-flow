@@ -74,14 +74,23 @@ describe('Privacy·Terms — 틀린 말·개발 낱말 (#550)', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('비밀번호는 저장하지 않습니다')
     expect(text).not.toMatch(/암호화 저장|지식그래프|Provider|임베딩/)
-    expect(text).toContain('올린 문서로 답하기·검색')
+    expect(text).toContain('지식으로 답하기·검색')
     expect(text).toContain('AI 모델·문서 색인 공급자')
   })
 
   it('이용약관에 지식그래프가 없다', () => {
     const { container } = render(<Terms />)
     expect(container.textContent).not.toContain('지식그래프')
-    expect(container.textContent).toContain('올린 문서로 답하기')
+    expect(container.textContent).toContain('지식으로 답하기')
+  })
+})
+
+describe('Privacy (처리방침) — 탈퇴 회원 이메일 해시 (#600)', () => {
+  it('보유 기간 절에 목적·1년 보관 뒤 삭제를 밝히고 개정 이력을 남긴다', () => {
+    render(<Privacy />)
+    const heading = screen.getByRole('heading', { name: '3. 보유 및 이용 기간' })
+    expect(heading.nextElementSibling?.nextElementSibling).toHaveTextContent('부정 이용 방지 목적으로 탈퇴 회원의 이메일 해시를 1년 보관한 뒤 삭제합니다.')
+    expect(screen.getByText(/개정 이력: 2026\. 12\. 3\. — 탈퇴 회원 이메일 해시 보관 항목 추가/)).toBeInTheDocument()
   })
 })
 

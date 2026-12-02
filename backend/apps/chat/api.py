@@ -85,14 +85,17 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
         lambda: [{"role": m.role, "content": m.content}
                  for m in ChatMessage.objects.filter(session=session).order_by("created_at")]
     )()
+    welcome = config.welcome_message if config else ""
     stream_kwargs: dict[str, Any]
     # 메시지가 없어도 사람이 맡은 상담이면 그 상태를 싣는다(#585) — 위젯은 history(빈 목록 포함)가 있는 connected 에서 읽는다.
     if existing or session.is_hitl:
-        stream_kwargs = {"history": existing, "is_hitl": session.is_hitl}
+        # 환영 인사는 저장하지 않는다 — history 맨 앞에 붙여야 다시 붙거나 새로고침한 화면에도 남는다(#612).
+        greeting = [{"role": "assistant", "content": welcome}] if welcome else []
+        stream_kwargs = {"history": greeting + existing, "is_hitl": session.is_hitl}
         if session.is_hitl:
             stream_kwargs["agent_joined"] = await sync_to_async(_agent_joined)(session)
     else:
-        stream_kwargs = {"welcome_message": config.welcome_message if config else ""}
+        stream_kwargs = {"welcome_message": welcome}
     if config and config.brand_name:
         stream_kwargs["brand_name"] = config.brand_name
     # presence: 이 SSE 연결을 어드민 콘솔 활성 계층에 반영(issue 138).
