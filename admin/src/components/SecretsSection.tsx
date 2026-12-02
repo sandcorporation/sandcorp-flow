@@ -6,6 +6,7 @@ import type { SecretItem, AllowedDomainItem } from '../api'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { useRowBusy } from '../lib/useRowBusy'
+import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
@@ -17,23 +18,33 @@ const loadMsg = (e: unknown) => failureMessage(e, LOAD_FAILED)
 
 /** 설정 > 「비밀·허용 도메인」. 값은 쓰기 전용이라 입력 직후 상태에서 비우고, 목록엔 이름만 온다. */
 export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
+  // 두 목록의 조회 실패는 하나의 LoadError 로 알린다(#495) — 같은 문구가 두 번 낭독되지 않고, 「다시 시도」는 둘 다 다시 받는다.
+  const [domains, setDomains] = useState<AllowedDomainItem[]>([])
+  const [secrets, setSecrets] = useState<SecretItem[]>([])
+  const [loadError, setLoadError] = useState('')
+  const fetchDomains = useCallback(async () => { try { setDomains(await listAllowedDomains()); return '' } catch (e) { return loadMsg(e) } }, [])
+  const fetchSecrets = useCallback(async () => { try { setSecrets(await listSecrets()); return '' } catch (e) { return loadMsg(e) } }, [])
+  const loadAll = useCallback(async () => {
+    const msgs = await Promise.all([fetchDomains(), fetchSecrets()])
+    setLoadError(msgs.find(Boolean) ?? '')
+  }, [fetchDomains, fetchSecrets])
+  // 동작 뒤 다시 받기 — 실패하면 같은 LoadError 로(동작 오류 칸에 섞지 않는다).
+  const reloadDomains = useCallback(async () => { const m = await fetchDomains(); if (m) setLoadError(m) }, [fetchDomains])
+  const reloadSecrets = useCallback(async () => { const m = await fetchSecrets(); if (m) setLoadError(m) }, [fetchSecrets])
+  useEffect(() => { void loadAll() }, [loadAll])
   return (
     <div className="space-y-8">
-      <DomainsPart isAdmin={isAdmin} />
-      <SecretsPart isAdmin={isAdmin} />
+      {loadError && <LoadError message={loadError} onRetry={loadAll} />}
+      <DomainsPart isAdmin={isAdmin} items={domains} reload={reloadDomains} />
+      <SecretsPart isAdmin={isAdmin} items={secrets} reload={reloadSecrets} />
     </div>
   )
 }
 
-function DomainsPart({ isAdmin }: { isAdmin: boolean }) {
-  const [items, setItems] = useState<AllowedDomainItem[]>([])
+function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: AllowedDomainItem[]; reload: () => Promise<void> }) {
   const [pattern, setPattern] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [error, setError] = useState('')
-  const reload = useCallback(async () => {
-    try { setItems(await listAllowedDomains()) } catch (e) { setError(loadMsg(e)) }
-  }, [])
-  useEffect(() => { void reload() }, [reload])
 
   const add = async () => {
     setError('')
@@ -74,8 +85,7 @@ function DomainsPart({ isAdmin }: { isAdmin: boolean }) {
   )
 }
 
-function SecretsPart({ isAdmin }: { isAdmin: boolean }) {
-  const [items, setItems] = useState<SecretItem[]>([])
+function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: SecretItem[]; reload: () => Promise<void> }) {
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
@@ -83,10 +93,6 @@ function SecretsPart({ isAdmin }: { isAdmin: boolean }) {
   const [newValue, setNewValue] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [confirming, setConfirming] = useState<string | null>(null)
-  const reload = useCallback(async () => {
-    try { setItems(await listSecrets()) } catch (e) { setError(loadMsg(e)) }
-  }, [])
-  useEffect(() => { void reload() }, [reload])
 
   const save = async () => {
     setError('')

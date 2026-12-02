@@ -1,5 +1,6 @@
-import { FormEvent, ReactNode, useEffect, useState } from 'react'
+import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { failureMessage } from '../lib/failure'
+import { focusSettled } from '../lib/focus'
 import { ACCOUNT_URL, createOrganization, memberLoginUrl, memberTenants } from '../api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,6 +35,8 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   const [error, setError] = useState('')
   const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState(false)
+  const slugRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
     memberTenants()
@@ -48,6 +51,7 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (busy) return // 처리 중 단추는 disabled 가 아니라 aria-disabled — 초점이 body 로 빠지지 않게(#495)
     setError('')
     setBusy(true)
     try {
@@ -60,6 +64,8 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
     } finally {
       setBusy(false)
     }
+    // 실패 뒤 초점은 「공개 주소」 칸 — 오류가 거기에 이어져 읽힌다(성공하면 화면이 바뀌어 칸이 없다).
+    focusSettled(slugRef.current, formRef.current)
   }
 
   if (expired) {
@@ -72,7 +78,7 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   }
 
   return (
-    <form className="space-y-4 text-sm leading-relaxed" data-testid="tenant-onboarding" onSubmit={submit}>
+    <form ref={formRef} className="space-y-4 text-sm leading-relaxed" data-testid="tenant-onboarding" onSubmit={submit}>
       {intro ? intro(who) : (
         <p className="text-muted-foreground">
           {who ? `${who}님, ` : ''}아직 속한 조직이 없습니다. 조직을 만들면 관리자로 바로 시작합니다.
@@ -88,14 +94,15 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
         <Label htmlFor="org-slug">공개 주소</Label>
         <div className="flex min-w-0 items-center rounded-md border border-input bg-background focus-within:ring-1 focus-within:ring-ring">
           <span className="shrink-0 pl-3 text-xs text-muted-foreground">/chatbot/</span>
-          <input id="org-slug" value={slug} maxLength={63} required
+          <input id="org-slug" ref={slugRef} value={slug} maxLength={63} required
+            aria-invalid={error ? true : undefined} aria-describedby={error ? 'org-error' : undefined}
             className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-none"
             onChange={(e) => { setSlugTouched(true); setSlug(e.target.value) }} placeholder="morae" />
         </div>
         <p className="text-xs text-muted-foreground">손님이 챗봇을 여는 주소입니다. 한글·영문·숫자와 하이픈(-)을 쓸 수 있어요.</p>
       </div>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <Button type="submit" className="w-full" disabled={busy || !name.trim() || !slug.trim()}>
+      {error && <p id="org-error" role="alert" className="text-destructive">{error}</p>}
+      <Button type="submit" className="w-full" disabled={!name.trim() || !slug.trim()} aria-disabled={busy || undefined}>
         {busy ? '만드는 중…' : submitLabel}
       </Button>
       {ACCOUNT_URL && (

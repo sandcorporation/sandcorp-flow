@@ -21,6 +21,7 @@ import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
+import { focusSettled } from '../lib/focus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
 const WEEKDAYS: [string, string][] = [
@@ -84,6 +85,10 @@ export default function ConfigTab() {
   const [oneShotKey, setOneShotKey] = useState('')
   const [oneShotError, setOneShotError] = useState('')
   const [oneShotBusy, setOneShotBusy] = useState(false)
+  const oneShotKeyRef = useRef<HTMLInputElement>(null)
+  const oneShotCardRef = useRef<HTMLDivElement>(null)
+  const [slugError, setSlugError] = useState('')
+  const [resetError, setResetError] = useState('')
   const [showProviderAdvanced, setShowProviderAdvanced] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [scopeError, setScopeError] = useState('')
@@ -123,6 +128,7 @@ export default function ConfigTab() {
   }
   // OpenAI 키 1개로 3종(LLM·Embedding·OCR)을 기본값으로 한 번에 설정한다(한방).
   const handleQuickSetup = async () => {
+    if (oneShotBusy) return // 처리 중 단추는 disabled 가 아니라 aria-disabled — 초점이 body 로 빠지지 않게(#495)
     setOneShotError(''); setOneShotBusy(true)
     try {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
@@ -133,13 +139,15 @@ export default function ConfigTab() {
       setOneShotError(e instanceof HttpError && e.status === 400 ? '설정 실패 — OpenAI API 키를 확인하세요.' : `설정 실패 — ${failureMessage(e, ACTION_FAILED)}`)
     }
     finally { setOneShotBusy(false) }
+    focusSettled(oneShotKeyRef.current, oneShotCardRef.current) // 성공하면 카드가 사라져 ref 가 비어 있다 — 실패 때만 키 칸으로
   }
   const handleSaveSlug = async () => {
+    setSlugError('')
     try {
       await updateTenantSlug(slug)
       setSlugSaved(true)
       setTimeout(() => setSlugSaved(false), 2000)
-    } catch (e) { alert(failureMessage(e, ACTION_FAILED)) } // 400 은 api.ts 가 이유를 말하는 Error 로 바꿔 준다 — 그 밖은 일반 문구
+    } catch (e) { setSlugError(failureMessage(e, ACTION_FAILED)) } // 400 은 api.ts 가 이유를 말하는 Error 로 바꿔 준다 — 그 밖은 일반 문구
   }
 
   const loadConfig = async () => {
@@ -175,12 +183,13 @@ export default function ConfigTab() {
   }
   const handleResetKey = async () => {
     if (!resetConfirm) { setResetConfirm(true); return }
+    setResetError('')
     try {
       const data = await resetTenantKey()
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
       setResetConfirm(false)
-    } catch (e) { alert(`재발급에 실패했습니다. ${failureMessage(e, ACTION_FAILED)}`); setResetConfirm(false) }
+    } catch (e) { setResetError(`재발급에 실패했습니다. ${failureMessage(e, ACTION_FAILED)}`); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {
@@ -286,15 +295,16 @@ export default function ConfigTab() {
           {!isAdmin && <p className="text-sm text-muted-foreground">AI 제공자 키·주소·모델은 관리자만 바꿀 수 있습니다.</p>}
           {/* 미설정 → OpenAI 한방 카드 */}
           {isUnset && (
-            <div className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
+            <div ref={oneShotCardRef} className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
               <div>
                 <h3 className="text-sm font-semibold">빠른 시작 — OpenAI 키로 한 번에 설정</h3>
                 <p className="text-xs text-muted-foreground">OpenAI API 키 하나면 챗·문서검색·이미지OCR이 모두 켜집니다. {config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</p>
               </div>
-              <Input type="password" aria-label="OpenAI API Key" value={oneShotKey}
+              <Input ref={oneShotKeyRef} type="password" aria-label="OpenAI API Key" value={oneShotKey}
+                aria-invalid={oneShotError ? true : undefined} aria-describedby={oneShotError ? 'oneshot-error' : undefined}
                 onChange={e => setOneShotKey(e.target.value)} placeholder="sk-..." />
-              {oneShotError && <p role="alert" className={errorCls}>{oneShotError}</p>}
-              <Button type="button" disabled={oneShotBusy || !oneShotKey.trim()} onClick={handleQuickSetup}>
+              {oneShotError && <p id="oneshot-error" role="alert" className={errorCls}>{oneShotError}</p>}
+              <Button type="button" disabled={!oneShotKey.trim()} aria-disabled={oneShotBusy || undefined} onClick={handleQuickSetup}>
                 {oneShotBusy ? '설정 중…' : '시작하기'}
               </Button>
             </div>
@@ -589,10 +599,12 @@ export default function ConfigTab() {
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">/chatbot/</span>
                   <Input aria-label="조직 Slug" className="w-64 min-w-0" value={slug} onChange={e => setSlug(e.target.value)}
+                    aria-invalid={slugError ? true : undefined} aria-describedby={slugError ? 'slug-error' : undefined}
                     placeholder="우리가게 · abc-shop" />
                   <span className="shrink-0 text-sm text-muted-foreground">/</span>
                   <Button size="sm" variant="outline" className="shrink-0" onClick={handleSaveSlug}>{slugSaved ? '✓ 저장됨' : 'Slug 저장'}</Button>
                 </div>
+                {slugError && <p id="slug-error" role="alert" className={errorCls}>{slugError}</p>}
                 <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 기존 사이트에 붙이기 URL이 끊깁니다.</p>
               </>
             ) : (
@@ -656,6 +668,7 @@ export default function ConfigTab() {
                 {resetConfirm && <Button size="sm" variant="ghost" onClick={() => setResetConfirm(false)}>취소</Button>}
               </div>
             )}
+            {resetError && <p role="alert" className={errorCls}>{resetError}</p>}
           </div>
           )}
         </div>
