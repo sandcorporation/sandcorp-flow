@@ -99,7 +99,7 @@ export const nodeDomId = (id: string) => `flow-node-${id}`
 /** 맞춤 보기가 내려가는 가장 작은 배율. 노드 카드 글자(13.5px 안팎)가 10px 아래로 줄지 않게 한다. */
 const FIT_MIN_ZOOM = 0.75
 /** 처음 열 때만은 단계가 다 보이도록 더 줄여 맞춘다(#577) — 오른쪽이 잘린 채 시작하지 않게. 「전체 보기」 단추는 읽히는 배율(FIT_MIN_ZOOM)을 지킨다. */
-const OPEN_MIN_ZOOM = 0.5
+const OPEN_MIN_ZOOM = 0.2
 
 export type FlowCanvasProps = {
   graph: FlowGraph

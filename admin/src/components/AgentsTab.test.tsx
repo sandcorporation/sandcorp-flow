@@ -50,7 +50,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     render(<AgentsTab />)
     await screen.findByText('bob@example.com')
-    expect(screen.getByRole('button', { name: '초대 링크 안내' })).toHaveAccessibleDescription('링크는 7일 동안, 한 사람만 쓸 수 있습니다.')
+    expect(screen.getByRole('button', { name: '유효 기간 안내' })).toHaveAccessibleDescription('링크는 7일 동안, 한 사람만 쓸 수 있습니다.')
   })
 
   it('행 단추 이름에 누구 것인지가 들어 있다 — 「<이름> 관리자로 바꾸기」·「<이름> 내보내기」(#573)', async () => {
