@@ -124,3 +124,71 @@ def test_withdrawing_twice_keeps_one_row_and_restarts_the_clock():
 
     [row] = TrialWithdrawal.objects.all()
     assert timezone.now() - row.created_at < timedelta(days=1)
+
+
+# ── 전용 해시 키와 교체, 별칭(#630) ─────────────────────────────────────────
+
+
+def _withdraw_after_free_turns(sub: str, email: str) -> None:
+    _first_org_turns(_signup(sub, email), f"shop-{sub}".lower().replace("_", "-"))
+    forget_user(ISS, sub)
+
+
+@pytest.mark.django_db
+def test_history_written_with_the_dedicated_key_survives_a_server_secret_change(settings):
+    settings.TRIAL_HISTORY_KEYS = ["history-key-1"]
+    _withdraw_after_free_turns("m_K1", "key@example.com")
+
+    settings.SECRET_KEY = "another-server-secret"
+
+    assert trial_history.already_received(_signup("m_K2", "key@example.com"))
+
+
+@pytest.mark.django_db
+def test_history_written_before_the_dedicated_key_is_still_found(settings):
+    settings.TRIAL_HISTORY_KEYS = []
+    _withdraw_after_free_turns("m_L1", "legacy@example.com")
+
+    settings.TRIAL_HISTORY_KEYS = ["history-key-1"]
+
+    assert _first_org_turns(_signup("m_L2", "legacy@example.com"), "legacy-after") == 0
+
+
+@pytest.mark.django_db
+def test_rotation_looks_up_old_keys_within_the_year_only(settings):
+    settings.TRIAL_HISTORY_KEYS = ["history-key-1"]
+    _withdraw_after_free_turns("m_R1", "rotate@example.com")
+    settings.TRIAL_HISTORY_KEYS = ["history-key-2", "history-key-1"]  # 새 키가 앞(쓰기), 옛 키는 남긴다
+    returned = _signup("m_R2", "rotate@example.com")
+
+    assert trial_history.already_received(returned)
+    TrialWithdrawal.objects.update(created_at=timezone.now() - trial_history.RETENTION + timedelta(days=1))
+    assert trial_history.already_received(returned)
+    TrialWithdrawal.objects.update(created_at=timezone.now() - trial_history.RETENTION - timedelta(days=1))
+    assert not trial_history.already_received(returned)
+
+
+@pytest.mark.django_db
+def test_withdrawing_again_after_rotation_moves_the_record_to_the_new_key(settings):
+    settings.TRIAL_HISTORY_KEYS = ["history-key-1"]
+    _withdraw_after_free_turns("m_M1", "move@example.com")
+    settings.TRIAL_HISTORY_KEYS = ["history-key-2", "history-key-1"]
+    second = _signup("m_M2", "move@example.com")
+    User.objects.filter(pk=second.pk).update(trial_granted_at=timezone.now())
+    forget_user(ISS, "m_M2")
+
+    settings.TRIAL_HISTORY_KEYS = ["history-key-2"]  # 한 번 다시 남은 이력은 옛 키를 빼도 찾는다
+
+    assert TrialWithdrawal.objects.count() == 1
+    assert trial_history.already_received(_signup("m_M3", "move@example.com"))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "alias", ["first.last+shop@example.com", "firstlast@example.com", "first.last@googlemail.com"]
+)
+def test_aliases_are_not_guessed_to_be_the_same_mailbox(alias):
+    """검증된 이메일 문자열 그대로 본다 — `+`·점·공급자 별칭 도메인을 같은 메일함으로 추측하지 않는다."""
+    _withdraw_after_free_turns("m_AL1", "first.last@example.com")
+
+    assert not trial_history.already_received(_signup("m_AL2", alias))

@@ -400,6 +400,11 @@
       },
       "DeployRequestOut": {
         "properties": {
+          "approver_shortage": {
+            "default": false,
+            "title": "Approver Shortage",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2388,6 +2393,11 @@
             "title": "Brand Name",
             "type": "string"
           },
+          "deploy_approver_shortage": {
+            "default": false,
+            "title": "Deploy Approver Shortage",
+            "type": "boolean"
+          },
           "deploy_requires_approval": {
             "default": false,
             "title": "Deploy Requires Approval",
@@ -3230,6 +3240,22 @@
       },
       "VisitorOut": {
         "properties": {
+          "first_message": {
+            "default": "",
+            "title": "First Message",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
           "visitor_id": {
             "title": "Visitor Id",
             "type": "string"

@@ -135,6 +135,8 @@ def takeover_session(request, session_id: str):
 
 class VisitorOut(Schema):
     visitor_id: str
+    first_seen_at: str | None = None  # 첫 방문(가장 이른 대화의 시작)
+    first_message: str = ""  # 손님의 첫 말 앞부분 — 말이 없었으면 ""
 
 
 class VisitorSessionOut(Schema):
@@ -245,7 +247,10 @@ def get_session_decision_traces(request, session_id: str):
 @memory_router.get("/", response=List[VisitorOut])
 def list_visitors(request, search: Optional[str] = None):
     tenant = request.auth.tenant
-    return [{"visitor_id": vid} for vid in services.visitor_ids(tenant.id, search)]
+    return [
+        {"visitor_id": v.visitor_id, "first_seen_at": v.first_seen_at.isoformat(), "first_message": v.first_message}
+        for v in services.visitor_summaries(tenant.id, search)
+    ]
 
 
 class MemoryOut(Schema):

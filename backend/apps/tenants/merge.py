@@ -24,6 +24,7 @@ from typing import Literal
 from django.conf import settings
 from django.db import models, transaction
 
+from apps.tenants.members import lock_orgs
 from apps.tenants.models import Membership, Operator, RefreshToken, User
 from apps.tenants.refresh_tokens import revoke_memberships
 
@@ -107,6 +108,7 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
             source.save(update_fields=["sub", "acct", "updated_at"])
         return report
 
+    lock_orgs(source_memberships.values_list("tenant_id", flat=True))  # 겹치는 멤버십이 지워지면 관리자가 줄 수 있다(#627)
     source_operator = Operator.objects.filter(user=source).first()
     if source_operator is not None and Operator.objects.filter(user=target).exists():
         return MergeReport("refused_both_operators", dry_run=dry_run)

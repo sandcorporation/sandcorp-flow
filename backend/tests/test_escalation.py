@@ -516,3 +516,19 @@ def test_close_publishes_hitl_closed_to_visitor_not_hitl_end(client, tenant_with
     assert data is not None, "hitl_closed 이벤트가 Redis에 발행되지 않았습니다"
     assert data["type"] == "hitl_closed"
 
+
+
+@pytest.mark.django_db
+def test_member_role_never_sees_claimers_email(client, tenant_with_key, tenant_member_token):
+    """이름 없는 맡은 사람의 이메일은 팀원에게 계정 꼬리표로(#626)."""
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    esc = _make_escalation(_make_session(tenant, is_hitl=True))
+    _claim_by(esc, make_membership(tenant, "admin", sub="m_0000000000000000000ABCDEF", email="who@example.com"))
+
+    _agent_client(client, tenant_member_token)
+    body = client.get("/api/tenant/escalations/")
+
+    assert "who@example.com" not in body.content.decode()
+    assert next(e for e in body.json() if e["id"] == str(esc.id))["claimed_by_name"] == "계정 …ABCDEF"

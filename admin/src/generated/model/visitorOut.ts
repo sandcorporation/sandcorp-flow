@@ -4,7 +4,10 @@
  * Sandcorp Flow API
  * OpenAPI spec version: 1.0.0
  */
+import type { VisitorOutFirstSeenAt } from './visitorOutFirstSeenAt';
 
 export interface VisitorOut {
+  first_message?: string;
+  first_seen_at?: VisitorOutFirstSeenAt;
   visitor_id: string;
 }

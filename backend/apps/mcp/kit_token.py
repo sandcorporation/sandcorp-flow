@@ -121,7 +121,7 @@ def _insufficient_base_scope(request: HttpRequest, denied: HttpResponse) -> Http
         kit_error(
             _request_id(request),
             FORBIDDEN,
-            f"insufficient_scope: 이 연결에는 {BASE_SCOPE} 스코프가 필요합니다. 다시 연결해 읽기 권한을 허용해 주세요.",
+            f"이 연결에는 {BASE_SCOPE} 스코프가 필요합니다. 다시 연결해 읽기 권한을 허용해 주세요.",
             {"error": "insufficient_scope", "scope": BASE_SCOPE},
         ),
         status=403,
