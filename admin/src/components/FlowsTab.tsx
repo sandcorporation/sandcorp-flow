@@ -15,9 +15,10 @@ import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { useLoad } from '../lib/useLoad'
+import { formatDateTime } from '../lib/dateFormat'
 import LoadError from './LoadError'
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
+const fmt = formatDateTime
 
 /** 흐름 목록 + 새 흐름 + 보관. 쓰기(만들기·보관)는 flow.edit 가 있는 Admin 만 보인다. */
 export default function FlowsTab() {

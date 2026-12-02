@@ -1,4 +1,5 @@
 import { useState, ReactNode } from 'react'
+import { formatDateTime } from '@/lib/dateFormat'
 import { useParams, useNavigate } from 'react-router-dom'
 import { listVisitors, listVisitorSessions, listMemories, updateMemory, deleteMemory } from '../api'
 import type { VisitorOut, VisitorSessionOut, MemoryOut } from '../generated/model'
@@ -72,7 +73,7 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
             {sess.is_hitl && <Badge variant="secondary" className="bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">HITL</Badge>}
           </div>
           <div className="mt-0.5 text-xs text-muted-foreground">
-            <span data-testid="flow-name">{sess.flow_name ?? '—'}</span> · {new Date(sess.created_at).toLocaleString()}
+            <span data-testid="flow-name">{sess.flow_name ?? '—'}</span> · {formatDateTime(sess.created_at)}
           </div>
         </button>
       ))}

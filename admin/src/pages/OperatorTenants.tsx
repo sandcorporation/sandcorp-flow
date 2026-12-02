@@ -1,4 +1,5 @@
 import { useState, FormEvent } from 'react'
+import { formatDate } from '@/lib/dateFormat'
 import { listTenants, createTenant, suspendTenant, deleteTenant, operatorAdminInvite } from '../api'
 import type { TenantOut } from '../generated/model'
 import { tenantMark } from '@/lib/tenantMark'
@@ -114,7 +115,7 @@ export default function OperatorTenants() {
                 <TableCell><Badge className="whitespace-nowrap" variant={t.is_active ? 'success' : 'destructive'}>{t.is_active ? '활성' : '정지'}</Badge>
                   {ownerless(t) && <Badge variant="warning" className="mt-1 whitespace-nowrap sm:ml-1 sm:mt-0">주인 없음</Badge>}
                 </TableCell>
-                <TableCell className="hidden sm:table-cell">{t.created_at ? new Date(t.created_at).toLocaleDateString('ko') : '-'}</TableCell>
+                <TableCell className="hidden sm:table-cell">{formatDate(t.created_at) || '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
                   {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleInvite(t))}>Admin 초대 링크 만들기</Button>}
                   {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} onClick={() => runRow(t.id, () => handleSuspend(t))}>정지</Button>}

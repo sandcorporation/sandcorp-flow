@@ -5,6 +5,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useAppTheme } from '../hooks/useAppTheme'
+import { FLOW_ARIA_LABELS } from '@/lib/flowAriaLabels'
 import { nodeBadge, type NodeBadge } from '@/lib/nodeBadge'
 import { liveEdgeKeys, type LiveRun, type LiveStatus } from '@/lib/liveRun'
 import {
@@ -342,6 +343,7 @@ function Inner(p: FlowCanvasProps) {
         onInit={() => { if (fitOnMount.current) setTimeout(fit, 50) }}
         minZoom={0.1}
         colorMode={theme}
+        ariaLabelConfig={FLOW_ARIA_LABELS}
       >
         <Background variant={BackgroundVariant.Lines} gap={24} color="hsl(var(--flow-grid))" />
         <Controls showInteractive={false} />

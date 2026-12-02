@@ -1,4 +1,5 @@
 import { scrollLogToBottom } from '@/lib/scroll'
+import { formatDateTime } from '@/lib/dateFormat'
 import { useState, useEffect, useRef, useMemo, Fragment } from 'react'
 import { getSessionMessages, getSessionCheckpoint, getSessionRetrievals, type RetrievalTurn } from '../api'
 import type { SessionMessageOut } from '../generated/model'
@@ -81,7 +82,7 @@ export function ChatHistory({ messages, retrievals }: { messages: SessionMessage
             <div className={cn('max-w-[75%] break-words rounded-lg px-3 py-2 text-sm leading-relaxed', m.role === 'assistant' ? '' : 'whitespace-pre-wrap', ROLE_BUBBLE[m.role] || 'self-start bg-muted')}>
               {m.role === 'assistant' ? <Markdown>{m.content}</Markdown> : m.content}
             </div>
-            {m.created_at && <span className="mt-0.5 text-[10px] text-muted-foreground">{new Date(m.created_at).toLocaleString()}</span>}
+            {m.created_at && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatDateTime(m.created_at)}</span>}
           </div>
           {turnByIdx[i] && <TurnTrace turn={turnByIdx[i]} />}
         </Fragment>

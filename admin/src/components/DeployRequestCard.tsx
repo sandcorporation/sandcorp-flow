@@ -4,8 +4,9 @@ import type { DeployRequestOut } from '../generated/model'
 import { HttpError } from '../mutator'
 import { approveState, isMyRequest, type Viewer } from '@/lib/deploy'
 import { Button } from './ui/button'
+import { formatDateTime } from '@/lib/dateFormat'
 
-export const fmtTime = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+export const fmtTime = formatDateTime
 
 export type Me = Viewer | null
 

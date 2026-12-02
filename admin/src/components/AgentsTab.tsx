@@ -11,6 +11,7 @@ import { useAgentRole } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
+import { formatDateTime } from '../lib/dateFormat'
 import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
@@ -20,10 +21,7 @@ const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원
 type Invite = { id: string; role: string; expires_at: string; created_at: string }
 type CreatedInvite = Invite & { url: string }
 
-function formatExpiry(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
+const formatExpiry = formatDateTime
 
 // 이름 → 이메일 → sub 끝 6자리 순으로 보여 준다(이름·이메일은 sandcorp-auth에서 받은 캐시다).
 function memberLabel(m: MemberOut): string {

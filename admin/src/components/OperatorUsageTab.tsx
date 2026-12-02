@@ -47,7 +47,7 @@ export default function OperatorUsageTab() {
             </CardContent>
           </Card>
 
-          <CostTotal label="전체 테넌트 총 비용(USD)" cost={data.cost_usd} unpriced={data.unpriced_models} requests={data.unpriced_requests} />
+          <CostTotal label="전체 테넌트 총 비용(달러)" cost={data.cost_usd} unpriced={data.unpriced_models} requests={data.unpriced_requests} />
 
           <Card>
             <CardContent className="space-y-4 pt-6">
