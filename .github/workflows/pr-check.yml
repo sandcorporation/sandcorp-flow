@@ -57,6 +57,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}  # 이 저장소 이슈를 읽기만 한다 — 저장소 secret 이 아니다
           WAIVER_ISSUES: require
 
+  split-lint:
+    name: 시험 쪼개기 금지 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 공개 저장소 dev-kit 의 검사기를 커밋 sha 로 고정해 받는다(#590) — matrix 샤드·xdist·--shard 를 잡는다(#561).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: farrar142/dev-kit
+          ref: 82a02d7946a787aed510433b2ab84f8baeab3cf6
+          path: .dev-kit
+          sparse-checkout: ops-shared
+          persist-credentials: false
+      - run: python3 .dev-kit/ops-shared/split-lint.py .
+
   vitest:
     name: ③ admin·widget vitest + widget typecheck
     runs-on: ubuntu-latest
