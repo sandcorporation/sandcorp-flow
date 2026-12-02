@@ -1,4 +1,4 @@
-import { useState, ReactNode } from 'react'
+import { useEffect, useRef, useState, ReactNode, type RefObject } from 'react'
 import { formatDateTime } from '@/lib/dateFormat'
 import { useParams, useNavigate } from 'react-router-dom'
 import { listVisitors, listVisitorSessions, listMemories, updateMemory, deleteMemory } from '../api'
@@ -16,8 +16,11 @@ import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
 import { visitorListName } from '../lib/visitorLabel'
+import { focusSettled } from '../lib/focus'
+import { useIsNarrow } from '../lib/useIsNarrow'
 
-function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
+/** 목록 검색의 상태와 결과. 좁은 화면에서 상세를 다녀와도 남게 탭이 들고 있는다(#638). */
+function useVisitorSearch() {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   // 실패를 「손님 없음」으로 보이지 않는다(#412). 같은 말로 다시 검색해도 다시 받는다.
@@ -25,11 +28,23 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
     const data = await listVisitors(query || undefined)
     return Array.isArray(data) ? data : []
   }, [query])
-  const visitors = list.data ?? []
   const load = (q: string) => (q === query ? void list.reload() : setQuery(q))
+  return { search, setSearch, load, list }
+}
+
+function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
+  found: ReturnType<typeof useVisitorSearch>
+  selectedId: string | null
+  onSelect: (id: string) => void
+  narrow: boolean
+  hidden: boolean
+  rootRef: RefObject<HTMLDivElement>
+}) {
+  const { search, setSearch, load, list } = found
+  const visitors = list.data ?? []
 
   return (
-    <div className="w-56 flex-shrink-0 border-r border-border pr-4">
+    <div ref={rootRef} hidden={hidden} className={narrow ? 'min-w-0 flex-1' : 'w-56 flex-shrink-0 border-r border-border pr-4'}>
       <div className="mb-3 flex gap-1.5">
         <Input aria-label="손님 ID 검색" className="h-8 flex-1 text-xs" placeholder="ID 검색" value={search}
           onChange={e => setSearch(e.target.value)}
@@ -40,15 +55,26 @@ function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSe
       {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
       {list.data?.length === 0 && <p className="text-xs text-muted-foreground">손님 없음</p>}
       {visitors.map(v => (
-        <button key={v.visitor_id} title={v.visitor_id} onClick={() => onSelect(v.visitor_id)}
+        <button key={v.visitor_id} title={v.visitor_id} data-visitor={v.visitor_id} aria-current={selectedId === v.visitor_id ? 'true' : undefined} onClick={() => onSelect(v.visitor_id)}
           className={cn(
             'mb-1 block w-full break-all rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent',
             selectedId === v.visitor_id && 'bg-accent font-medium',
           )}>
-          {visitorListName(v.visitor_id)}
+          <span className="block">{visitorListName(v.visitor_id)}</span>
+          <VisitorFacts visitor={v} />
         </button>
       ))}
     </div>
+  )
+}
+
+/** 첫 방문 시각·첫 말 — 이름이 비슷한 익명 손님을 가른다(#638). */
+function VisitorFacts({ visitor }: { visitor: VisitorOut }) {
+  return (
+    <>
+      {visitor.first_seen_at && <span className="block text-xs font-normal text-muted-foreground">첫 방문 {formatDateTime(visitor.first_seen_at)}</span>}
+      {visitor.first_message && <span className="line-clamp-2 break-words text-xs font-normal text-muted-foreground">첫 말 「{visitor.first_message}」</span>}
+    </>
   )
 }
 
@@ -164,21 +190,45 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 // 자원 라우트(ADR-0017): /tenant/visitors(:visitorId?) — visitor 선택이 URL을 바꾼다.
 // 세션 선택은 /tenant/sessions/:sessionId로 이동(SessionDetailPage).
+// 좁은 화면은 목록과 상세 가운데 하나만 보인다(#638) — 열면 상세 제목, 돌아오면 그 손님 줄에 초점.
 export default function VisitorsTab() {
   const { visitorId } = useParams<{ visitorId?: string }>()
   const navigate = useNavigate()
+  const narrow = useIsNarrow()
+  const found = useVisitorSearch()
+  const selected = found.list.data?.find(v => v.visitor_id === visitorId)
+  const listRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLHeadingElement>(null)
+  const returnTo = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!narrow) return
+    if (visitorId) {
+      returnTo.current = visitorId
+      focusSettled(headRef.current, listRef.current)
+      return
+    }
+    const row = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-visitor]') ?? [])].find(el => el.dataset.visitor === returnTo.current)
+    if (row && focusSettled(row, detailRef.current)) returnTo.current = null
+  }, [narrow, visitorId, found.list.data])
 
   return (
     <>
       <ScreenTitle>{SCREEN.visitors}</ScreenTitle>
     <div className="flex min-h-[500px] gap-6">
-      <VisitorList selectedId={visitorId ?? null} onSelect={id => navigate(`/tenant/visitors/${id}`)} />
-      <div className="min-w-0 flex-1">
+      <VisitorList found={found} selectedId={visitorId ?? null} onSelect={id => navigate(`/tenant/visitors/${id}`)} narrow={narrow} hidden={narrow && !!visitorId} rootRef={listRef} />
+      {(!narrow || visitorId) && (
+      <div ref={detailRef} className="min-w-0 flex-1">
         {!visitorId ? (
           <p className="pt-10 text-center text-sm text-muted-foreground">왼쪽에서 손님을 선택하세요</p>
         ) : (
           <div>
-            <h4 className="mb-3 break-all text-sm font-semibold" title={visitorId}>{visitorListName(visitorId)}</h4>
+            {narrow && <Button size="sm" variant="ghost" className="mb-2" onClick={() => navigate('/tenant/visitors')}><span aria-hidden="true" className="mr-1">←</span>손님 목록</Button>}
+            <div className="mb-3">
+              <h4 ref={headRef} tabIndex={-1} className="break-all text-sm font-semibold outline-none" title={visitorId}>{visitorListName(visitorId)}</h4>
+              {selected && <VisitorFacts visitor={selected} />}
+            </div>
             <Section title="대화">
               <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
             </Section>
@@ -189,6 +239,7 @@ export default function VisitorsTab() {
           </div>
         )}
       </div>
+      )}
     </div>
     </>
   )

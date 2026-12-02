@@ -12,7 +12,7 @@ import TryShell from '../components/TryShell'
 import { Button } from '../components/ui/button'
 
 /**
- * 「이 흐름으로 가입」(#42): 고객 로그인(sandcorp-auth) 뒤 옮기기 화면(/try/claim)으로 돌아와 사본을 내 테넌트로 옮긴다.
+ * 「흐름 가져오기」(#42): 고객 로그인(sandcorp-auth) 뒤 옮기기 화면(/try/claim)으로 돌아와 사본을 내 테넌트로 옮긴다.
  * 세션이 아직 없으면(#195) 중간 페이지(/try/signup, #198)로 간다 — 거기서 세션을 만든 뒤 로그인으로 넘어간다.
  * 임베드는 새 탭을 동기적으로 열어야 하므로(비동기 뒤 window.open 은 팝업 차단) 링크 자체가 중간 페이지를 가리킨다.
  */
@@ -34,8 +34,8 @@ function SignupLink({ template, ensureSession }: { template?: string; ensureSess
     <>
       <Button asChild variant="head" size="sm">
         {template
-          ? <Link to={`/try/signup?template=${encodeURIComponent(shortTemplate(template))}`} className={cls} onClick={onClick} {...outboundProps(embed)}>이 흐름으로 가입</Link>
-          : <a href={claimLoginUrl()} className={cls} {...outboundProps(embed)}>이 흐름으로 가입</a>}
+          ? <Link to={`/try/signup?template=${encodeURIComponent(shortTemplate(template))}`} className={cls} onClick={onClick} {...outboundProps(embed)}>흐름 가져오기</Link>
+          : <a href={claimLoginUrl()} className={cls} {...outboundProps(embed)}>흐름 가져오기</a>}
       </Button>
       {error && <span role="alert" className="hmi-label !text-head-foreground">{error}</span>}
     </>

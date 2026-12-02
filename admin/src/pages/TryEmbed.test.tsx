@@ -72,11 +72,11 @@ describe('사이트에 붙이기 — 템플릿 고르기', () => {
 })
 
 describe('사이트에 붙이기 — 체험 편집기', () => {
-  it('SPA 이동으로 쿼리가 사라져도 사이트에 붙이기가 이어진다: 머리줄 없음, 「이 흐름으로 가입」은 새 탭', async () => {
+  it('SPA 이동으로 쿼리가 사라져도 사이트에 붙이기가 이어진다: 머리줄 없음, 「흐름 가져오기」는 새 탭', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderAt('/try?embed=1')
     await userEvent.click(await screen.findByRole('link', { name: /이어서 체험하기/ }))
-    const signup = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    const signup = await screen.findByRole('link', { name: '흐름 가져오기' })
     expect(screen.getByTestId('where')).toHaveTextContent('/try/flow/f1')
     expect(screen.getByTestId('where')).not.toHaveTextContent('embed')
     expect(screen.queryByRole('banner')).toBeNull()
@@ -85,10 +85,10 @@ describe('사이트에 붙이기 — 체험 편집기', () => {
     expect(await screen.findByText(/남은 대화 18번/)).toBeInTheDocument()
   })
 
-  it('사이트에 붙이기가 아니면 「이 흐름으로 가입」은 같은 탭이고 머리줄이 있다', async () => {
+  it('사이트에 붙이기가 아니면 「흐름 가져오기」는 같은 탭이고 머리줄이 있다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderAt('/try/flow/f1')
-    const signup = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    const signup = await screen.findByRole('link', { name: '흐름 가져오기' })
     expect(signup).not.toHaveAttribute('target')
     expect(screen.getByRole('banner')).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import {
   listSecrets, putSecret, deleteSecret, listAllowedDomains, addAllowedDomain, deleteAllowedDomain,
 } from '../api'
@@ -9,7 +9,7 @@ import { useRowBusy } from '../lib/useRowBusy'
 import LoadError from './LoadError'
 import InfoTip from './InfoTip'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
-import { SettingsFormsContext, useAnnounceForm, useClearOnOtherForm } from '../lib/settingsForms'
+import { SettingsFormsContext, useAnnounceForm, useClearOnOtherForm, useSettingsForms } from '../lib/settingsForms'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
@@ -34,10 +34,10 @@ export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => { void fetchDomains(); void fetchSecrets() }, [fetchDomains, fetchSecrets])
   const retry = () => { if (errors.domains) void fetchDomains(); if (errors.secrets) void fetchSecrets() }
   const loadError = errors.domains || errors.secrets
-  const [forms, setForms] = useState({ last: '', tick: 0 })
-  const announce = useCallback((form: string) => setForms((x) => ({ last: form, tick: x.tick + 1 })), [])
+  const outer = useContext(SettingsFormsContext)
+  const own = useSettingsForms() // 설정 화면 밖에서 홀로 그릴 때만 쓴다
   return (
-    <SettingsFormsContext.Provider value={{ ...forms, announce }}>
+    <SettingsFormsContext.Provider value={outer ?? own}>
     <div className="space-y-8">
       {loadError && <LoadError message={loadError} onRetry={retry} />}
       <DomainsPart isAdmin={isAdmin} items={domains} reload={fetchDomains} />

@@ -17,9 +17,9 @@ import { useConfirm } from './ConfirmDialog'
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'success' | 'destructive'> = {
   pending: 'secondary', processing: 'default', ready: 'success', failed: 'destructive',
 }
-const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing: '처리 중', ready: '사용 가능', failed: '실패' }
-// 지식그래프 상태: 정리 중(저절로 도는 동안)에는 단추가 없다. 이 코드에는 문서를 올린 뒤 저절로 다시 정리하는 길이 없어, 「정리 필요」일 때만 손으로 누른다.
-const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '정리 필요', rebuilding: '정리 중…' }
+const STATUS_LABEL: Record<string, string> = { pending: '대기 중', processing: '처리 중', ready: '검색 가능', failed: '실패' }
+// 문서 줄의 「검색 가능」과 문서 전체를 아우르는 요약(지식그래프)의 상태는 따로다(#640). 갱신 중에는 단추가 없다 — 저절로 갱신하는 길이 없어 「갱신 필요」일 때만 손으로 누른다.
+const FRESHNESS_LABEL: Record<string, string> = { fresh: '최신', stale: '갱신 필요', rebuilding: '갱신 중…' }
 const FRESHNESS_VARIANT: Record<string, 'success' | 'secondary' | 'default'> = { fresh: 'success', stale: 'secondary', rebuilding: 'default' }
 
 type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
@@ -31,7 +31,7 @@ export default function DocumentsTab() {
   // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
   const docList = useLoad<DocumentOut[]>(listDocuments, [])
   const docs = docList.data ?? []
-  // 막 올린 문서가 처리 중이면 문서 줄의 「처리 중」 하나만 보인다 — 지식 정리 상태·「다시 정리」는 처리가 끝난 뒤에, 정말 정리가 필요할 때만(#609).
+  // 막 올린 문서가 처리 중이면 문서 줄의 「처리 중」 하나만 보인다 — 전체 요약 상태·「요약 갱신」은 처리가 끝난 뒤에, 정말 갱신이 필요할 때만(#609).
   const settling = docs.some(d => d.status === 'pending' || d.status === 'processing')
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -61,7 +61,7 @@ export default function DocumentsTab() {
     if (graphFreshness && !settling) {
       const prev = seenGraph.current
       seenGraph.current = graphFreshness
-      if (prev !== null && prev !== graphFreshness) parts.push(`지식 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
+      if (prev !== null && prev !== graphFreshness) parts.push(`전체 요약 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
     }
     if (parts.length) setAnnounce(parts.join(', '))
   }, [docList.data, graphFreshness, settling])
@@ -78,7 +78,7 @@ export default function DocumentsTab() {
   }
 
   const handleRebuildGraph = async () => {
-    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식을 다시 정리하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(rebuildGraph, setActionError, { fallback: '전체 요약을 갱신하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setGraphFreshness('rebuilding')
     setTimeout(loadGraphStatus, 1500)
@@ -169,12 +169,12 @@ export default function DocumentsTab() {
         <InfoTip label="올릴 수 있는 형식">{DOCUMENT_KINDS}</InfoTip>
         {graphFreshness && !settling && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
-            <span className="text-xs text-muted-foreground">지식</span>
+            <span className="text-xs text-muted-foreground">전체 요약</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
             {graphFreshness === 'stale' && (
               <>
-                <InfoTip label="정리 필요란?">새 문서의 내용은 바로 검색에 쓰입니다. 「다시 정리」를 누르면 문서 전체를 아우르는 요약이 새로 만들어지고, AI 사용량이 듭니다.</InfoTip>
-                <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph}>다시 정리</Button>
+                <InfoTip label="요약 갱신이란?">검색 가능한 문서는 바로 답에 쓰입니다. 「요약 갱신」은 문서 전체를 아우르는 요약을 새로 만들며 AI 사용량이 듭니다.</InfoTip>
+                <Button size="sm" variant="outline" data-testid="rebuild-graph" onClick={handleRebuildGraph}>요약 갱신</Button>
               </>
             )}
           </span>

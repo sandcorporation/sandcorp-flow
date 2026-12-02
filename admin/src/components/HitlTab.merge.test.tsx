@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import HitlTab, { mergeMessages } from './HitlTab'
+import HitlTab, { mergeMessages, recentStart } from './HitlTab'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -104,5 +104,33 @@ describe('상담 콘솔 — 반복한 말(#507)', () => {
       await waitFor(() => expect(screen.getAllByText('확인했습니다')).toHaveLength(i + 1))
     }
     expect(within(screen.getByRole('article')).getAllByText('확인했습니다')).toHaveLength(2)
+  })
+})
+
+describe('최근 대화와 이전 대화(#642)', () => {
+  const m = (id: string, role: string, content: string) => ({ id, role, content })
+
+  it('recentStart 는 손님이 마지막에 잇달아 한 말의 첫 줄이다', () => {
+    expect(recentStart([m('1', 'user', 'a'), m('2', 'assistant', 'b'), m('3', 'user', 'c'), m('4', 'user', 'd'), m('5', 'assistant', 'e')])).toBe(2)
+    expect(recentStart([m('1', 'assistant', 'a')])).toBe(0)
+    expect(recentStart([m('1', 'user', 'a')])).toBe(0)
+    expect(recentStart([])).toBe(0)
+  })
+
+  it('앞 대화는 접혀 있고, 펼치면 모두 보이며 초점은 단추에 남는다', async () => {
+    messages = [m('1', 'user', '영업 시간이 언제예요'), m('2', 'assistant', '아홉 시부터예요'), m('3', 'user', '환불해 주세요')]
+    renderConsole()
+    const toggle = await screen.findByRole('button', { name: '이전 대화 2개' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(screen.getByRole('group', { name: '최근 대화' })).getByText('환불해 주세요')).toBeInTheDocument()
+    expect(screen.queryByText('영업 시간이 언제예요')).toBeNull()
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveFocus()
+    const earlier = screen.getByRole('group', { name: '이전 대화' })
+    expect(within(earlier).getByText('영업 시간이 언제예요')).toBeInTheDocument()
+    expect(within(earlier).getByText('아홉 시부터예요')).toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(screen.queryByText('영업 시간이 언제예요')).toBeNull()
   })
 })

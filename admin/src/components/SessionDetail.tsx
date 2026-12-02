@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import Markdown from './Markdown'
 import LoadError from './LoadError'
+import { focusSettled } from '@/lib/focus'
 import { useLoad } from '@/lib/useLoad'
 import { kindLabel } from '@/lib/flowGraph'
 
@@ -123,10 +124,14 @@ export default function SessionDetail({ sessionId, onBack, title = '대화' }: {
     return { messages: Array.isArray(messages) ? (messages as SessionMessageOut[]) : [], retrievals: retrievals ?? [] }
   }, [sessionId])
 
+  // 목록의 행을 눌러 도착하면 누른 칸이 사라져 초점이 body 로 빠진다 — 제목(h1)으로 둔다(#633).
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { focusSettled(titleRef.current, null) }, [sessionId])
+
   return (
     <div>
       <Button size="sm" variant="outline" className="mb-4" onClick={onBack}>← 뒤로</Button>
-      <h1 className="mb-3 break-all text-sm font-semibold">{title}</h1>
+      <h1 ref={titleRef} tabIndex={-1} className="mb-3 break-all text-sm font-semibold outline-none">{title}</h1>
 
       <div className="mb-4 flex gap-2 border-b border-border pb-2">
         {(['history', 'checkpoint'] as const).map(t => (

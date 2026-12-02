@@ -7,7 +7,7 @@ import { displayTitles, handleLabel, type FlowError, type FlowGraph } from '@/li
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { tryRefusal, type TryRefusal } from '@/lib/tryRefusal'
 import {
-  entryLabel, entryPricing, formatCost, formatTokens, notRunMessage, restoredTurns, sessionTotals, turnTotals, unpricedNote,
+  entryLabel, entryPricing, formatCost, formatTokens, notRunMessage, restoredTurns, sessionTotals, turnTotals,
   type SseEvent, type TestTurn, type Totals, type TraceEntry,
 } from '@/lib/testTrace'
 import { applyLiveEvent, emptyLiveRun, liveRunFromEntries, type LiveRun } from '@/lib/liveRun'
@@ -241,7 +241,6 @@ export function DecisionLog({ turns, graph, onFocus }: {
                 const rec = e.record as { reason?: unknown; input?: unknown; output?: unknown }
                 const internal = !graph.nodes.some((n) => n.id === e.node_id)
                 const found = foundOf(rec.output)
-                const note = pricing.partial || pricing.known === null ? unpricedNote(pricing.unpriced) : null
                 return (
                   <li key={i}>
                     <button type="button" disabled={internal} className="block w-full px-2 py-1.5 text-left hover:bg-raised disabled:cursor-default disabled:hover:bg-transparent" onClick={() => onFocus(t, e.node_id)}>
@@ -249,7 +248,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
                         <span className="font-semibold text-ink">{entryLabel(e, graph, titles)}</span>
                         <span className="text-muted-foreground">{handleLabel(e.handle)}</span>
                         <span className="ml-auto text-muted-foreground">{hasUsage && <span>{formatTokens(e.input_tokens, e.output_tokens)}</span>}</span>
-                        {hasUsage && <span title={note ?? undefined}>{formatCost(pricing.known, hasUsage, pricing.unpriced, pricing.partial)}</span>}
+                        {hasUsage && <span>{formatCost(pricing.known, hasUsage, pricing.unpriced, pricing.partial)}</span>}
                         <span className="text-muted-foreground">{e.duration_ms}ms</span>
                       </span>
                       {rec.reason !== undefined && <span className="mt-0.5 block break-words text-ink">{reasonText(rec.reason)}</span>}
@@ -287,7 +286,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
           </div>
         )
       })}
-      {ran.length > 0 && <p className="border-t border-ink pt-1.5 font-semibold">{`세션 합계 ${totalsLine(sessionTotals(ran))}`}</p>}
+      {ran.length > 0 && <p className="border-t border-ink pt-1.5 font-semibold">{`대화 합계 ${totalsLine(sessionTotals(ran))}`}</p>}
     </section>
   )
 }

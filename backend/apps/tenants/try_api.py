@@ -162,7 +162,7 @@ def try_session_get(request, response: HttpResponse):
 
 @try_router.get("/flows/{flow_id}/", response=FlowDetailOut)
 def try_flow_get(request, flow_id: str):
-    return flow_detail_body(_session(request).tenant_id, flow_id)
+    return flow_detail_body(_session(request).tenant_id, flow_id, viewer=None)
 
 
 @try_router.put("/flows/{flow_id}/draft/", response=DraftOut)

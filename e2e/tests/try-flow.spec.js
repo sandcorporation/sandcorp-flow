@@ -69,7 +69,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   const made = await sessionNow() // 첫 저장이 세션을 만들었다
   expect(made?.template).toBe('sandcorp_home')
   await expect(page.getByText(/남은 대화 \d+번/)).toBeVisible()
-  await expect(page.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', /then=try_claim/)
+  await expect(page.getByRole('link', { name: '흐름 가져오기' })).toHaveAttribute('href', /then=try_claim/)
   await page.reload()
   await expect(page).toHaveURL(/\/try\?template=home$/)
   expect((await sessionNow())?.flow_id).toBe(made.flow_id) // 새로고침 뒤 같은 사본
@@ -86,7 +86,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await aside.getByRole('tab', { name: '판단 기록' }).click()
   const log = aside.getByRole('region', { name: '판단 기록' })
   await expect(log.getByText(/^대화 1$/)).toBeVisible()
-  await expect(log.getByText(/세션 합계/)).toBeVisible()
+  await expect(log.getByText(/대화 합계/)).toBeVisible()
   await shot(page, 'try-log-1600')
 
   if (SHOTS) {

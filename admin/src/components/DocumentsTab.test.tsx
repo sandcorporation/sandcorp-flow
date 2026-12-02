@@ -76,7 +76,7 @@ describe('문서 업로드 형식·상태 표시', () => {
   it('상태 배지는 한국어 이름이다', async () => {
     stubServer({ docs: ['pending', 'processing', 'ready', 'failed'].map(s => doc(s, s)) })
     render(<DocumentsTab />)
-    for (const label of ['대기 중', '처리 중', '사용 가능', '실패']) {
+    for (const label of ['대기 중', '처리 중', '검색 가능', '실패']) {
       expect(await screen.findByText(label)).toBeInTheDocument()
     }
     expect(screen.queryByText('ready')).not.toBeInTheDocument()
@@ -210,39 +210,39 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId('chunks-toggle-d1'))
     expect(screen.getByRole('button', { name: '나눈 조각 닫기' })).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/레이블|청크|재구축/)
-    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '요약 갱신' })).toBeInTheDocument()
     expect(screen.getByTestId('edit-label')).toHaveTextContent('이름 수정')
     expect(container.textContent).not.toMatch(/제품명 표시|엔티티/)
   })
 
-  it('문서가 처리 중이면 지식 정리 상태·「다시 정리」는 숨고 문서 줄의 「처리 중」 하나만 보이며, 끝난 뒤 정리가 필요할 때만 나타난다(#609)', async () => {
+  it('문서가 처리 중이면 전체 요약 상태·「요약 갱신」는 숨고 문서 줄의 「처리 중」 하나만 보이며, 끝난 뒤 갱신이 필요할 때만 나타난다(#609)', async () => {
     const state = { docs: [doc('d1', 'processing')], freshness: 'stale' }
     liveServer(state)
     render(<DocumentsTab />)
     await screen.findByText('d1.txt')
     expect(screen.getByText('처리 중')).toBeInTheDocument()
     expect(screen.queryByTestId('graph-freshness')).toBeNull()
-    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '요약 갱신' })).toBeNull()
     state.docs = [doc('d1', 'ready')]
     await poll()
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
-    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('전체 요약갱신 필요')
+    expect(screen.getByRole('button', { name: '요약 갱신' })).toBeInTheDocument()
   })
 
-  it('「다시 정리」 단추는 정리가 필요할 때만 있다 — 최신·정리 중에는 Tab 에 걸리지 않는다', async () => {
+  it('「요약 갱신」 단추는 갱신이 필요할 때만 있다 — 최신·갱신 중에는 Tab 에 걸리지 않는다', async () => {
     const state = { docs: [doc('d1', 'ready')], freshness: 'fresh' }
     liveServer(state)
     render(<DocumentsTab />)
     expect(await screen.findByTestId('graph-freshness')).toHaveTextContent('최신')
-    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '요약 갱신' })).toBeNull()
     state.freshness = 'stale'
     await poll()
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
-    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('전체 요약갱신 필요')
+    expect(screen.getByRole('button', { name: '요약 갱신' })).toBeInTheDocument()
     state.freshness = 'rebuilding'
     await poll()
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 중')
-    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('갱신 중')
+    expect(screen.queryByRole('button', { name: '요약 갱신' })).toBeNull()
   })
 
   it('상태가 바뀔 때만 status 가 낭독 문장을 바꾼다 — 같은 값으로 다시 받으면 그대로', async () => {
@@ -259,13 +259,13 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     expect(status).toHaveTextContent('d1.txt 처리 중')
     state.docs = [doc('d1', 'ready')]
     await poll()
-    expect(status).toHaveTextContent('d1.txt 사용 가능')
+    expect(status).toHaveTextContent('d1.txt 검색 가능')
     const before = status.textContent
     await poll() // 같은 상태로 다시 받음 — 같은 문장이라 다시 읽히지 않는다
     expect(status.textContent).toBe(before)
   })
 
-  it('문서가 없던 조직의 첫 업로드: 문서·그래프 상태가 같은 갱신에 바뀌어도 「사용 가능」이 읽힌다(#543)', async () => {
+  it('문서가 없던 조직의 첫 업로드: 문서·그래프 상태가 같은 갱신에 바뀌어도 「검색 가능」이 읽힌다(#543)', async () => {
     const state = { docs: [] as ReturnType<typeof doc>[], freshness: 'fresh' }
     liveServer(state)
     render(<DocumentsTab />)
@@ -277,8 +277,8 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     state.docs = [doc('d1', 'ready')]
     state.freshness = 'stale'
     await poll()
-    expect(status).toHaveTextContent('d1.txt 사용 가능')
-    expect(status).toHaveTextContent('지식 정리 필요')
+    expect(status).toHaveTextContent('d1.txt 검색 가능')
+    expect(status).toHaveTextContent('전체 요약 갱신 필요')
   })
 
   it('제목(h1)은 「문서」이고, 삭제는 문서 이름이 든 화면 안 확인을 거친다 — 취소하면 삭제 단추로 초점이 돌아온다', async () => {

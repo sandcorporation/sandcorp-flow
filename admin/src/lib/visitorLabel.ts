@@ -6,7 +6,7 @@ const p2 = (n: number) => String(n).padStart(2, '0')
 // 위젯이 만든 익명 id: `anon-…`(보안 문맥이 아닐 때) 또는 UUID(randomUUID). 둘 다 기계 id 다.
 const ANON = /^(anon-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)/i
 
-/** 손님 목록·상세 머리의 이름(#608) — 익명 id(anon-…·UUID)는 기계 id 라 「손님 · 끝 네 글자」로 보인다. 첫 방문 시각·첫 말은 목록 API 가 주지 않는다. */
+/** 손님 목록·상세 머리의 이름(#608) — 익명 id(anon-…·UUID)는 기계 id 라 「손님 · 끝 네 글자」로 보인다. 첫 방문 시각·첫 말은 이름 아래에 따로 보인다(#638). */
 export const visitorListName = (id: string): string => (ANON.test(id) ? `손님 · ${id.slice(-4)}` : id)
 
 export type VisitorEntry = { key: string; visitorId: string | null | undefined; startedAt: string | null | undefined }

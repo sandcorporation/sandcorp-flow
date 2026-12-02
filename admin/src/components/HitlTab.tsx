@@ -70,6 +70,24 @@ export function mergeMessages(server: ChatMsg[], local: ChatMsg[]): ChatMsg[] {
 /** 위젯이 사람 넘김 때 방문자에게 보이는 안내(widget ChatWidget.tsx 와 같은 문장). 상담원은 방문자가 무엇을 들었는지 알아야 한다(#506). */
 const VISITOR_HANDOFF_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
 
+function Bubbles({ messages }: { messages: ChatMsg[] }) {
+  return <>
+    {messages.map(m => (
+      <div key={m.id || `${m.role}-${m.created_at}`} className={cn('flex flex-col', m.role === 'user' ? 'items-start' : 'items-end')}>
+        <span className="mb-0.5 text-[10px] text-muted-foreground">{ROLE_LABEL[m.role] || m.role}</span>
+        <div className={cn('max-w-[80%] break-words rounded-lg px-2.5 py-1.5 text-sm leading-relaxed', ROLE_BUBBLE[m.role] || 'self-start bg-muted')}>{m.role === 'assistant' ? <Markdown>{m.content}</Markdown> : m.content}</div>
+      </div>
+    ))}
+  </>
+}
+
+/** 최근 대화가 시작하는 자리(#642): 손님이 마지막에 잇달아 한 말의 첫 줄. 그 앞은 「이전 대화」로 접는다. 손님 말이 없으면 접지 않는다. */
+export function recentStart(messages: { role: string }[]): number {
+  let i = messages.map(m => m.role).lastIndexOf('user')
+  while (i > 0 && messages[i - 1].role === 'user') i -= 1
+  return Math.max(i, 0)
+}
+
 function ChatHistory({ messages, notice }: { messages: ChatMsg[]; notice?: { text: string; at: string } }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   useEffect(() => { scrollLogToBottom(bottomRef.current) }, [messages])
@@ -82,12 +100,7 @@ function ChatHistory({ messages, notice }: { messages: ChatMsg[]; notice?: { tex
   return (
     <div data-log-scroll className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
       {noticeLine}
-      {messages.map(m => (
-        <div key={m.id || `${m.role}-${m.created_at}`} className={cn('flex flex-col', m.role === 'user' ? 'items-start' : 'items-end')}>
-          <span className="mb-0.5 text-[10px] text-muted-foreground">{ROLE_LABEL[m.role] || m.role}</span>
-          <div className={cn('max-w-[80%] break-words rounded-lg px-2.5 py-1.5 text-sm leading-relaxed', ROLE_BUBBLE[m.role] || 'self-start bg-muted')}>{m.role === 'assistant' ? <Markdown>{m.content}</Markdown> : m.content}</div>
-        </div>
-      ))}
+      <Bubbles messages={messages} />
       <div ref={bottomRef} />
     </div>
   )
@@ -144,6 +157,10 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const [local, setLocal] = useState<ChatMsg[]>([])
   const addLocal = (m: ChatMsg) => setLocal(prev => (prev.some(p => (m.localId !== undefined && p.localId === m.localId) || (!!m.id && p.id === m.id)) ? prev : [...prev, m]))
   const messages = useMemo(() => mergeMessages(history.data ?? [], local), [history.data, local])
+  // 답할 말이 먼저 보이게 최근 대화만 펴 두고 그 앞은 펼쳐 읽는다(#642).
+  const start = recentStart(messages)
+  const recent = useMemo(() => messages.slice(start), [messages, start])
+  const [earlierOpen, setEarlierOpen] = useState(false)
   // 재연결·15초 재조회 때 서버의 대화로 다시 채운다(#414). 처음 그릴 때는 위 useLoad 가 받는다.
   const reloadHistory = history.reload
   useEffect(() => { if (syncKey > 0) void reloadHistory() }, [syncKey, reloadHistory])
@@ -270,10 +287,20 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
         {esc.flow_name && <p className="break-words text-xs text-muted-foreground">흐름 · <span data-testid="flow-name">{esc.flow_name}</span></p>}
         {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
 
-        <div data-log-scroll className="max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
+        {start > 0 && (
+          <>
+            <Button size="sm" variant="ghost" aria-expanded={earlierOpen} aria-controls={`esc-earlier-${esc.id}`} {...who(`이전 대화 ${start}개`)} onClick={() => setEarlierOpen(o => !o)}>
+              <span aria-hidden="true" className="mr-1">{earlierOpen ? '▾' : '▸'}</span>이전 대화 {start}개
+            </Button>
+            <div id={`esc-earlier-${esc.id}`} role="group" aria-label="이전 대화" tabIndex={0} hidden={!earlierOpen} className={cn('max-h-60 flex-col gap-1.5 overflow-y-auto rounded-md border border-border p-2.5', earlierOpen && 'flex')}>
+              {earlierOpen && <Bubbles messages={messages.slice(0, start)} />}
+            </div>
+          </>
+        )}
+        <div data-log-scroll role="group" aria-label="최근 대화" className="max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
           {history.error && <LoadError className="mb-2" message={history.error} onRetry={history.reload} />}
           {history.data || (history.error && local.length > 0)
-            ? <ChatHistory messages={messages} notice={esc.trigger_type === 'agent' ? undefined : { text: VISITOR_HANDOFF_NOTICE, at: esc.created_at }} />
+            ? <ChatHistory messages={recent} notice={esc.trigger_type === 'agent' ? undefined : { text: VISITOR_HANDOFF_NOTICE, at: esc.created_at }} />
             : !history.error && <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>}
         </div>
 

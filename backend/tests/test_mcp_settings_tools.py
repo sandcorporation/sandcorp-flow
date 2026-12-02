@@ -151,7 +151,7 @@ def test_topic_scope_rule_matches_the_http_patch(signer: Signer) -> None:
 
 @pytest.mark.django_db
 def test_settings_survive_a_get_settings_round_trip(signer: Signer) -> None:
-    tenant_as(Membership.ROLE_MEMBER)
+    tenant_as(Membership.ROLE_ADMIN)  # get_settings 는 설정 화면 권한(#626), 팀원의 update_settings 는 아래 감사 시험
     token = mcp_token(signer)
     ok(call(token, "update_settings", {"hitl_timezone": "Asia/Seoul", "scope_refusal_message": "범위 밖이에요", "require_identity_verification": True}))
 

@@ -11,6 +11,7 @@ import type { DeployRequestOutRequestedByName } from './deployRequestOutRequeste
 import type { DeployRequestOutStatus } from './deployRequestOutStatus';
 
 export interface DeployRequestOut {
+  approver_shortage?: boolean;
   created_at: string;
   decided_at?: DeployRequestOutDecidedAt;
   decided_by_name?: DeployRequestOutDecidedByName;

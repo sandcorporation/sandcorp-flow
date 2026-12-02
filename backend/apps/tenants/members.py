@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -26,6 +28,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.tenants.models import Membership, Operator, Tenant, TenantInvite, User
+from apps.tenants.permissions import AGENTS_MANAGE, has_permission
 from apps.tenants.refresh_tokens import revoke_all
 
 if TYPE_CHECKING:
@@ -231,16 +234,22 @@ def forget_user(iss: str, sub: str) -> bool:
     from apps.tenants.trial_history import remember_withdrawal
 
     with transaction.atomic():
-        users = list(User.objects.filter(iss=iss, sub=sub, acct=User.Acct.MEMBER))
+        users = list(User.objects.select_for_update().filter(iss=iss, sub=sub, acct=User.Acct.MEMBER))
+        lock_orgs(Membership.objects.filter(user__in=users).values_list("tenant_id", flat=True))
         for user in users:
             remember_withdrawal(user)  # 무료 대화를 받은 계정이면 이메일 해시를 이력으로 남긴다(#600)
         deleted, _ = User.objects.filter(pk__in=[u.pk for u in users]).delete()
     return deleted > 0
 
 
-def member_label(user: User) -> str:
-    """사람에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460)."""
-    return user.name or user.email or f"계정 …{user.sub[-6:]}"
+def member_label(user: User, viewer: Membership | Tenant | None) -> str:
+    """``viewer`` 에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460).
+
+    이메일은 팀원 목록과 같이 팀원 관리 권한이 있는 사람과 본인에게만 보인다(#593·#626). 나머지와 보는 사람이 없는 응답은 계정 꼬리표.
+    """
+    own = isinstance(viewer, Membership) and viewer.user_id == user.pk
+    email = user.email if own or has_permission(viewer, AGENTS_MANAGE) else None
+    return user.name or email or f"계정 …{user.sub[-6:]}"
 
 
 class MemberRuleError(Exception):
@@ -274,23 +283,31 @@ def check_role_change(member: Membership, role: str) -> None:
         raise MemberRuleError("last_admin", "마지막 관리자는 팀원으로 바꿀 수 없습니다.", 409)
 
 
-def _lock_admins(member: Membership) -> None:
-    """같은 조직의 Admin 멤버십 행을 id 순으로 잠그고 이 멤버를 다시 읽는다(#457).
+def lock_orgs(tenant_ids: Iterable[uuid.UUID]) -> None:
+    """활성 관리자 수를 보거나 줄이는 일을 조직마다 한 줄로 세운다(#457·#627) — ``transaction.atomic`` 안에서 부른다.
 
-    「마지막 Admin」 검사와 쓰기 사이에 다른 Admin 이 서로를 강등·비활성화하면 활성 Admin 이 0 이 된다 —
-    검사와 쓰기를 이 잠금 안(``transaction.atomic``)에서 한다. 잠금을 기다리던 쪽은 앞 쪽이 끝난 뒤의 행으로 검사한다.
+    「마지막 Admin」 검사, 「배포에 승인 필요」 켜기, 강등·비활성화·탈퇴·계정 합치기가 같은 잠금을 쓴다. 잠금을 기다리던
+    쪽은 앞 쪽이 끝난 뒤의 행으로 판정한다. 하위 행 삽입은 막지 않고(NO KEY UPDATE), 여러 조직은 id 순으로 잠근다.
     """
-    list(
-        Membership.objects.select_for_update()
-        .filter(tenant_id=member.tenant_id, role=Membership.ROLE_ADMIN).order_by("id").values_list("id", flat=True)
-    )
+    list(Tenant.objects.select_for_update(no_key=True).filter(id__in=list(tenant_ids)).order_by("id").values_list("id", flat=True))
+
+
+def active_admin_user_ids(tenant_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """지금 승인·관리를 할 수 있는 사람들(활성 Admin 멤버십의 User id)."""
+    admins = Membership.objects.filter(tenant_id=tenant_id, role=Membership.ROLE_ADMIN, is_active=True)
+    return frozenset(admins.values_list("user_id", flat=True))
+
+
+def _lock_member(member: Membership) -> None:
+    """이 멤버의 조직을 잠그고 멤버를 다시 읽는다 — 검사와 쓰기를 이 잠금 안에서 한다."""
+    lock_orgs([member.tenant_id])
     member.refresh_from_db(fields=["role", "is_active"])
 
 
 def deactivate_member(member: Membership) -> None:
     """멤버를 비활성화하고 열린 테넌트 세션(refresh)을 닫는다. 액세스 토큰·MCP는 요청마다 `is_active`를 본다."""
     with transaction.atomic():
-        _lock_admins(member)
+        _lock_member(member)
         check_deactivate(member)
         member.is_active = False
         member.save(update_fields=["is_active"])
@@ -299,7 +316,7 @@ def deactivate_member(member: Membership) -> None:
 
 def change_member_role(member: Membership, role: str) -> None:
     with transaction.atomic():
-        _lock_admins(member)
+        _lock_member(member)
         check_role_change(member, role)
         member.role = role
         member.save(update_fields=["role"])

@@ -1,5 +1,6 @@
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
+const { openVisitor } = require('./visitor')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -53,64 +54,6 @@ async function escalateViaWidget(page, slug) {
   await textarea.fill('상담원 연결해 주세요')
   await page.click('button:has-text("전송")')
   await expect(page.locator('[data-role="system"]')).toBeVisible({ timeout: 20000 })
-}
-
-/**
- * 방문자 쪽을 화면 없이 API 로 만든다(앞 단계는 화면이 아니라 API 로 — 3초 한도). 위젯과 같은 길:
- * SSE 연결이 세션을 만들고(connected), 메시지를 POST 하면 대화 일꾼이 답하거나 상담으로 넘긴다.
- * waitEvent(이름)은 그 이름의 이벤트가 이미 왔거나 올 때까지 기다린다(시간 추측 없음).
- */
-async function openVisitor(slug) {
-  const visitorId = `hitl-api-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-  const ctl = new AbortController()
-  const res = await fetch(`${API_URL}/api/chat/stream?slug=${slug}&visitor_id=${visitorId}`, { signal: ctl.signal })
-  expect(res.status).toBe(200)
-  const seen = []
-  const waiters = []
-  const push = (name, data) => {
-    seen.push({ name, data })
-    for (const w of waiters.splice(0)) w()
-  }
-  void (async () => {
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buf = ''
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buf += decoder.decode(value, { stream: true })
-        let i
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const block = buf.slice(0, i)
-          buf = buf.slice(i + 2)
-          const name = /^event: (.+)$/m.exec(block)?.[1] ?? 'message'
-          const data = /^data: (.*)$/m.exec(block)?.[1]
-          push(name, data ? JSON.parse(data) : null)
-        }
-      }
-    } catch { /* 연결을 끊는 정리 */ }
-  })()
-  const waitEvent = async (name) => {
-    for (;;) {
-      const hit = seen.find((e) => e.name === name)
-      if (hit) return hit.data
-      await new Promise((resolve) => waiters.push(resolve))
-    }
-  }
-  const { session_id: sessionId } = await waitEvent('connected')
-  return {
-    visitorId,
-    waitEvent,
-    async say(content) {
-      const r = await fetch(`${API_URL}/api/chat/message`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, content }),
-      })
-      expect(r.ok).toBeTruthy()
-    },
-    close: () => ctl.abort(),
-  }
 }
 
 /** 어드민 API 의 대기(pending) 상담 수. */
@@ -212,6 +155,77 @@ test.describe('HITL 대화 끝내기(#471)', () => {
     expect((await closed).ok()).toBeTruthy()
 
     await visitor.waitEvent('hitl_closed')
+    visitor.close()
+  })
+})
+
+test.describe('긴 상담의 최근 질문과 답변칸(#642)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const SHOTS = process.env.SHOTS_DIR
+  const FIRST = '상담원 연결해 주세요'
+  const LATEST = '환불은 언제 되나요'
+
+  /** 상담으로 넘어간 손님을 API 로 만든다. 넘어간 뒤의 말은 AI 를 거치지 않는다. */
+  async function escalated() {
+    const t = await setupHitlTest() // 시험마다 새 조직 — 다른 시험의 대기 상담과 섞이지 않는다
+    const visitor = await openVisitor(t.slug)
+    await visitor.say(FIRST)
+    await visitor.waitEvent('hitl_start')
+    await expect.poll(() => pendingEscalations(t.tenant.token)).toBeGreaterThan(0)
+    return { t, visitor }
+  }
+
+  const open = async (page, t) => {
+    await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/hitl')
+    return { card: page.getByRole('article'), recent: page.getByRole('group', { name: '최근 대화' }), input: page.getByRole('textbox', { name: /손님에게 보낼 답/ }) }
+  }
+
+  test('키보드로 수락하면 담당·최근 질문·답변칸이 한 화면에 있고 그대로 답한다', async ({ page }) => {
+    const { t, visitor } = await escalated()
+    await visitor.say(LATEST)
+    const { card, recent, input } = await open(page, t)
+    await page.getByRole('button', { name: /수락하기/ }).press('Enter')
+    await expect(input).toBeFocused()
+    await expect(card.getByTestId('claimed-by')).toBeInViewport()
+    await expect(recent.getByText(LATEST)).toBeInViewport()
+    await expect(input).toBeInViewport()
+    expect(await recent.ariaSnapshot()).toContain(LATEST)
+    await page.keyboard.type('바로 도와드릴게요')
+    await page.keyboard.press('Enter')
+    await expect(recent.getByText('바로 도와드릴게요')).toBeVisible()
+    await expect(input).toBeFocused()
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/642-390.png`, fullPage: true })
+    visitor.close()
+  })
+
+  test('이전 대화를 펼쳐 읽어도 초점이 남고, 끝내면 손님에게 신호가 간다', async ({ page }) => {
+    const { t, visitor } = await escalated()
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${t.tenant.token}` }
+    const [esc] = await (await fetch(`${API_URL}/api/tenant/escalations/`, { headers })).json()
+    const post = async (path, body) => {
+      const r = await fetch(`${API_URL}/api/tenant/escalations/${esc.id}/${path}`, { method: 'POST', headers, body })
+      expect(r.ok).toBeTruthy()
+    }
+    await post('claim')
+    await post('message', JSON.stringify({ content: '무엇을 도와드릴까요' }))
+    await visitor.say(LATEST)
+
+    const { card, recent } = await open(page, t)
+    await expect(recent.getByText(LATEST)).toBeVisible()
+    await expect(recent.getByText(FIRST)).toHaveCount(0)
+    const toggle = card.getByRole('button', { name: /이전 대화 \d+개/ })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(toggle).toBeFocused()
+    const earlier = card.getByRole('group', { name: '이전 대화' })
+    await expect(earlier.getByText(FIRST)).toBeVisible()
+    await expect(earlier.getByText('무엇을 도와드릴까요')).toBeVisible()
+    await card.getByRole('button', { name: /대화 끝내기/ }).press('Enter')
+    await page.getByRole('alertdialog').getByRole('button', { name: '대화 끝내기' }).press('Enter')
+    await visitor.waitEvent('hitl_closed')
+    await expect(card).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBeTruthy()
     visitor.close()
   })
 })

@@ -73,7 +73,7 @@ test.describe('Document Chunk Inspector', () => {
     await loginAsTenantAgent(page, tenant)
     const docRow = page.locator('tr', { has: page.locator(`text=${contentDoc.name}`) })
     await expect(docRow).toBeVisible({ timeout: 10000 })
-    await expect(docRow.getByText('사용 가능', { exact: true })).toBeVisible()
+    await expect(docRow.getByText('검색 가능', { exact: true })).toBeVisible()
 
     await docRow.locator('button:has-text("나눈 조각 보기")').click()
     // 로딩 완료 후 청크 아이템이 나타날 때까지 대기
@@ -86,7 +86,7 @@ test.describe('Document Chunk Inspector', () => {
     await loginAsTenantAgent(page, tenant)
     const docRow = page.locator('tr', { has: page.locator(`text=${toggleDoc.name}`) })
     await expect(docRow).toBeVisible({ timeout: 10000 })
-    await expect(docRow.getByText('사용 가능', { exact: true })).toBeVisible()
+    await expect(docRow.getByText('검색 가능', { exact: true })).toBeVisible()
 
     await docRow.locator('button:has-text("나눈 조각 보기")').click()
     await expect(page.locator('[data-testid="chunk-item"]').first()).toBeVisible({ timeout: 10000 })

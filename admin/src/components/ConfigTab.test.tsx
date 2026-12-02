@@ -533,6 +533,18 @@ describe('ConfigTab — 배포 승인 옵션', () => {
     expect(await screen.findByLabelText('배포에 관리자 승인 필요')).toBeDisabled()
     expect(screen.getByText(/관리자만 바꿀 수 있습니다/)).toBeInTheDocument()
   })
+
+  it('승인할 관리자가 없으면 이유를 칸에 잇고, 끄고 저장하면 사라진다(#635)', async () => {
+    mockConfig({ deploy_requires_approval: true, deploy_approver_shortage: true })
+    vi.mocked(api.updateTenantConfig).mockResolvedValue({ deploy_requires_approval: false, deploy_approver_shortage: false } as any)
+    renderConfig('deploy')
+    const box = await screen.findByLabelText('배포에 관리자 승인 필요')
+    await waitFor(() => expect(box).toHaveAccessibleDescription(/요청자 말고 승인할 관리자가 없습니다/))
+    await userEvent.click(box)
+    await save()
+    await waitFor(() => expect(screen.queryByText(/승인할 관리자가 없습니다/)).toBeNull())
+    expect(vi.mocked(api.updateTenantConfig).mock.calls[0][0]).toEqual({ deploy_requires_approval: false })
+  })
 })
 
 describe('ConfigTab — 공개 흐름 보기(#39)', () => {

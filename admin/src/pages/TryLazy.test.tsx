@@ -220,11 +220,11 @@ describe('방문 즉시 편집기 — 첫 저장 거절(#196)', () => {
   })
 })
 
-describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없이, #198)', () => {
+describe('방문 즉시 편집기 — 「흐름 가져오기」(세션 없이, #198)', () => {
   it('일반 화면: 세션이 없으면 가입 링크는 중간 페이지로 가고(nofollow), 보기만 해서는 세션을 만들지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    const link = await screen.findByRole('link', { name: '흐름 가져오기' })
     expect(link.getAttribute('href')).toBe('/try/signup?template=home')
     expect(link).not.toHaveAttribute('target')
     expect(link.getAttribute('rel')).toBe('nofollow')
@@ -234,7 +234,7 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
   it('사이트에 붙이기: 세션이 없어도 가입 링크가 새 탭 중간 페이지로 열린다(noopener nofollow)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
-    const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    const link = await screen.findByRole('link', { name: '흐름 가져오기' })
     expect(link.getAttribute('href')).toBe('/try/signup?template=home')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link.getAttribute('rel')).toBe('noopener nofollow')
@@ -246,20 +246,20 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」(세션 없�
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
     await rename('답변', '새 답변')
-    await waitFor(async () => expect((await screen.findByRole('link', { name: '이 흐름으로 가입' })).getAttribute('href')).toContain('then=try_claim'))
-    const link = screen.getByRole('link', { name: '이 흐름으로 가입' })
+    await waitFor(async () => expect((await screen.findByRole('link', { name: '흐름 가져오기' })).getAttribute('href')).toContain('then=try_claim'))
+    const link = screen.getByRole('link', { name: '흐름 가져오기' })
     expect(link).toHaveAttribute('target', '_blank')
     expect(link.getAttribute('rel')).toBe('noopener nofollow')
   })
 })
 
-describe('방문 즉시 편집기 — 「이 흐름으로 가입」은 눌린 자리에서 세션을 만든다(#544)', () => {
+describe('방문 즉시 편집기 — 「흐름 가져오기」는 눌린 자리에서 세션을 만든다(#544)', () => {
   it('열기만 한 템플릿도: 누르면 세션을 만든 뒤 옮기기 로그인으로 간다(중간 페이지를 거치지 않는다)', async () => {
     const assign = vi.fn()
     vi.stubGlobal('location', { ...window.location, assign })
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    const link = await screen.findByRole('link', { name: '이 흐름으로 가입' })
+    const link = await screen.findByRole('link', { name: '흐름 가져오기' })
     expect(posts(fake)).toHaveLength(0)
     await userEvent.click(link)
     await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
@@ -273,7 +273,7 @@ describe('방문 즉시 편집기 — 「이 흐름으로 가입」은 눌린 �
     vi.stubGlobal('location', { ...window.location, assign })
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, startStatus: 429 } })
     renderAt('/try?template=home')
-    await userEvent.click(await screen.findByRole('link', { name: '이 흐름으로 가입' }))
+    await userEvent.click(await screen.findByRole('link', { name: '흐름 가져오기' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('체험을 모두 만들었어요')
     expect(assign).not.toHaveBeenCalled()
   })
