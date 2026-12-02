@@ -369,7 +369,7 @@ def _create_escalation_sync(state: dict) -> dict:
     """AI escalation 전이 — 상태 변경 + SessionEscalated 이벤트를 한 트랜잭션으로 기록(issue 151). DB(sync)."""
     from django.db import transaction
     from apps.chat.models import ChatMessage
-    from apps.escalation.locks import active_escalation, lock_session
+    from apps.escalation.locks import active_escalation, lock_session, transition_marker
     from apps.escalation.models import Escalation
     from apps.escalation.transitions import decide
     from apps.events.store import record_event
@@ -392,7 +392,11 @@ def _create_escalation_sync(state: dict) -> dict:
             ChatMessage.objects.create(
                 session=session, role=ChatMessage.ROLE_ASSISTANT, content=response
             )
-        if session is None or decide(
+        # 턴이 도는 사이 세션의 넘김 전이(takeover → 「AI에게 넘기기」 등)가 지나갔으면 이 턴의 넘김 결과는 버린다 —
+        # 답 메시지는 남긴다. 표지가 없는 state(옛 체크포인트)는 견주지 않는다(#457).
+        started_at = state.get("handoff_marker")
+        moved_on = started_at is not None and session is not None and transition_marker(session.id) != started_at
+        if session is None or moved_on or decide(
             "ai_handoff", active.status if active else None, is_assignee=False, is_admin=False
         ) is not None:
             return {"messages": _turn_messages(state, response), **_clear_transient()}

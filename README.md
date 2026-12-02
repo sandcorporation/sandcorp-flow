@@ -461,6 +461,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 - **상담 콘솔 실시간 연결(#414)**: `openEscalationStream`(admin에서 `EventSource`를 여는 유일한 곳 — `failureSource.test.ts`가 막음)이 서버 거절로 닫힌 연결을 1초부터 두 배씩(최대 30초) 최신 토큰으로 다시 열고, 끊긴 동안 콘솔에 `role="status"` 「실시간 연결이 끊겼습니다 — 다시 연결 중」을 보입니다. 다시 붙거나 15초 재조회 때 목록과 열린 카드의 대화를 다시 받아 끊긴 사이의 방문자 말을 채웁니다.
 - **오류 낭독·iframe 이름(#415)**: 이름이 `Error`·`error`로 끝나는 값으로 그리는 요소는 `role="alert"`(또는 `status`), 임베드 코드 `<iframe>`은 `title="채팅 상담"`을 가집니다 — `admin/src/a11ySource.test.ts`가 막습니다.
 - **경쟁 시험·부분 저장(#456)**: 경쟁 시험은 `backend/tests/race_helpers.py`(`Worker` 스레드·`Checkpoint` 지점 멈춤)로 진짜 스레드를 겹치고, 순차 호출로 때우지 않는다. 저장은 요청이 건드린 칸만 `update_fields` 로 쓴다 — 설정 저장·빠른 설정·예시 시드·조직 정지는 Provider 검증 같은 느린 단계 사이 다른 경로(MCP 등)가 바꾼 칸을 되돌리지 않고(`backend/tests/test_save_update_fields.py`), Memory PATCH 는 조건부 UPDATE 라 막 지운 행이면 404 이고 되살아나지 않는다.
+- **잠금 순서·넘김 경쟁(#457)**: 마지막 Admin 검사와 쓰기는 같은 조직의 Admin 멤버십 행을 id 순으로 `select_for_update` 한 트랜잭션 안에서 한다(두 Admin 이 동시에 서로를 강등·비활성화하면 한쪽이 409). 배포 승인·새 요청·보관은 모두 **흐름 → 요청** 순으로 잠근다(승인이 요청 → 흐름 순이면 교착). AI 턴은 시작 때 세션의 마지막 넘김 `id:status` 표지(`escalation.locks.transition_marker`)를 state `handoff_marker` 에 담고, 넘김을 만들 때(세션 잠금 뒤) 표지가 달라졌으면 그 턴의 넘김 결과를 버린다(답 메시지는 남긴다) — takeover → 「AI에게 넘기기」 뒤 늦게 끝난 AI 턴이 넘김을 다시 열지 못한다. 새 칼럼 없음. 시험 `backend/tests/test_lock_races.py`(`Rendezvous`·DB 락 대기 사건으로 겹침).
 - 인제스션·추출 프롬프트의 실제 타당성은 실제 OpenRouter로 bring-up 검증합니다.
 
 ---

@@ -655,8 +655,12 @@ def _decide(
     note = (note or "").strip()
     if len(note) > VERSION_NOTE_MAX:
         raise FlowServiceError(f"결정 메모는 {VERSION_NOTE_MAX}자 이내여야 합니다.", code="note_too_long")
+    found = _get_request(tenant_id, request_id)
     with transaction.atomic():
-        request = DeployRequest.objects.select_for_update().get(pk=_get_request(tenant_id, request_id).pk)
+        # 잠금 순서는 흐름 → 요청(#457) — 새 요청·보관(submit_deploy·archive_flow)과 같다. 요청 → 흐름 순으로 잠그면
+        # 승인(_apply_deploy 가 흐름을 잠금)과 겹칠 때 서로를 기다려 교착한다.
+        Flow.objects.select_for_update().only("id").get(pk=found.flow_id)
+        request = DeployRequest.objects.select_for_update().get(pk=found.pk)
         if request.status != DeployRequest.PENDING:
             raise FlowServiceError("이미 처리됐거나 새 요청으로 대체된 배포 요청입니다.", code="request_not_pending")
         if status == DeployRequest.APPROVED:

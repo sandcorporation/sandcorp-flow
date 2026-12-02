@@ -231,18 +231,35 @@ def check_role_change(member: Membership, role: str) -> None:
         raise MemberRuleError("last_admin", "마지막 Admin은 강등할 수 없습니다.", 409)
 
 
+def _lock_admins(member: Membership) -> None:
+    """같은 조직의 Admin 멤버십 행을 id 순으로 잠그고 이 멤버를 다시 읽는다(#457).
+
+    「마지막 Admin」 검사와 쓰기 사이에 다른 Admin 이 서로를 강등·비활성화하면 활성 Admin 이 0 이 된다 —
+    검사와 쓰기를 이 잠금 안(``transaction.atomic``)에서 한다. 잠금을 기다리던 쪽은 앞 쪽이 끝난 뒤의 행으로 검사한다.
+    """
+    list(
+        Membership.objects.select_for_update()
+        .filter(tenant_id=member.tenant_id, role=Membership.ROLE_ADMIN).order_by("id").values_list("id", flat=True)
+    )
+    member.refresh_from_db(fields=["role", "is_active"])
+
+
 def deactivate_member(member: Membership) -> None:
     """멤버를 비활성화하고 열린 테넌트 세션(refresh)을 닫는다. 액세스 토큰·MCP는 요청마다 `is_active`를 본다."""
-    check_deactivate(member)
-    member.is_active = False
-    member.save(update_fields=["is_active"])
-    revoke_all(member)
+    with transaction.atomic():
+        _lock_admins(member)
+        check_deactivate(member)
+        member.is_active = False
+        member.save(update_fields=["is_active"])
+        revoke_all(member)
 
 
 def change_member_role(member: Membership, role: str) -> None:
-    check_role_change(member, role)
-    member.role = role
-    member.save(update_fields=["role"])
+    with transaction.atomic():
+        _lock_admins(member)
+        check_role_change(member, role)
+        member.role = role
+        member.save(update_fields=["role"])
 
 
 def revoke_invite(invite: TenantInvite) -> None:

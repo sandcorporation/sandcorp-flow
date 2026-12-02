@@ -70,3 +70,49 @@ class Checkpoint:
 
     def release(self) -> None:
         self._go.set()
+
+
+def lock_waiters() -> int:
+    """지금 DB 락을 기다리며 멈춘 연결 수(이 시험 DB 안) — 「다른 스레드가 잠금에 막혔다」는 사건을 본다."""
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+        )
+        return cur.fetchone()[0]
+
+
+def wait_for_lock_waiters(n: int = 1) -> None:
+    """스레드 ``n`` 개가 DB 락에 막힐 때까지 기다린다(사건 기다리기 — 고정 시간 대기가 아니다)."""
+    gate = threading.Event()
+    for _ in range(int(SAFETY_TIMEOUT / 0.005)):
+        if lock_waiters() >= n:
+            return
+        gate.wait(0.005)
+    raise AssertionError(f"락을 기다리는 연결이 {n}개가 되지 않았다")
+
+
+class Rendezvous:
+    """``n`` 개 스레드가 같은 지점에서 만난 뒤 함께 나아가게 한다.
+
+    잠금으로 직렬화된 구현에서는 한쪽이 지점에 오기 전에 DB 락에 막힌다 — 그 사건(락 대기)도 「만남」으로 쳐서
+    기다리지 않고 지나간다(안 그러면 고친 코드에서 안전 시간만큼 멈춘다).
+    """
+
+    def __init__(self, n: int) -> None:
+        self._n = n
+        self._arrived = 0
+        self._lock = threading.Lock()
+        self._all = threading.Event()
+
+    def arrive(self) -> None:
+        with self._lock:
+            self._arrived += 1
+            if self._arrived >= self._n:
+                self._all.set()
+        for _ in range(int(SAFETY_TIMEOUT / 0.005)):
+            if self._all.is_set() or lock_waiters() > 0:
+                return
+            self._all.wait(0.005)
