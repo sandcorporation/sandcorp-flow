@@ -1,5 +1,6 @@
 # PR 검사(GitHub 호스팅 Actions, #317·#320) — scripts/ci/check.sh 전 단계 + 파괴적 migrate 검사.
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
+# 시간: job 하나는 3분 안(timeout-minutes) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, 예외는 docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
 # 읽기 권한만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
@@ -35,7 +36,7 @@ jobs:
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     permissions:
       contents: read
       issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
@@ -59,7 +60,7 @@ jobs:
   vitest:
     name: ③ admin·widget vitest + widget typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,7 +79,7 @@ jobs:
   nginx:
     name: ⑤ nginx 계약 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,7 +90,7 @@ jobs:
     name: 파괴적 migrate 검사
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +102,7 @@ jobs:
   backend:
     name: ② 백엔드 pytest
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 4  # 3분 예외(#561) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,7 +134,7 @@ jobs:
   openapi:
     name: ④ OpenAPI·orval 드리프트
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,17 +169,10 @@ jobs:
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
 
   e2e:
-    name: ⑥ e2e(Playwright) ${{ matrix.shard }}
+    name: ⑥ e2e(Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        # 실측(4 vCPU, run 42558820929): 나누지 않고 워커 2 = 잡 341초, 워커 4 = 3초 한도 초과 40건,
-        # 2조각·워커 2 = 287초·259초로 초과 없음. 실행기마다 스택을 따로 띄운다(이미지는 gha 캐시)
-        shard: ['1/2', '2/2']
+    timeout-minutes: 4  # 3분 예외(#561) — docs/deployment.md 「PR 검사」
     env:
-      E2E_SHARD: ${{ matrix.shard }}
       E2E_WORKERS: 2  # 4 vCPU 에서 4워커면 다수가 3초 한도를 넘었다. 한도는 그대로
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,6 +187,9 @@ jobs:
           { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
           sudo mv "$f.new" "$f" && sudo systemctl restart docker
           docker info -f '{{.DriverStatus}}'
+      # 스택이 쓰는 받아 쓰는 이미지는 bake 와 나란히 미리 받는다(#561). 실패해도 check.sh 의 compose 가 다시 받는다.
+      - name: 인프라 이미지 미리 받기(배경)
+        run: nohup docker compose -f docker-compose.test.yml pull -q db-test redis-test nginx-e2e >/tmp/pull.log 2>&1 &
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
@@ -203,20 +200,20 @@ jobs:
           set: |
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
             api-e2e.cache-from=type=gha,scope=flow-backend
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'api-e2e.cache-to=type=gha,scope=flow-backend,mode=max' || '' }}
+            ${{ github.event_name != 'pull_request' && 'api-e2e.cache-to=type=gha,scope=flow-backend,mode=max' || '' }}
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max' || '' }}
+            ${{ github.event_name != 'pull_request' && 'admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max' || '' }}
             widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max' || '' }}
+            ${{ github.event_name != 'pull_request' && 'widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max' || '' }}
             e2e.cache-from=type=gha,scope=flow-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'e2e.cache-to=type=gha,scope=flow-e2e,mode=max' || '' }}
+            ${{ github.event_name != 'pull_request' && 'e2e.cache-to=type=gha,scope=flow-e2e,mode=max' || '' }}
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
 
   build:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     strategy:
       fail-fast: false
       matrix:

@@ -43,10 +43,13 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # -h 127.0.0.1: initdb 중의 임시 서버(유닉스 소켓만)를 준비됨으로 보지 않는다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 2s
       timeout: 5s
       retries: 25
+      start_period: 60s
+      start_interval: 500ms  # 뜨는 동안은 자주 본다 — 첫 확인을 2초 뒤로 미루면 의존 사슬마다 그만큼 늦는다(#561)
 
   redis-test:
     image: redis:7-alpine
@@ -57,6 +60,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # OCR 서비스 없음 — OCR은 테넌트 Vision Provider 하나(ADR-0020 보충). 시험은 transcribe_image Fake.
 
@@ -72,6 +77,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── 백엔드 단위/통합 테스트 ───────────────────────────────────────────────
   test:
@@ -150,6 +157,8 @@ services:
       interval: 2s
       timeout: 5s
       retries: 38
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Admin UI ───────────────────────────────────────────────────────
   admin-e2e:
@@ -167,6 +176,8 @@ services:
       interval: 2s
       timeout: 5s
       retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Widget UI ──────────────────────────────────────────────────────
   widget-e2e:
@@ -182,6 +193,8 @@ services:
       interval: 2s
       timeout: 5s
       retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Celery Worker(배치 전담) ────────────────────────────────────────
   # chat은 taskiq(chat-worker-e2e)로 분리됐다 — 여기선 기본 큐(ingest/OCR/community 등)만 소비.
@@ -197,6 +210,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+      start_period: 60s
+      start_interval: 500ms
     environment: &worker-e2e-env
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DB_HOST: db-test
@@ -282,7 +297,6 @@ services:
       E2E_OPERATOR_TOKEN_FILE: /e2e-shared/operator_token
       E2E_SHARED_DIR: /e2e-shared
       E2E_WORKERS: ${E2E_WORKERS:-4}  # Playwright 워커 수(playwright.config.js 기본 4). Actions 2 vCPU 실행기는 2
-      E2E_SHARD: ${E2E_SHARD:-}  # i/N 이면 N 조각 중 i번째만(playwright.config.js). 비면 전부
     volumes:
       - e2e-shared:/e2e-shared  # 초대 원문(invite_token)을 써서 수락 대역에 넘긴다(#56)
     depends_on:

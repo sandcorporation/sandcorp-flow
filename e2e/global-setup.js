@@ -39,8 +39,9 @@ async function warmUp(api) {
 module.exports = async function globalSetup() {
   const api = await request.newContext({ baseURL: API_URL })
 
-  // 최대 30초 대기
-  for (let i = 0; i < 15; i++) {
+  // 최대 30초 대기 — 시드가 끝나는 것을 알릴 사건이 없어 짧게 되묻는다(2초 간격은 판마다 평균 1초를 버렸다, #561)
+  const until = Date.now() + 30_000
+  while (Date.now() < until) {
     try {
       const res = await api.get('/api/operator/tenants/', {
         headers: { Authorization: `Bearer ${operatorToken()}` },
@@ -54,7 +55,7 @@ module.exports = async function globalSetup() {
     } catch (e) {
       // not ready yet
     }
-    await new Promise(r => setTimeout(r, 2000))
+    await new Promise(r => setTimeout(r, 200)) // wait-ok: api-e2e 의 시드 완료를 알릴 사건이 없다 — 상한 있는 폴링
   }
 
   await api.dispose()
