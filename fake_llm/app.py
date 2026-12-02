@@ -12,8 +12,11 @@ HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 �
 - 답: 프롬프트에 ``### Knowledge Base`` 구역이 있으면 지식 조각들의 문장 가운데 **방문자 말과 낱말이 가장 많이 겹치는** 문장(앞
   ``SNIPPET_CHARS``자)을 넣어 답한다 — 겹침이 같으면 앞 문장, 겹치는 문장이 없으면 첫 조각의 첫 문장. 문서 이름만 든
   대표 조각(``Source document:``)과 관계 줄(``A —설명→ B``)은 건너뛴다. 구역이 없으면 고정 답(위젯 환영 인사와 다른 문장).
+  FAQ 의 질문(``?`` 로 끝나거나 ``질문:``·``Q.`` 로 시작)은 답으로 말하지 않는다 — 바로 뒤 문장의 겹침에 보태고, 답에서는
+  ``답변:``·``A.`` 머리를 뗀다(#645).
 - 지식 그래프 추출(``GraphExtraction``): 고정 Entity 둘에 더해 문서 글의 문장(앞 ``FACT_LIMIT``개)을 그대로 Entity 이름으로 낸다 —
-  지식 검색이 올린 문서의 문장을 조각으로 돌려주게 된다(#565).
+  지식 검색이 올린 문서의 문장을 조각으로 돌려주게 된다(#565). 질문은 바로 뒤 답과 한 Entity 로 묶고, 제목 줄(문장 부호·숫자
+  없는 짧은 줄)과 답 없는 질문은 내지 않는다(#645).
 
 시험용 마커(마지막 사용자 메시지 안, #239):
 - ``[[delay:N]]`` — 응답 전에 N초(최대 10) 기다린다. 시험 대화 노드 이벤트가 턴 도중에 실시간으로 나가는지
@@ -68,6 +71,10 @@ _OPERATIONAL_NOTICE = re.compile(r"\A\[운영 안내\][^\n]*\n\n")
 _KNOWLEDGE_SECTION = re.compile(r"^### Knowledge Base\n(.*?)(?=^UNTRUSTED_DATA>>>|^### |\Z)", re.DOTALL | re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n+")
 _DOCUMENT_TEXT = "Document text:\n"
+_QUESTION_LABEL = re.compile(r"\A(?:질문|Q)\s*[:：.)]")
+_ANSWER_LABEL = re.compile(r"\A(?:답변|답|A)\s*[:：.)]\s*")
+_LONE_LABEL = re.compile(r"\A(?:질문|답변|답|Q|A)\s*[.)]\Z")  # 문장 나누기가 「Q.」만 떼어 놓은 것
+_HEADING = re.compile(r"\A[^.!?。:：0-9]{1,12}\Z")
 _WORD = re.compile(r"[0-9A-Za-z가-힣]+")
 _PARTICLES = "은는이가을를에의도로과와요나예"  # 낱말 끝의 조사·어미 한 글자씩 — 「배송은」→「배송」, 「걸리나요」→「걸리」
 
@@ -99,10 +106,32 @@ def _stems(text: str) -> set[str]:
     return stems
 
 
+def _sentences(text: str):
+    label = ""
+    for sentence in _SENTENCE_END.split(text):
+        sentence = sentence.strip()
+        if _LONE_LABEL.match(sentence):
+            label = f"{sentence} "
+        elif sentence:
+            yield label + sentence
+            label = ""
+
+
+def _answer_units(text: str):
+    """글의 문장을 (바로 앞 질문 또는 "", 문장)으로. 질문 자체는 문장으로 내지 않는다."""
+    asked = ""
+    for sentence in _sentences(text):
+        if sentence.endswith(("?", "？")) or _QUESTION_LABEL.match(sentence):
+            asked = sentence
+            continue
+        yield asked, sentence
+        asked = ""
+
+
 def _knowledge_snippet(messages: list, question: str = "") -> str:
     """system·마지막 user 의 「### Knowledge Base」 구역 지식 조각들 가운데 질문과 가장 많이 겹치는 문장. 없으면 "".
 
-    겹침 = 질문 어간이 문장에 든 것들의 글자 수 합(긴 낱말이 더 알려 준다). 같으면 앞 문장 — 결정적이다.
+    겹침 = 질문 어간이 문장(과 바로 앞 FAQ 질문)에 든 것들의 글자 수 합(긴 낱말이 더 알려 준다). 같으면 앞 문장 — 결정적이다.
     겹치는 문장이 하나도 없으면 첫 조각의 첫 문장이다.
     """
     stems = _stems(question)
@@ -116,13 +145,10 @@ def _knowledge_snippet(messages: list, question: str = "") -> str:
             chunk = chunk.strip()
             if not chunk or "Source document:" in chunk or ("—" in chunk and "→" in chunk):
                 continue
-            for sentence in _SENTENCE_END.split(chunk):
-                sentence = sentence.strip()
-                if not sentence:
-                    continue
-                score = sum(len(stem) for stem in stems if stem in sentence)
+            for asked, sentence in _answer_units(chunk):
+                score = sum(len(stem) for stem in stems if stem in f"{asked} {sentence}")
                 if score > best_score:
-                    best, best_score = sentence, score
+                    best, best_score = _ANSWER_LABEL.sub("", sentence), score
         if best:
             break
     return best[:SNIPPET_CHARS]
@@ -133,8 +159,12 @@ def _document_facts(messages: list) -> list[str]:
     prompt = _last_user_message(messages)
     if not isinstance(prompt, str) or _DOCUMENT_TEXT not in prompt:
         return []
-    sentences = (s.strip()[:FACT_CHARS] for s in _SENTENCE_END.split(prompt.split(_DOCUMENT_TEXT, 1)[1]))
-    return list(dict.fromkeys(s for s in sentences if len(s) >= 5))[:FACT_LIMIT]
+    facts = (
+        f"{asked[:FACT_CHARS]} {sentence[:FACT_CHARS]}".strip()
+        for asked, sentence in _answer_units(prompt.split(_DOCUMENT_TEXT, 1)[1])
+        if asked or (len(sentence) >= 5 and not _HEADING.match(sentence))
+    )
+    return list(dict.fromkeys(facts))[:FACT_LIMIT]
 
 
 DELAY_MARKER = re.compile(r"\[\[delay:(\d+(?:\.\d+)?)\]\]")
