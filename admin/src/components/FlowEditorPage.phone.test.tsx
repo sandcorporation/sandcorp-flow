@@ -59,6 +59,19 @@ describe('편집기 폰 모드(#38)', () => {
     expect(screen.queryByRole('button', { name: 'AI 답변' })).toBeNull()
   })
 
+  it('좁은 폭: 단계 목록 자리에 「단계 더하기는 넓은 화면에서」 한 줄이 있고, 넓은 폭에는 없다(#553)', async () => {
+    setWidth(390)
+    fakeFlowsApi({ graph: GRAPH })
+    const { unmount } = renderEditor()
+    await findCard('ai1')
+    expect(screen.getByText('단계 더하기는 넓은 화면에서')).toBeInTheDocument()
+    unmount()
+    setWidth(1280)
+    renderEditor()
+    await findCard('ai1')
+    expect(screen.queryByText('단계 더하기는 넓은 화면에서')).toBeNull()
+  })
+
   it('좁은 폭: 단계를 누르면 설정 시트가 열리고 값 고치기는 되지만 삭제는 없다', async () => {
     setWidth(390)
     const fake = fakeFlowsApi({ graph: GRAPH })
