@@ -23,6 +23,8 @@ import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import { focusSettled } from '../lib/focus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
@@ -217,6 +219,8 @@ export default function ConfigTab() {
   const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.config}</ScreenTitle>
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {sections.map(s => (
@@ -681,5 +685,6 @@ export default function ConfigTab() {
         </div>
       )}
     </div>
+    </>
   )
 }

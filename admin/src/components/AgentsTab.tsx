@@ -16,6 +16,8 @@ import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
 import InfoTip from './InfoTip'
 import { useConfirm } from './ConfirmDialog'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import LoadError from './LoadError'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
@@ -141,6 +143,8 @@ export default function AgentsTab() {
   }
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.agents}</ScreenTitle>
     <div className="max-w-3xl space-y-6">
       {isAdmin && (
         <section ref={inviteRef} className="space-y-3">
@@ -242,5 +246,6 @@ export default function AgentsTab() {
       </section>
       {dialog}
     </div>
+    </>
   )
 }

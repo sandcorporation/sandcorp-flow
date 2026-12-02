@@ -37,24 +37,26 @@ import SessionEndedNotice from './components/SessionEndedNotice'
 import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
+import { SCREEN } from './lib/screenNames'
+
 const ICON = 'h-4 w-4'
 const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'
 const LOGOUT_FAILED_LEFT = `${LOGOUT_FAILED} 이 기기의 로그인 정보는 지웠지만, 새로고침하면 다시 로그인될 수 있습니다.`
 const logoutAllFailed = (error: unknown) =>
   `모든 기기에서 로그아웃하지 못했습니다. 다른 기기의 로그인이 남아 있을 수 있습니다. ${failureMessage(error, '연결을 확인하고 다시 시도하세요.')}`
 const operatorNav: NavItem[] = [
-  { to: '/operator/tenants', label: '조직', icon: <Building2 className={ICON} /> },
-  { to: '/operator/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
+  { to: '/operator/tenants', label: SCREEN.operatorTenants, icon: <Building2 className={ICON} /> },
+  { to: '/operator/usage', label: SCREEN.operatorUsage, icon: <BarChart3 className={ICON} /> },
 ]
 const tenantNav: NavItem[] = [
-  { to: '/tenant/documents', label: '문서', icon: <FileText className={ICON} /> },
-  { to: '/tenant/graph', label: '지식그래프', icon: <Network className={ICON} /> },
-  { to: '/tenant/visitors', label: '방문자', icon: <Users className={ICON} /> },
-  { to: '/tenant/config', label: '설정', icon: <Settings className={ICON} /> },
-  { to: '/tenant/agents', label: '팀원', icon: <UserCog className={ICON} /> },
-  { to: '/tenant/flows', label: '흐름', icon: <Workflow className={ICON} /> },
-  { to: '/tenant/hitl', label: '사람 상담', icon: <Headphones className={ICON} /> },
-  { to: '/tenant/usage', label: '사용량', icon: <BarChart3 className={ICON} /> },
+  { to: '/tenant/documents', label: SCREEN.documents, icon: <FileText className={ICON} /> },
+  { to: '/tenant/graph', label: SCREEN.graph, icon: <Network className={ICON} /> },
+  { to: '/tenant/visitors', label: SCREEN.visitors, icon: <Users className={ICON} /> },
+  { to: '/tenant/config', label: SCREEN.config, icon: <Settings className={ICON} /> },
+  { to: '/tenant/agents', label: SCREEN.agents, icon: <UserCog className={ICON} /> },
+  { to: '/tenant/flows', label: SCREEN.flows, icon: <Workflow className={ICON} /> },
+  { to: '/tenant/hitl', label: SCREEN.hitl, icon: <Headphones className={ICON} /> },
+  { to: '/tenant/usage', label: SCREEN.usage, icon: <BarChart3 className={ICON} /> },
 ]
 
 /** 고객 화면의 첫 화면: 관리자는 흐름, 팀원은 사람 상담(대기 상담이 있어도 문서가 아니다, #544). 역할을 읽는 동안은 비워 둔다. */

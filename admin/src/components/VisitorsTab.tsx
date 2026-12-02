@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils'
 import { useLoad } from '@/lib/useLoad'
 import { runAction } from '@/lib/failure'
 import LoadError from './LoadError'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
 
 function VisitorList({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string) => void }) {
@@ -166,6 +168,8 @@ export default function VisitorsTab() {
   const navigate = useNavigate()
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.visitors}</ScreenTitle>
     <div className="flex min-h-[500px] gap-6">
       <VisitorList selectedId={visitorId ?? null} onSelect={id => navigate(`/tenant/visitors/${id}`)} />
       <div className="min-w-0 flex-1">
@@ -185,5 +189,6 @@ export default function VisitorsTab() {
         )}
       </div>
     </div>
+    </>
   )
 }

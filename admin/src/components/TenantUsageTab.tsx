@@ -12,6 +12,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
 import { callTypeLabel } from '../lib/usageLabels'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import RemainingFree from './RemainingFree'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
@@ -26,6 +28,8 @@ export default function TenantUsageTab() {
   const { data, error, reload } = useLoad<TenantUsageOut>(() => tenantUsage(days), [days])
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.usage}</ScreenTitle>
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         {PERIODS.map(p => (
@@ -100,5 +104,6 @@ export default function TenantUsageTab() {
         </>
       )}
     </div>
+    </>
   )
 }
