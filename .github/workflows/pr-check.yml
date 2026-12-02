@@ -8,6 +8,8 @@ on:
   pull_request:
     # staging은 기능을 모으는 갈래라 검사하지 않는다(#367) — 회귀는 staging→main PR의 전체 검사가 맡는다.
     branches-ignore: [staging]
+  # 손으로 돌린다(#520) — PR 없이 갈래 하나에 검사를 돌려 캐시 적중 같은 것을 본다. 쓰기 권한이 있어야 부를 수 있다.
+  workflow_dispatch:
   # main push에서는 release.yml이 workflow_call로 부른다(#340) — 통과해야 이미지·production 승격으로 간다.
   # 그때 github.event_name은 부른 쪽의 push다.
   workflow_call:
@@ -19,6 +21,15 @@ concurrency:
   # PR은 번호마다 새 push가 옛 실행을 끊는다. main(workflow_call)은 커밋마다 따로 — 끊기면 그 sha의 승격 실행이 취소로 끝난다.
   group: pr-check-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
+
+env:
+  # 검사 이미지는 고정 이름이다(docker-compose.ci.yml, #521) — bake 와 check.sh 가 같은 이름을 쓰고 다음 실행이 덮어쓴다.
+  FLOW_CHECK_IMG: flow-check
+  E2E_BACKEND_IMAGE: flow-check-backend-e2e:ci
+  FLOW_IMAGES_PREBUILT: "1"  # backend·openapi·e2e 잡의 bake 가 이미 구웠다 — check.sh 가 다시 빌드하지 않는다
+  # bake-action 의 빌드 기록 artifact·요약 생성(잡 끝에 10~25초)을 끈다
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
   lint:
@@ -53,6 +64,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            admin/package-lock.json
+            widget/package-lock.json
+      - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=vitest bash scripts/ci/check.sh
 
   nginx:
@@ -98,7 +118,9 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
           targets: test,fake-llm
           set: |
             test.cache-from=type=gha,scope=flow-test
@@ -128,11 +150,21 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
-          targets: test,fake-llm
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: test
           set: |
             test.cache-from=type=gha,scope=flow-test
-            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+      # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            admin/package-lock.json
+            widget/package-lock.json
+      - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
 
   e2e:
@@ -164,10 +196,11 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
-          targets: test,fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
           set: |
-            test.cache-from=type=gha,scope=flow-test
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
             api-e2e.cache-from=type=gha,scope=flow-backend
             ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'api-e2e.cache-to=type=gha,scope=flow-backend,mode=max' || '' }}

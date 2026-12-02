@@ -7,7 +7,9 @@
 # 단계(⑤는 ②~④와 나란히): ① 고정 대기 lint·deploy.sh 시험(가짜 docker) ② 백엔드 pytest(db·redis·fake-llm) ③ admin·widget vitest + typecheck
 #       ④ OpenAPI·orval 생성물 드리프트 ⑤ nginx 계약 시험 ⑥ e2e(Playwright)
 # - compose 프로젝트 이름을 이 실행만의 것(flow-check-…)으로 덮어 dev·로컬 시험 스택, 다른 검사와 겹치지 않는다.
-#   끝나면 그 프로젝트의 컨테이너·볼륨·구운 이미지를 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
+#   끝나면(성공·실패·Ctrl-C 모두, trap EXIT) 그 프로젝트의 컨테이너·볼륨을 `down -v` 로 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
+# - 구운 이미지는 실행마다 바뀌는 프로젝트 이름이 아니라 고정 이름(docker-compose.ci.yml, FLOW_CHECK_IMG)이다(#521) — 다음 실행이 덮어쓰니
+#   같은 이름 이미지가 쌓이지 않는다. 단계마다 필요한 이미지만 굽는다(백엔드: test·fake-llm / OpenAPI: test / e2e: fake-llm·api-e2e·admin-e2e·widget-e2e·e2e).
 # - 소스는 bind mount 하지 않고 이미지에 굽거나(tar로) 컨테이너에 넣는다.
 # - sandcorp-authkit 은 공개 sandcorp-auth 에서 git+https 로 받는다(ssh 전달 불필요, #320).
 set -euo pipefail
@@ -16,30 +18,35 @@ cd "$(dirname "$0")/../.."
 run_id="flow-check-$(date +%s)-$$"
 only=" ${CHECK_ONLY:-lint backend vitest openapi nginx e2e} "
 want() { case "$only" in *" $1 "*) return 0 ;; esac; return 1; }
-# e2e backend 이미지(api-e2e 가 굽고 worker·events 가 같이 쓴다, #332)는 이름이 붙어 down --rmi local 이 안 지운다 — 실행마다 이름을 주고 cleanup 에서 지운다
-export E2E_BACKEND_IMAGE="$run_id-backend-e2e:local"
-T=(docker compose -p "$run_id" -f docker-compose.test.yml)
+# 이미지 이름: 체크아웃마다 하나(워크트리끼리 같은 태그를 덮지 않게) — Actions 는 FLOW_CHECK_IMG 를 직접 준다
+export FLOW_CHECK_IMG="${FLOW_CHECK_IMG:-flow-check-$(pwd -P | cksum | cut -d' ' -f1)}"
+# e2e backend 이미지(api-e2e 가 굽고 worker·events 가 같이 쓴다, #332)
+export E2E_BACKEND_IMAGE="$FLOW_CHECK_IMG-backend-e2e:ci"
+T=(docker compose -p "$run_id" -f docker-compose.test.yml -f docker-compose.ci.yml)
 started="$(date +%s)"
 lap() { echo "== $1 끝: $(( $(date +%s) - t0 ))초"; }
+# FLOW_IMAGES_PREBUILT=1(Actions: 앞 단계의 bake 가 같은 compose 파일·같은 고정 이름으로 이미 구웠다)이면 다시 빌드하지 않는다
+build() { [ -n "${FLOW_IMAGES_PREBUILT:-}" ] || "${T[@]}" build "$@"; }
 
 cleanup() {
   if [ -n "${nginx_pid:-}" ]; then kill "$nginx_pid" >/dev/null 2>&1 || true; fi
   rm -f "${nginx_log:-}"
-  "${T[@]}" down -v --remove-orphans --rmi local >/dev/null 2>&1 || true
-  docker image rm "$E2E_BACKEND_IMAGE" >/dev/null 2>&1 || true
+  "${T[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # node 컨테이너에서 admin·widget 시험. 소스는 tar 로 넣는다(node_modules 제외).
 # admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령
+# FLOW_NPM_CACHE 가 있으면(CI: setup-node 가 잠금 파일 해시 키로 저장·복원하는 ~/.npm) 그 npm 캐시를 컨테이너에 마운트해 두 번째 실행부터 내려받지 않는다(#520).
 node_run() {
+  local cache=(); [ -n "${FLOW_NPM_CACHE:-}" ] && cache=(-v "$FLOW_NPM_CACHE:/root/.npm")
   # macos(bsdtar)는 확장 속성을 ._<파일> 로 끼워 넣어 vitest 가 그것까지 시험 파일로 읽는다 — COPYFILE_DISABLE·._* 제외.
   # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도 넣는다.
   extra=(); [ "$1" = admin ] && extra=(widget/src)
   COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
-    | docker run -i --rm node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
-        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --no-audit --no-fund --loglevel=error && $2"
+    | docker run -i --rm ${cache[@]+"${cache[@]}"} node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
+        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --prefer-offline --no-audit --no-fund --loglevel=error && $2"
 }
 
 if want lint; then
@@ -82,13 +89,13 @@ fi
 
 if want backend || want openapi; then
   t0="$(date +%s)"; echo "== 시험 이미지(backend Dockerfile.test·fake-llm)"
-  "${T[@]}" build test fake-llm
+  if want backend; then build test fake-llm; else build test; fi
   lap 이미지
 fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
   lap ②
 fi
 
@@ -127,7 +134,7 @@ fi
 
 if want e2e; then
   t0="$(date +%s)"; echo "== ⑥ e2e 이미지"
-  "${T[@]}" build
+  build fake-llm api-e2e admin-e2e widget-e2e e2e
   lap '⑥ 이미지'
   t0="$(date +%s)"; echo "== ⑥ e2e(Playwright)"
   if ! "${T[@]}" run --rm e2e; then

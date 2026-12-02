@@ -22,14 +22,20 @@ cat > "$tmp/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "${COMPOSE_PROJECT_NAME:-}|${E2E_BACKEND_IMAGE:-}|$*" >> "$DOCKER_LOG"
 case "$*" in *export_openapi*) echo '{}' > backend/openapi.json ;; esac
+# 공용 store 의 의존성 설치(#520): `-v <폴더>:/w` 에 node_modules 를 만든다 — 실제 npm ci 를 흉내
+case "$*" in "run --rm -u "*) for a in "$@"; do case "$a" in *:/w) mkdir -p "${a%:/w}/node_modules/.vite"; touch "${a%:/w}/node_modules/.flow-ready" ;; esac; done ;; esac
 EOF
 chmod +x "$tmp/bin/docker"
 
 # 같은 폴더 이름을 가진 체크아웃 두 곳 — basename 이 아니라 전체 경로로 갈려야 한다
 for d in a b; do
-  mkdir -p "$tmp/$d/flow/backend" "$tmp/$d/flow/admin"
+  mkdir -p "$tmp/$d/flow/backend" "$tmp/$d/flow/admin" "$tmp/$d/flow/widget"
   cp -R scripts "$tmp/$d/flow/"
+  for app in admin widget; do  # 같은 잠금 파일(공용 store 의 키)
+    echo "{\"name\":\"$app\"}" > "$tmp/$d/flow/$app/package.json"; echo "{\"lock\":\"$app\"}" > "$tmp/$d/flow/$app/package-lock.json"
+  done
 done
+export FLOW_DEP_STORE="$tmp/store"
 
 run_in() {  # <체크아웃> <명령...> → 가짜 docker 가 본 "이름|e2e이미지" 목록(중복 제거)
   local d="$1"; shift
@@ -53,13 +59,28 @@ check 'E2E_BACKEND_IMAGE 를 주면 그것' 'mine|keep:1' "$(COMPOSE_PROJECT_NAM
 
 # dev 의 admin·widget 이 호스트 사용자로 돈다(#451) — dev 컨테이너를 띄우는 명령 앞에 node-init 이 한 번, 그 밖의 명령 앞에는 없다
 run_in a bash scripts/dc.sh dev run --rm --no-deps admin sh -c true >/dev/null
-check 'dc.sh dev run: 서비스보다 먼저 node-init' 'compose -f docker-compose.dev.yml run --rm --no-deps node-init
-compose -f docker-compose.dev.yml run --rm --no-deps admin sh -c true' "$(cut -d'|' -f3 "$tmp/log")"
+check 'dc.sh dev run: 서비스보다 먼저 node-init' 'compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps node-init
+compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps admin sh -c true' "$(cut -d'|' -f3 "$tmp/log" | grep '^compose')"
 run_in a bash scripts/dc.sh dev config >/dev/null
-check 'dc.sh dev config: node-init 없음' 'compose -f docker-compose.dev.yml config' "$(cut -d'|' -f3 "$tmp/log")"
+check 'dc.sh dev config: node-init 없음' 'compose -f docker-compose.yml -f docker-compose.dev.yml config' "$(cut -d'|' -f3 "$tmp/log")"
 check 'dc.sh dev: UID·GID 를 내보낸다' "$(id -u):$(id -g)" "$(cd "$tmp/a/flow" && bash -c '. scripts/compose-project.sh; flow_compose_env dev; echo "$UID:$GID"')"
 check 'dev compose: admin·widget 이 호스트 사용자로 돈다' '2' "$(grep -c 'user: \"${UID:-1000}:${GID:-1000}\"' "$repo/docker-compose.dev.yml")"
 check 'node-init 이 호스트 node_modules 자리를 사용자 소유로 만든다' 'yes' "$([ -d "$tmp/a/flow/admin/node_modules" ] && [ -d "$tmp/a/flow/widget/node_modules" ] && echo yes || echo no)"
+
+# 공용 의존성 store(#520) — 같은 잠금 파일이면 체크아웃이 달라도 한 트리, 처음 한 번만 설치, 잠금 파일이 바뀌면 새 트리
+installs() { grep -c '|run --rm -u' "$tmp/log" || true; }
+nm_of() { (cd "$tmp/$1/flow" && bash -c '. scripts/compose-project.sh; flow_dev_prepare >/dev/null 2>&1; echo "$FLOW_ADMIN_NM"'); }
+: > "$tmp/log"; (cd "$tmp/b/flow" && PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" bash scripts/dc.sh dev run --rm --no-deps admin true >/dev/null 2>&1)
+check 'store: 같은 잠금 파일이 이미 있으면 설치하지 않는다(다른 체크아웃)' 0 "$(installs)"
+na="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of a)"; nb="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"
+match 'store: node_modules 는 FLOW_DEP_STORE 아래 해시 폴더' "^$tmp/store/flow/admin-[0-9a-f]{16}/node_modules$" "$na"
+check 'store: 두 체크아웃이 같은 트리를 마운트' "$na" "$nb"
+echo '{"lock":"changed"}' > "$tmp/b/flow/admin/package-lock.json"
+: > "$tmp/log"; nb2="$(PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/log" nm_of b)"
+check 'store: 잠금 파일이 바뀌면 새 트리를 한 번 설치' '1' "$(installs)"
+check 'store: 바뀐 잠금 파일은 다른 트리' different "$([ "$nb2" != "$na" ] && echo different || echo same)"
+(cd "$tmp/a/flow" && git init -q . && git add -A >/dev/null 2>&1 && git -c user.email=t@t -c user.name=t commit -qm x >/dev/null 2>&1; bash scripts/dep-store.sh prune >/dev/null 2>&1)
+check 'store prune: 쓰이는 트리(a)는 남고 안 쓰이는 트리(b 의 옛 잠금)는 없다' "$(basename "$(dirname "$na")")" "$(ls "$tmp/store/flow" | grep '^admin-' | head -n1)"
 
 gen="$(run_in a bash scripts/gen-admin-api.sh | cut -d'|' -f1 | tr '\n' ' ')"
 match 'gen-admin-api.sh: 두 단계가 이 체크아웃의 test·dev 프로젝트' "^sandcorp-flow-dev-[0-9]+ ${a%%|*} $" "$gen"
@@ -72,7 +93,7 @@ rm "$tmp/b/flow/.env"
 # 실제 compose: 환경변수 이름이 파일의 name: 을 이긴다, .env 없는 새 체크아웃에서도 dev 설정이 읽힌다
 cp "$repo"/docker-compose.yml "$repo"/docker-compose.dev.yml "$repo"/docker-compose.test.yml "$tmp/a/flow/"
 for kind in test dev; do
-  out="$(cd "$tmp/a/flow" && COMPOSE_PROJECT_NAME="name-$kind" docker compose -f "docker-compose.$kind.yml" config 2>&1)"
+  out="$(cd "$tmp/a/flow" && . scripts/compose-project.sh && flow_compose_files "$kind" && COMPOSE_PROJECT_NAME="name-$kind" docker compose "${FLOW_COMPOSE_FILES[@]}" config 2>&1)"
   check ".env 없이 $kind compose 설정을 읽고 이름이 덮인다" "name: name-$kind" "$(printf '%s\n' "$out" | head -n 1)"
 done
 
