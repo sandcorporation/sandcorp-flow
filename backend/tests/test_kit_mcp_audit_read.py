@@ -94,7 +94,7 @@ def test_list_audit_events_refuses_member(signer: Signer) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_MEMBER)
     member_body = call(mcp_token(signer, scope=SCOPES), "list_audit_events")
     assert member_body["result"]["isError"] is True
-    assert "admin_required" in member_body["result"]["content"][0]["text"]
+    assert member_body["result"]["structuredContent"]["error"] == "admin_required"
 
 
 # ── 보존 ─────────────────────────────────────────────────────────────────────

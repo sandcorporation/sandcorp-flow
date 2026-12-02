@@ -24,6 +24,7 @@ from apps.tenants import permissions as P
 from apps.tenants.models import Membership
 from authkit_fakes import FixedClock, Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     call,
     clock,
     enable_kit_testing,
@@ -118,7 +119,7 @@ def rows() -> list[McpAuditEvent]:
 
 
 def is_error_code(body: dict, code: str) -> bool:
-    return body["result"]["isError"] is True and tool_text(body).split(":", 1)[0] == code
+    return body["result"]["isError"] is True and body["result"]["structuredContent"]["error"] == code
 
 
 def bad_arguments(body: dict) -> bool:
@@ -381,7 +382,7 @@ def test_self_approval_blocked_at_preview(signer: Signer) -> None:  # noqa: F811
     preview_body = call(token, "approve_deploy_request", {"request_id": str(req.id)})
     forged = call(token, "approve_deploy_request", {"request_id": str(req.id), "confirm_token": "x"})
 
-    assert "self_approval" in tool_text(preview_body)
+    assert error_code(preview_body) == "self_approval"
     assert is_error_code(forged, "confirm_token_invalid")
     req.refresh_from_db()
     assert req.status == DeployRequest.PENDING

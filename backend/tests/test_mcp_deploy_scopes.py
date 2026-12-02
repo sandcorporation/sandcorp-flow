@@ -20,6 +20,7 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     MCP,
     call,
     clock,
+    error_code,
     flow_validator,
     make_tenant,
     mcp_token,
@@ -135,9 +136,9 @@ def test_rollback_flow_redeploys_the_previous_version(signer: Signer) -> None:
 def test_rollback_flow_without_earlier_version_fails_readably(signer: Signer) -> None:
     flow_id = two_versions(signer)  # 버전 1이 배포 중 — 그 앞은 없다
 
-    message = err(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
+    code = error_code(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
 
-    assert message.startswith("version_not_found")
+    assert code == "version_not_found"
 
 
 @pytest.mark.django_db
@@ -146,9 +147,9 @@ def test_member_cannot_rollback_even_with_flow_deploy(signer: Signer) -> None:
     # 같은 테넌트의 Member로 바꿔 부른다.
     Membership.objects.update(role=Membership.ROLE_MEMBER)
 
-    message = err(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
+    code = error_code(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
 
-    assert message.startswith("admin_required")
+    assert code == "admin_required"
     assert last_event("rollback_flow").result_code == "admin_required"
 
 

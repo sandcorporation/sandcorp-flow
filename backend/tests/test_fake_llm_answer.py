@@ -1,4 +1,4 @@
-"""가짜 LLM(fake-llm)의 답변(#565) — 지식 조각을 답에 쓰고, 사람 연결 낱말을 넓히고, boolean 칸을 번호로 채우지 않는다.
+"""가짜 LLM(fake-llm)의 답변(#565, #595) — 질문과 가장 겹치는 지식 문장을 답에 쓰고, 사람 연결은 구로 가리고, boolean 칸을 번호로 채우지 않는다.
 
 fake-llm 은 실제 HTTP 서비스를 띄워 둔 채 부른다. 프롬프트 조립·스키마·문서 처리·흐름 실행기는 모두 실제 코드다.
 """
@@ -52,10 +52,31 @@ def test_without_knowledge_the_fixed_reply_differs_from_the_widget_welcome():
     assert reply and "무엇을 도와드릴까요" not in reply and reply != DEFAULT_WELCOME_MESSAGE
 
 
-@pytest.mark.parametrize("question", ["상담원 연결해 주세요", "사람과 이야기하고 싶어요", "직원분과 직접 이야기하고 싶어요"])
+@pytest.mark.parametrize("question", [
+    "상담원 연결해 주세요", "사람과 이야기하고 싶어요", "직원분과 직접 이야기하고 싶어요", "담당자 불러주세요", "사람이랑 통화할래요",
+])
 def test_each_human_word_hands_off_in_the_answer_and_in_classification(question):
     assert _answer(question)["needs_hitl"] is True
     assert _ask_fake(question)["label"] == "사람요청"
+
+
+@pytest.mark.parametrize("question", ["몇 사람까지 예약되나요?", "사람이 많이 오나요?", "한 사람당 얼마예요?"])
+def test_an_ordinary_question_with_the_word_person_does_not_hand_off(question):
+    assert _answer(question)["needs_hitl"] is False
+    assert _ask_fake(question)["label"] != "사람요청"
+
+
+def test_the_answer_quotes_the_sentence_that_overlaps_the_question_most():
+    chunks = ["택배사 문의는 평일 오전에 받습니다. 배송비는 3,000원이고 5만원 이상 구매하면 무료입니다. 반품은 7일 안에 됩니다."]
+
+    assert "배송비는 3,000원" in _answer("배송비 얼마예요?", chunks=chunks)["response"]
+    assert "택배사 문의" in _answer("오늘 날씨 어때요?", chunks=chunks)["response"]  # 겹치는 문장이 없으면 첫 문장
+
+
+def test_overlap_ties_go_to_the_earlier_sentence():
+    chunks = ["환불은 영업일 3일 걸립니다.", "교환은 영업일 3일 걸립니다."]
+
+    assert "환불" in _answer("영업일 며칠 걸리나요?", chunks=chunks)["response"]
 
 
 def test_words_inside_knowledge_or_server_notices_do_not_hand_off():
@@ -100,3 +121,19 @@ async def test_an_uploaded_documents_sentence_reaches_the_visitor_answer(tenant_
 
     handed, _ = await _turn(tenant, _graph("shop_support"), "직원분과 이야기하고 싶어요")
     assert "handoff" in _path(handed) and "policy_answer" not in _path(handed)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_trial_template_document_answers_with_the_sentence_that_fits_the_question(tenant_with_key, real_llm_boundary):
+    """체험 템플릿(쇼핑몰)의 지식이 검색되면 고정 답이 아니라 질문과 겹치는 문서 문장으로 답한다(#595)."""
+    from apps.flows.example_seed import seed_example_knowledge
+
+    tenant, _ = tenant_with_key
+    await adb(seed_example_knowledge)(tenant.id, "shop_support")
+
+    result, _ = await _turn(tenant, _graph("shop_support"), "도서산간 배송은 얼마나 더 걸리나요?")
+
+    assert "policy_answer" in _path(result)
+    reply = str(result["assistant_response"])
+    assert "도서산간 지역은 하루에서 이틀 더 걸릴 수 있습니다." in reply
+    assert "말씀 확인했어요" not in reply

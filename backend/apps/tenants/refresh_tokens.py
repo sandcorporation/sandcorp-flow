@@ -20,6 +20,8 @@ from django.utils import timezone
 from apps.tenants.models import Membership, Operator, RefreshToken
 
 REFRESH_ABSOLUTE_LIFETIME = timedelta(days=14)
+# 소비된 토큰이 이 시간 안에 다시 오면 도난이 아니라 겹친 정상 요청(탭 둘 동시 새로고침)으로 본다(#592).
+REUSE_GRACE = timedelta(seconds=10)
 
 
 class RefreshRejected(Exception):
@@ -72,6 +74,8 @@ def rotate(raw: str, *, check=None):
     되풀이해도 「재사용(도난 정황)」으로 family 가 폐기되지 않고 같은 사유가 계속 나온다.
 
     검사·소비·발급은 토큰 행을 잠근 한 트랜잭션이다(#569) — 같은 토큰의 겹친 요청은 앞 것이 끝난 뒤 「이미 씀」을 읽는다.
+    이미 쓴 토큰이 유예(`REUSE_GRACE`) 안에 다시 오면 겹친 정상 요청이므로 계보를 지키고 같은 계보에 새 토큰을 하나 더
+    발급한다(#592). 유예 밖 재사용만 도난 정황이다.
     """
     with transaction.atomic():
         row = (RefreshToken.objects.select_related("operator", "membership__tenant")
@@ -80,21 +84,25 @@ def rotate(raw: str, *, check=None):
             raise RefreshRejected()
         if not row.used:
             return _consume_and_issue(row, check)
+        if row.used_at is not None and timezone.now() - row.used_at <= REUSE_GRACE:
+            return _consume_and_issue(row, check, consume=False)
     # 이미 회전된 토큰이 다시 왔다 = 도난 정황 → family 전체 폐기. 위 트랜잭션 밖에서 한다(폐기가 예외에 되돌려지지 않고,
     # 이 행 잠금을 쥔 채 family 를 잠가 다른 재사용 요청과 맞물리지 않게).
     revoke_family(row.family_id)
     raise RefreshRejected()
 
 
-def _consume_and_issue(row: RefreshToken, check):
+def _consume_and_issue(row: RefreshToken, check, *, consume: bool = True):
     if timezone.now() > row.family_expires_at:
         # 절대 14일 캡 경과 — 회전이 이 시계를 밀지 않으므로 탈취자도 여기서 멈춘다
         raise RefreshRejected()
     subject = row.operator or row.membership
     if check is not None and (code := check(subject)):
         raise SubjectRefused(code)
-    row.used = True
-    row.save(update_fields=["used"])
+    if consume:
+        row.used = True
+        row.used_at = timezone.now()
+        row.save(update_fields=["used", "used_at"])
     subject_kwargs = {"operator": row.operator} if row.operator_id else {"membership": row.membership}
     new_raw = _issue_in_family(subject_kwargs, row.family_id, row.family_expires_at)
     return subject, new_raw

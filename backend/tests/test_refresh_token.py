@@ -4,6 +4,8 @@ ADR-0013. 실제 DB·실제 crypto로 외부 행위만 검증한다(내부 컬�
 """
 import pytest
 
+from tests.utils import expire_refresh_grace
+
 
 def _make_operator(username="op1"):
     from apps.tenants.models import Operator
@@ -35,6 +37,7 @@ def test_reusing_rotated_token_revokes_whole_family():
     op = _make_operator()
     raw = issue_session(op)
     _, new_raw = rotate(raw)  # raw 소비됨
+    expire_refresh_grace()  # 유예 창 밖 — 겹친 요청이 아니라 재사용(#592)
 
     # 옛(이미 회전된) 토큰 재사용 → 거부
     with pytest.raises(RefreshRejected):
@@ -43,6 +46,54 @@ def test_reusing_rotated_token_revokes_whole_family():
     # 도난 간주로 family 전체 폐기 → 정상 발급됐던 new_raw도 죽는다
     with pytest.raises(RefreshRejected):
         rotate(new_raw)
+
+
+# ── 유예 창: 겹친 정상 요청은 계보를 지킨다(#592) ─────────────────────────────
+
+@pytest.mark.django_db
+def test_reusing_a_rotated_token_inside_the_grace_issues_another_token_in_the_same_family():
+    from apps.tenants.models import RefreshToken
+    from apps.tenants.refresh_tokens import issue_session, rotate
+
+    op = _make_operator()
+    raw = issue_session(op)
+    _, first = rotate(raw)
+
+    subject, second = rotate(raw)  # 유예 안 — 겹친 요청
+
+    assert subject == op and second not in (raw, first)
+    assert RefreshToken.objects.filter(operator=op).values("family_id").distinct().count() == 1
+    rotate(first)  # 두 새 토큰 모두 살아 있다
+    rotate(second)
+
+
+@pytest.mark.django_db
+def test_the_grace_does_not_extend_the_absolute_cap():
+    from datetime import timedelta
+    from django.utils import timezone
+    from apps.tenants.models import RefreshToken
+    from apps.tenants.refresh_tokens import issue_session, rotate, RefreshRejected
+
+    op = _make_operator()
+    raw = issue_session(op)
+    rotate(raw)
+    RefreshToken.objects.filter(operator=op).update(family_expires_at=timezone.now() - timedelta(seconds=1))
+
+    with pytest.raises(RefreshRejected):
+        rotate(raw)
+
+
+@pytest.mark.django_db
+def test_a_revoked_family_is_refused_even_inside_the_grace():
+    from apps.tenants.refresh_tokens import issue_session, rotate, revoke_session, RefreshRejected
+
+    op = _make_operator()
+    raw = issue_session(op)
+    _, new_raw = rotate(raw)
+    revoke_session(new_raw)
+
+    with pytest.raises(RefreshRejected):
+        rotate(raw)
 
 
 # ── 절대 수명 상한(14일): 회전이 연장하지 않음 ────────────────────────────────

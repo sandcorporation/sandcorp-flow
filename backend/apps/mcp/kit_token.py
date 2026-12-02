@@ -1,6 +1,6 @@
 """MCP Bearer 검증을 키트 `validate_access_token`으로 하는 경로(#428 F03, F10에서 유일한 경로).
 
-응답은 authkit 검증기를 쓰던 때와 같은 모양이다(`deny()`; `flow.read` 가 없는 403 만 본문이 JSON-RPC 오류다, #566). 키트가 모르는 flow 쪽 규칙(`scope` 클레임이 문자열,
+응답은 authkit 검증기를 쓰던 때와 같은 상태·머리다(`deny()`). 본문은 401·`flow.read` 없는 403 모두 한국어 안내가 든 JSON-RPC 오류다(#566, #594). 키트가 모르는 flow 쪽 규칙(`scope` 클레임이 문자열,
 `amr` 모양, 대표·멤버 계정 규칙)은 키트 확장 검사(`register_check`)로 더하고, 결과는 authkit `AccessToken`으로 바꿔 뷰에 돌려준다 —
 뒤 단계(엔진·도구)는 키트 `AccessToken`을 보지 않는다. 거부는 모두 authkit 예외로 바꿔 던져 뷰가 기존 `deny()`로 응답한다.
 키트의 `reject()`·보안 기록은 부르지 않는다. authkit 검증기와 달리 키트는 `nbf`와 신뢰 발급자의 `typ` 헤더도 본다.
@@ -27,6 +27,8 @@ from sandcorp_kit.mcp.protocol import FORBIDDEN
 from sandcorp_kit.mcp.protocol import error as kit_error
 
 BASE_SCOPE = "flow.read"
+UNAUTHORIZED = -32001  # JSON-RPC 오류 코드 — 403 의 FORBIDDEN(-32003)과 짝
+UNAUTHORIZED_MESSAGE = "로그인이 필요하거나 만료됐습니다. 다시 연결해 주세요."
 
 
 def flow_account_check(access: kit_tokens.AccessToken) -> None:
@@ -79,12 +81,12 @@ async def authenticate_kit(request: HttpRequest) -> AccessToken | HttpResponse:
             raise InsufficientScope(BASE_SCOPE)
     except kit_tokens.TokenRejected as exc:
         auth_log.log_rejection(request, exc.reason)
-        return deny(request, TokenRejected(exc.reason), resource_metadata_url=metadata)
+        return _unauthorized(request, deny(request, TokenRejected(exc.reason), resource_metadata_url=metadata))
     except InsufficientScope as exc:
         auth_log.log_rejection(request, "scope")
         return _insufficient_base_scope(request, deny(request, exc, resource_metadata_url=metadata))
     except MissingToken as exc:
-        return deny(request, exc, resource_metadata_url=metadata)
+        return _unauthorized(request, deny(request, exc, resource_metadata_url=metadata))
     return token
 
 
@@ -99,6 +101,17 @@ def _request_id(request: HttpRequest) -> object:
         return None
     request_id = payload.get("id") if isinstance(payload, dict) else None
     return request_id if isinstance(request_id, (str, int)) else None
+
+
+def _unauthorized(request: HttpRequest, denied: HttpResponse) -> HttpResponse:
+    """401 — 본문은 영어 한 단어 대신 한국어 안내(JSON-RPC 오류 꼴, 코드는 `data.error`). 상태와 `WWW-Authenticate` 는 `deny()` 것 그대로다."""
+    answer = JsonResponse(
+        kit_error(_request_id(request), UNAUTHORIZED, UNAUTHORIZED_MESSAGE, {"error": "unauthorized"}),
+        status=401,
+        json_dumps_params={"ensure_ascii": False},
+    )
+    answer["WWW-Authenticate"] = denied["WWW-Authenticate"]
+    return answer
 
 
 def _insufficient_base_scope(request: HttpRequest, denied: HttpResponse) -> HttpResponse:

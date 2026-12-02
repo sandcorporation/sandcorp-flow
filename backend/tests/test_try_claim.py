@@ -95,6 +95,8 @@ def test_new_signup_logs_in_makes_a_tenant_and_gets_the_copy_as_a_new_draft_flow
     path, params = landing(login(browser, server, start_url="/api/auth/authorize/member?then=try_claim"))
     assert path == CLAIM_LANDING and params == {}
     assert browser.get("/api/auth/member/tenants").json()["tenants"] == []
+    # 옮기기 화면이 열리며 체험 세션을 확인한다 — 옮길 체험이 실제로 있다는 표지가 조직 만들기 경로에 실린다(#598)
+    assert browser.get("/api/try/session/").json() is not None
 
     made = browser.post("/api/auth/member/tenants", {"name": "새 가게", "slug": "new-shop"},
                         content_type="application/json")
@@ -118,6 +120,44 @@ def test_new_signup_logs_in_makes_a_tenant_and_gets_the_copy_as_a_new_draft_flow
     assert _try_gone(started)
     assert browser.cookies["sf_try"].value == ""  # 체험 쿠키도 지웠다
     assert tenant.trial_turns_remaining == 200  # 새 테넌트 Trial Quota는 기본 그대로
+
+
+@pytest.mark.django_db
+def test_claim_login_without_a_live_try_session_still_seeds_the_default_flow(server) -> None:
+    """옮기기 로그인 표로 만들어도 옮길 체험이 없으면(만료·이미 옮김·다른 길) 다른 조직처럼 기본 흐름을 심는다(#598)."""
+    from apps.flows.defaults import DEFAULT_FLOW_NAME
+    from apps.tenants.models import Tenant
+
+    browser = Client()
+    landing(login(browser, server, start_url="/api/auth/authorize/member?then=try_claim"))
+    assert browser.get("/api/try/session/").json() is None  # 옮길 체험 없음
+
+    made = browser.post("/api/auth/member/tenants", {"name": "체험 없는 가게", "slug": "no-try-shop"},
+                        content_type="application/json")
+
+    assert made.status_code == 201, made.content
+    flows = _flows(Tenant.objects.get(slug="no-try-shop").id)
+    assert [f.name for f in flows] == [DEFAULT_FLOW_NAME] and flows[0].is_public and flows[0].deployed_version_id
+
+
+@pytest.mark.django_db
+def test_a_try_session_that_ended_after_the_check_does_not_leave_the_marker(server) -> None:
+    """체험이 사라진 뒤의 확인은 표지를 지운다 — 옛 표지로 기본 흐름 없는 조직이 만들어지지 않는다(#598)."""
+    from apps.flows.defaults import DEFAULT_FLOW_NAME
+    from apps.tenants.models import Tenant, TrySession
+
+    browser = Client()
+    _try(browser)
+    landing(login(browser, server, start_url="/api/auth/authorize/member?then=try_claim"))
+    assert browser.get("/api/try/session/").json() is not None
+    TrySession.objects.all().delete()  # 정리 작업이 체험을 걷었다
+    assert browser.get("/api/try/session/").json() is None
+
+    made = browser.post("/api/auth/member/tenants", {"name": "늦은 가게", "slug": "late-shop"},
+                        content_type="application/json")
+
+    assert made.status_code == 201, made.content
+    assert [f.name for f in _flows(Tenant.objects.get(slug="late-shop").id)] == [DEFAULT_FLOW_NAME]
 
 
 @pytest.mark.django_db

@@ -25,6 +25,7 @@ from apps.mcp.registry import JSONObject, ToolContext, ToolError
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write_tool은 픽스처
+    error_code,
     call,
     clock,
     enable_kit_testing,
@@ -132,7 +133,7 @@ def test_member_refused_by_permission_bit_is_recorded(signer: Signer, write_tool
     body = call(mcp_token(signer), write_tool, {"text": "x"})
 
     assert body["result"]["isError"] is True
-    assert "admin_required" in tool_text(body)
+    assert error_code(body) == "admin_required"
     [event] = rows()
     assert (event.result_code, event.tenant_id) == ("admin_required", tenant.id)
 
@@ -298,7 +299,7 @@ def test_list_audit_events_refuses_member(signer: Signer) -> None:
     body = call(mcp_token(signer), "list_audit_events")
 
     assert body["result"]["isError"] is True
-    assert "admin_required" in tool_text(body)
+    assert error_code(body) == "admin_required"
 
 
 @pytest.mark.django_db
@@ -307,7 +308,7 @@ def test_list_audit_events_rejects_bad_cursor(signer: Signer) -> None:
 
     body = call(mcp_token(signer), "list_audit_events", {"cursor": "garbage"})
 
-    assert "invalid_cursor" in tool_text(body)
+    assert error_code(body) == "invalid_cursor"
 
 
 # ── 읽기 경로: 테넌트 HTTP ─────────────────────────────────────────────────────

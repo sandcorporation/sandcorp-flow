@@ -58,7 +58,11 @@ def test_fed_owner_token_allowed_for_mcp(signer: Signer) -> None:  # noqa: F811
 
 def _assert_401(response) -> None:
     assert response.status_code == 401
-    assert response.json() == {"error": "unauthorized"}
+    assert response.json()["error"] == {
+        "code": -32001,
+        "message": "로그인이 필요하거나 만료됐습니다. 다시 연결해 주세요.",
+        "data": {"error": "unauthorized"},
+    }  # 영어 한 단어가 아니라 한국어 안내, 코드는 data.error(#594)
     assert response["WWW-Authenticate"] == INVALID
 
 

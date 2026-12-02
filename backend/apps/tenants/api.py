@@ -21,7 +21,7 @@ from apps.tenants.members import (
 from apps.tenants import members as members_service, withdrawal
 from apps.tenants.config_rules import hours_changes_error, topic_scope_error
 from apps.tenants.permissions import (
-    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
+    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, has_permission, require_permission,
 )
 from apps.tenants.refresh_tokens import (
     issue_session, rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
@@ -192,9 +192,10 @@ class InviteCreatedOut(InviteOut):
     url: str
 
 
-def _member_out(m: Membership) -> dict:
+def _member_out(m: Membership, *, email_visible: bool = True) -> dict:
     return {
-        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name, "email": m.user.email,
+        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name,
+        "email": m.user.email if email_visible else None,
         "sub_tail": m.user.sub[-6:], "is_active": m.is_active, "role": m.role,
     }
 
@@ -278,8 +279,11 @@ def _get_tenant_from_auth(auth_obj) -> Tenant:
 @member_router.get("/", response=list[MemberOut], auth=member_or_tenant_key_auth)
 def list_members(request):
     tenant = _get_tenant_from_auth(request.auth)
+    # 이메일은 관리자(와 키 인증)에게만 — 팀원에게는 자기 행 말고는 응답에 싣지 않는다(#578, #593).
+    can_see_emails = has_permission(request.auth, AGENTS_MANAGE)
+    me = request.auth.id if isinstance(request.auth, Membership) else None
     return [
-        _member_out(m)
+        _member_out(m, email_visible=can_see_emails or m.id == me)
         for m in Membership.objects.select_related("user").filter(tenant=tenant).order_by("created_at")
     ]
 
@@ -580,16 +584,21 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")}
     try:
-        # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
+        # 「이 흐름으로 가입」 표로 만들면서 옮길 체험이 실제로 살아 있는 조직만 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이
+        # 된다(#494). 옮길 체험이 없으면(#598) 다른 조직처럼 기본 흐름을 심는다.
         membership = onboarding.create_tenant_for(
             user, body.name, body.slug,
-            seed_default_flow=not member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+            seed_default_flow=onboarding.seeds_default_flow(
+                claim_ticket=member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+                claimable_session=request.COOKIES.get(onboarding.CLAIMABLE_COOKIE) == "1",
+            ),
         )
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
+    response.delete_cookie(onboarding.CLAIMABLE_COOKIE, path=onboarding.CLAIMABLE_COOKIE_PATH)
     return 201, {
         "tenant_id": str(membership.tenant_id),
         "tenant_name": membership.tenant.name,
@@ -994,7 +1003,7 @@ def provider_models(request, body: ProviderModelsIn):
 
     if type_ == "":
         if not getattr(settings, "PLATFORM_DEFAULT_PROVIDERS_ENABLED", False):
-            return 400, {"detail": "플랫폼 기본 Provider가 비활성화되어 있습니다"}
+            return 400, {"detail": "플랫폼 기본 AI 모델 공급자가 비활성화되어 있습니다"}
         if body.kind == "embed":
             base_url, api_key = f"{settings.OLLAMA_BASE_URL}/v1", "ollama"
         else:

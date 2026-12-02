@@ -197,6 +197,19 @@ def test_search_entities_lexical(pg_backend):
 
 
 @pytest.mark.django_db
+def test_lexical_search_orders_by_name_then_mention_id(pg_backend):
+    """어휘 일치 순서는 이름·mention_id 순으로 정해져 있다 — 넣은 순서(힙 순서)에 기대지 않는다(#595)."""
+    from apps.rag.graph_store import GraphStore
+    gs = GraphStore(str(_tenant(dim=3).id))
+    for mid, name in [("m3", "Menu C"), ("m2", "Menu A"), ("m9", "Menu B"), ("m1", "Menu A")]:
+        gs.upsert_mention(mid, name, "feature", "메뉴", source_document_id="d1")
+
+    found = gs.search_entities("menu", embed=lambda: [1.0, 0.0, 0.0])
+
+    assert [(m["name"], m["mention_id"]) for m in found] == [("Menu A", "m1"), ("Menu A", "m2"), ("Menu B", "m9"), ("Menu C", "m3")]
+
+
+@pytest.mark.django_db
 def test_search_entities_dedups_via_same_as(pg_backend):
     """SAME_AS로 묶인 Mention은 하나의 Entity로 dedup된다(표기변이)."""
     from apps.rag.graph_store import GraphStore

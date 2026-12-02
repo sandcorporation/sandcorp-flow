@@ -130,9 +130,9 @@ def normalize_allow_pattern(raw: str) -> str:
     is_wild = pattern.startswith("*.")
     base = pattern[2:] if is_wild else pattern
     if not base or "*" in base or _is_ip_literal(base.strip("[]")) or not _valid_dns_name(base):
-        raise ValueError(f"허용 도메인 형식이 아니다: {raw!r}")
+        raise ValueError(f"허용 도메인 형식이 아닙니다: {raw!r}")
     if is_wild and base.count(".") < 1:
-        raise ValueError(f"너무 넓은 와일드카드: {raw!r}")
+        raise ValueError(f"너무 넓은 와일드카드입니다: {raw!r}")
     host = _normalize_host(base)
     return f"*.{host}" if is_wild else host
 

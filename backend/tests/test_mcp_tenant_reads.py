@@ -24,6 +24,7 @@ from apps.tenants.models import Membership, Tenant, TenantInvite
 from apps.tenants.permissions import AGENTS_MANAGE, FLOW_APPROVE
 from apps.usage.models import TokenUsage
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     call,
     clock,
     flow_validator,
@@ -185,7 +186,7 @@ def test_list_members_pages_with_cursor(signer: Signer) -> None:
 
     assert len(first["members"]) == 2 and len(second["members"]) == 2 and second["next_cursor"] is None
     assert not {m["id"] for m in first["members"]} & {m["id"] for m in second["members"]}
-    assert "invalid_cursor" in err(call(token, "list_members", {"cursor": "!!"}))
+    assert error_code(call(token, "list_members", {"cursor": "!!"})) == "invalid_cursor"
 
 
 @pytest.mark.django_db
@@ -205,8 +206,8 @@ def test_member_cannot_list_invites_or_deploy_requests(signer: Signer) -> None:
     team(role=Membership.ROLE_MEMBER)
     token = mcp_token(signer, scope="flow.read")
 
-    assert "admin_required" in err(call(token, "list_invites"))
-    assert "admin_required" in err(call(token, "list_deploy_requests"))
+    assert error_code(call(token, "list_invites")) == "admin_required"
+    assert error_code(call(token, "list_deploy_requests")) == "admin_required"
 
 
 # ── 비밀 이름·허용 도메인 ────────────────────────────────────────────────────
@@ -321,8 +322,8 @@ def test_get_session_trace_hides_other_tenants_and_bad_ids(signer: Signer) -> No
     theirs = ChatSession.objects.create(tenant_id=other.id, visitor_id="v")
     token = mcp_token(signer, scope="flow.read")
 
-    assert "session_not_found" in err(call(token, "get_session_trace", {"session_id": str(theirs.id)}))
-    assert "session_not_found" in err(call(token, "get_session_trace", {"session_id": "nope"}))
+    assert error_code(call(token, "get_session_trace", {"session_id": str(theirs.id)})) == "session_not_found"
+    assert error_code(call(token, "get_session_trace", {"session_id": "nope"})) == "session_not_found"
 
 
 # ── 방문자 ───────────────────────────────────────────────────────────────────

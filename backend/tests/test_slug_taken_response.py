@@ -8,7 +8,7 @@ import pytest
 from tests.test_onboarding import _client_for, _create, _member, clear_onboarding_rate_limit  # noqa: F401 — 픽스처
 from tests.utils import make_membership, member_token
 
-TAKEN = {"detail": "이미 쓰는 주소예요.", "code": "slug_taken"}
+TAKEN = {"detail": "이미 사용 중인 주소입니다.", "code": "slug_taken"}
 
 
 def _tenant_with_slug(slug: str):

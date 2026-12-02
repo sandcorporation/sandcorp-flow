@@ -782,6 +782,7 @@ class PreparedTestTurn:
     session: ChatSession
     graph: JSON
     message: str
+    refunded: list[bool] = field(default_factory=list, compare=False)  # 체험 턴을 돌려줬으면 [True] — 두 번 돌려주지 않는다(#599)
 
 
 async def begin_test_turn(
@@ -809,8 +810,12 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
     from apps.flows.executor import run_flow_turn_async
     from apps.flows.trace import prepare
 
-    with node_events.sink(on_node_event):
-        state = await run_flow_turn_async(prepared.session, prepared.message, prepared.graph, dry_run=True)
+    try:
+        with node_events.sink(on_node_event):
+            state = await run_flow_turn_async(prepared.session, prepared.message, prepared.graph, dry_run=True)
+    except Exception:
+        await sync_to_async(_refund_unanswered_turn)(prepared)  # 답이 나가지 않은 턴은 체험 턴을 쓰지 않는다(#599)
+        raise
 
     # 시험 한 턴의 trace도 저장하는 판단 기록과 같은 항목 형식(가림·자름 포함)이다. 가림이 그 테넌트 비밀을 DB에서
     # 읽을 수 있어(#118) sync로 돌린다.
@@ -825,6 +830,16 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
         handoff=handoff,
         note=_test_turn_note(trace),
     )
+
+
+def _refund_unanswered_turn(prepared: PreparedTestTurn) -> None:
+    from apps.tenants import trial
+    from apps.tenants.models import TenantConfig
+
+    if prepared.refunded:
+        return
+    prepared.refunded.append(True)
+    trial.refund_turn(TenantConfig.objects.get(tenant_id=prepared.tenant_id))
 
 
 def _classify_failed(entry: object) -> bool:

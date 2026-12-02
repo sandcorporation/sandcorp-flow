@@ -62,10 +62,10 @@ def test_admin_only_tools_name_the_required_role_exactly_once():
 
 
 def test_tool_descriptions_use_the_words_the_screen_uses():
-    """모델이 사용자에게 옮겨 말하는 글이라 화면에서 쓰는 낱말을 쓴다 — 테넌트·노드·턴·임베드·웹훅·Admin 은 쓰지 않는다(#531)."""
+    """모델이 사용자에게 옮겨 말하는 글이라 화면에서 쓰는 낱말을 쓴다 — 테넌트·노드·턴·임베드·웹훅·임베딩·인제스션·Admin·Member·Provider·권한 비트는 쓰지 않는다(#531, #594)."""
     import re
 
-    old = re.compile(r"(?<![가-힣])(테넌트|노드|턴|임베드|웹훅)|Admin|Provider")
+    old = re.compile(r"(?<![가-힣])(테넌트|노드|턴|임베드|웹훅|임베딩)|Admin|Member|Provider|인제스션|권한 비트")
     for tool in registry.all_tools():
         found = old.search(tool.description)
         assert found is None, f"{tool.name}: {found.group(0)}"

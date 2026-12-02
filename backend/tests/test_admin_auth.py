@@ -4,6 +4,8 @@
 """
 import pytest
 
+from tests.utils import expire_refresh_grace
+
 
 def _operator_login(client):
     """sandcorp-auth 콜백(#21, test_operator_login.py)이 연 세션과 같은 상태를 만든다: 대표 Operator +
@@ -40,6 +42,7 @@ def test_operator_refresh_reuse_is_rejected(client):
     _operator_login(client)
     old = client.cookies["op_refresh"].value
     client.post("/api/operator/auth/refresh")  # 회전 → old 소비됨
+    expire_refresh_grace()  # 유예 창 밖(#592)
 
     client.cookies["op_refresh"] = old  # 옛 쿠키 재생
     r = client.post("/api/operator/auth/refresh")

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, post, rpc, signer, step_up_header, tool_text  # noqa: F401
+from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, post, rpc, signer, step_up_header, tool_text, error_code  # noqa: F401
 from authkit_fakes import Signer
 
 from apps.flows import services
@@ -107,9 +107,9 @@ def test_own_request_approval_is_refused_at_preview_and_confirm(signer: Signer) 
     tenant, flow, req = setup(requester="self")
     token = mcp_token(signer, scope=SCOPES)
 
-    assert "self_approval" in err(call(token, "approve_deploy_request", {"request_id": str(req.id)}))
+    assert error_code(call(token, "approve_deploy_request", {"request_id": str(req.id)})) == "self_approval"
     # 확정 단계도 막는다(토큰이 있어도): 잘못된 토큰은 토큰 오류, 서비스 규칙은 service 단계에서 self_approval
-    assert "confirm_token_invalid" in err(call(token, "approve_deploy_request", {"request_id": str(req.id), "confirm_token": "x"}))
+    assert error_code(call(token, "approve_deploy_request", {"request_id": str(req.id), "confirm_token": "x"})) == "confirm_token_invalid"
     req.refresh_from_db()
     assert req.status == DeployRequest.PENDING and deployed(tenant, flow) is None
 
@@ -131,7 +131,7 @@ def test_own_request_can_be_rejected_as_withdrawal(signer: Signer) -> None:
 def test_member_is_refused(signer: Signer, tool: str) -> None:
     _, _, req = setup(Membership.ROLE_MEMBER)
 
-    assert "admin_required" in err(call(mcp_token(signer, scope=SCOPES), tool, {"request_id": str(req.id)}))
+    assert error_code(call(mcp_token(signer, scope=SCOPES), tool, {"request_id": str(req.id)})) == "admin_required"
     req.refresh_from_db()
     assert req.status == DeployRequest.PENDING
 
@@ -158,7 +158,7 @@ def test_already_decided_request_fails_at_preview(signer: Signer, tool: str) -> 
     _, _, req = setup()
     services.reject_deploy_request(req.flow.tenant_id, req.id)
 
-    assert "request_not_pending" in err(call(mcp_token(signer, scope=SCOPES), tool, {"request_id": str(req.id)}))
+    assert error_code(call(mcp_token(signer, scope=SCOPES), tool, {"request_id": str(req.id)})) == "request_not_pending"
 
 
 @pytest.mark.django_db
@@ -172,8 +172,8 @@ def test_other_tenants_or_unknown_request_is_not_found(signer: Signer, tool: str
     foreign = services.submit_deploy(stranger.id, other_flow.id, 1).request
     token = mcp_token(signer, scope=SCOPES)
 
-    assert "request_not_found" in err(call(token, tool, {"request_id": str(foreign.id), "tenant": "acme"}))
-    assert "request_not_found" in err(call(token, tool, {"request_id": "not-a-uuid"}))
+    assert error_code(call(token, tool, {"request_id": str(foreign.id), "tenant": "acme"})) == "request_not_found"
+    assert error_code(call(token, tool, {"request_id": "not-a-uuid"})) == "request_not_found"
     foreign.refresh_from_db()
     assert foreign.status == DeployRequest.PENDING
 

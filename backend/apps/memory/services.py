@@ -11,6 +11,7 @@ from datetime import datetime
 
 from django.core.exceptions import ValidationError
 from django.db.models import Max, OuterRef, Q, Subquery
+from django.db.models.functions import Left
 
 from apps.chat import presence
 from apps.chat.models import ChatMessage, ChatSession
@@ -34,6 +35,7 @@ class SessionRow:
 
 
 FIRST_MESSAGE_CHARS = 40
+FIRST_MESSAGE_FETCH_CHARS = 120  # DB 에서 이만큼만 가져와 공백을 접은 뒤 40자로 자른다 — 긴 첫 말 전체를 끌어오지 않는다(#597)
 
 
 def parse_flow_id(value: str | None) -> uuid.UUID | None:
@@ -84,7 +86,8 @@ def list_session_rows(
         .annotate(
             last_msg=Max("messages__created_at"),
             first_msg=Subquery(
-                ChatMessage.objects.filter(session=OuterRef("pk"), role=ChatMessage.ROLE_USER).order_by("created_at", "id").values("content")[:1]
+                ChatMessage.objects.filter(session=OuterRef("pk"), role=ChatMessage.ROLE_USER).order_by("created_at", "id")
+                .annotate(head=Left("content", FIRST_MESSAGE_FETCH_CHARS)).values("head")[:1]
             ),
         )
     )
