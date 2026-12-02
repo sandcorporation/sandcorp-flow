@@ -53,7 +53,7 @@ export default function TrySignupPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
       <Card className="w-full max-w-sm min-w-0">
-        <CardHeader><CardTitle className="text-xl">이 흐름으로 가입</CardTitle></CardHeader>
+        <CardHeader><CardTitle as="h1" className="text-xl">이 흐름으로 가입</CardTitle></CardHeader>
         <CardContent className="break-keep space-y-3">
           {error ? (
             <>

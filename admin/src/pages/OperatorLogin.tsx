@@ -5,15 +5,15 @@ import FlowMark from '../components/FlowMark'
 
 // 백엔드 콜백(/api/auth/callback)이 거절하면 ?login_error=<사유>로 돌려보낸다(#21).
 const REJECTION: Record<string, string> = {
-  member: '운영자 화면은 대표 계정만 들어올 수 있습니다. 고객은 고객 로그인 화면(/admin-ui/tenant)으로 들어가세요.',
-  social: '소셜 로그인으로 들어온 대표 세션은 운영자 화면을 열 수 없습니다. 비밀번호와 TOTP로 다시 로그인하세요.',
-  admin: '이 계정에는 Flow 관리(admin) 권한이 없습니다. sandcorp-auth에서 Flow 리소스의 admin 스코프를 확인하세요.',
-  // sandcorp-auth 는 취소와 거절(대표 계정이 아닌 사람)에 같은 신호(access_denied)를 준다 — 둘 다 맞게 말한다(#477).
-  denied: '로그인이 끝나지 않았습니다. sandcorp-auth에서 로그인이나 동의를 취소했거나, 이 계정이 대표 계정이 아니라 거절됐을 수 있습니다. 고객(팀원) 계정이면 고객 로그인 화면으로 들어가세요.',
+  member: '대표 계정으로만 들어올 수 있어요. 고객은 고객 로그인 화면으로 들어가세요.',
+  social: '소셜 로그인으로는 열 수 없어요. 비밀번호와 2단계 인증으로 다시 로그인하세요.',
+  admin: '이 계정에는 관리 권한이 없어요. 계정 관리자에게 관리 권한을 요청하세요.',
+  // 인증 서비스는 취소와 거절(대표 계정이 아닌 사람)에 같은 신호(access_denied)를 준다 — 첫 줄은 짧게, 취소였다면 다시 로그인하면 된다고 이어 말한다(#477).
+  denied: '대표 계정으로만 들어올 수 있어요. 로그인을 취소했다면 다시 로그인하세요. 고객(팀원)이라면 고객 로그인 화면으로 들어가세요.',
   state: '로그인 시도가 만료되었거나 다른 창에서 시작되었습니다. 다시 로그인하세요.',
-  exchange: 'sandcorp-auth 응답을 확인하지 못했습니다. 다시 로그인하세요.',
-  token: 'sandcorp-auth 응답을 확인하지 못했습니다. 다시 로그인하세요.',
-  config: 'Flow가 아직 sandcorp-auth 클라이언트로 설정되지 않았습니다(AUTH_CLIENT_ID·AUTH_CLIENT_SECRET).',
+  exchange: '로그인 응답을 확인하지 못했습니다. 다시 로그인하세요.',
+  token: '로그인 응답을 확인하지 못했습니다. 다시 로그인하세요.',
+  config: '로그인 설정이 아직 끝나지 않았습니다. 서버 관리자에게 알려 주세요.',
 }
 const UNKNOWN = '로그인하지 못했습니다. 다시 시도하세요.'
 

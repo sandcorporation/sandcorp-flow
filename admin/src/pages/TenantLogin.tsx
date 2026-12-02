@@ -11,6 +11,7 @@ import { tenantMark } from '@/lib/tenantMark'
 const LOGIN_ERRORS: Record<string, string> = {
   invite_expired: '초대 링크가 만료되었습니다. 관리자에게 새 링크를 받으세요.',
   invite_used: '이미 사용된 초대 링크입니다. 관리자에게 새 링크를 받으세요.',
+  invite_revoked: '관리자가 취소한 초대입니다. 새 링크를 받으세요.',
   invite_invalid: '유효하지 않은 초대 링크입니다. 링크가 끝까지 복사되었는지 확인하세요.',
   owner: '대표 계정은 고객 화면에 들어올 수 없습니다. 관리 화면(운영자)에서 로그인하세요.',
   denied: 'sandcorp 계정 로그인이나 동의를 취소했습니다.',

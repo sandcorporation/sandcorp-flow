@@ -35,6 +35,12 @@ function renderSignup(path = '/try/signup?template=home') {
 }
 
 describe('TrySignupPage', () => {
+  it('제목이 h1 이다', async () => {
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
+    renderSignup()
+    expect(await screen.findByRole('heading', { level: 1, name: '이 흐름으로 가입' })).toBeInTheDocument()
+  })
+
   it('세션이 없으면 POST 한 번으로 만든 뒤 옮기기 로그인으로 location.replace 한다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderSignup()

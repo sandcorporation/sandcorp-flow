@@ -106,3 +106,51 @@ describe('App — 정지·초대(#477)', () => {
     expect(screen.queryByTestId('joined-notice')).toBeNull()
   })
 })
+
+describe('부팅 refresh 거절 사유(#496)', () => {
+  function bootServer(refresh: Response) {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/operator/auth/refresh')) return json({ detail: 'No refresh token' }, 401)
+      if (url.includes('/api/tenant/members/auth/refresh')) return refresh
+      return json([])
+    }))
+  }
+  const boot = () => render(<MemoryRouter initialEntries={['/tenant/documents']}><App /></MemoryRouter>)
+
+  it.each([
+    ['tenant_suspended', '조직이 정지되어'],
+    ['membership_inactive', '팀원 자격이 중지되어'],
+  ])('새로고침 때 refresh 가 %s 로 거절되면 로그인 화면 위에 그 사유를 알린다', async (code, text) => {
+    bootServer(json({ detail: 'Invalid refresh token', code }, 401))
+    boot()
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('쿠키가 아예 없는 첫 방문(사유 코드 없음)에는 아무 안내도 없다', async () => {
+    bootServer(json({ detail: 'No refresh token' }, 401))
+    boot()
+    await screen.findByRole('link', { name: /sandcorp 계정/ })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('합류 안내의 조사가 맞다 — 관리자로 / 팀원으로', async () => {
+    for (const [role, text] of [['admin', '관리자로 합류했어요'], ['member', '팀원으로 합류했어요']] as const) {
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/operator/auth/refresh')) return json({}, 401)
+        if (url.includes('/api/tenant/members/auth/refresh')) return json({ access_token: 'agent-tok' })
+        if (url.includes('/members/me')) return json({ id: 'm1', user_id: 'u1', role, tenant_name: '모래상회', name: '홍길동', email: null })
+        if (url.includes('/trial/')) return json({ state: 'byok', remaining: 0, limit: 0 })
+        return json([])
+      }))
+      window.history.replaceState({}, '', '/tenant?joined=1')
+      const { unmount } = render(<MemoryRouter initialEntries={['/tenant?joined=1']}><App /></MemoryRouter>)
+      const notice = await screen.findByTestId('joined-notice')
+      expect(notice).toHaveTextContent(`모래상회 조직에 ${text}`)
+      expect(notice.textContent).not.toMatch(/관리자으로/)
+      unmount()
+    }
+  })
+})
