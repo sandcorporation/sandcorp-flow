@@ -17,6 +17,9 @@ export const CLOSED_NOTICE = '지금 열려 있지 않은 상담입니다.'
 const SEND_FAILED_NOTICE = '메시지를 보내지 못했습니다. 잠시 후 다시 보내 주세요.'
 const TURN_FAILED_NOTICE = '응답 생성 중 오류가 발생했습니다. 다시 시도해 주세요.'
 const DISCONNECTED_NOTICE = '연결이 끊어졌습니다. 새로고침해 주세요.'
+// 처음부터 못 붙은 연결은 주소 설정 탓일 수 있다 — 신원 확인을 켠 조직의 챗봇 주소에는 hash 가 있어야 한다(서버는 401).
+const NEVER_CONNECTED_NO_HASH_NOTICE = '연결하지 못했습니다. 이 챗봇 주소에 hash 가 있어야 하는지 확인해 주세요(신원 확인을 쓰는 조직은 주소 끝에 ?hash=값 이 필요합니다).'
+const NEVER_CONNECTED_NOTICE = '연결하지 못했습니다. 주소의 hash 값이 맞는지 확인해 주세요.'
 
 /** 서버가 `event: error` 로 보낸 턴 실패인가. 연결 오류의 error 이벤트에는 data 가 없다. */
 const isServerError = (ev: unknown): boolean =>
@@ -46,6 +49,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
   const [status, setStatus] = useState<Status>('connecting')
   const [streamingText, setStreamingText] = useState('')
   const [isHitl, setIsHitl] = useState(false)
+  // 상담원이 실제로 말을 건 뒤부터는 「연결 중」이 아니라 「상담 중」이다.
+  const [agentJoined, setAgentJoined] = useState(false)
+  const [inputFocused, setInputFocused] = useState(false)
+  const connectedOnce = useRef(false)
   const [brandName, setBrandName] = useState('')
   const [typingActor, setTypingActor] = useState<TypingActor>(null)
   const [errorNotice, setErrorNotice] = useState('')
@@ -61,13 +68,17 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     es.addEventListener('connected', (e) => {
       const data = JSON.parse(e.data)
+      connectedOnce.current = true
       setSessionId(data.session_id)
       setStatus('ready')
       setErrorNotice('')
       if (data.brand_name) setBrandName(data.brand_name)
       if (data.history) {
         setMessages(data.history)
-        if (data.is_hitl) setIsHitl(true)
+        if (data.is_hitl) {
+          setIsHitl(true)
+          setAgentJoined(data.history.some((m: { role: string }) => m.role === 'human_agent'))
+        }
       } else if (data.welcome_message) {
         setMessages(msgs => [...msgs, { role: 'assistant', content: data.welcome_message }])
       }
@@ -99,6 +110,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     es.addEventListener('hitl_start', () => {
       setIsHitl(true)
+      setAgentJoined(false)
       setTypingActor(null)
       setStreamingText('')
       setStatus('ready')
@@ -112,6 +124,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       const data = JSON.parse(e.data)
       setTypingActor(null)
       clearTimeout(typingTimerRef.current)
+      setAgentJoined(true)
       setMessages(msgs => [...msgs, {
         role: 'human_agent',
         content: data.content,
@@ -121,6 +134,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
     es.addEventListener('hitl_end', () => {
       setIsHitl(false)
+      setAgentJoined(false)
       setMessages(msgs => [...msgs, {
         role: 'system',
         content: 'AI 상담으로 전환되었습니다.',
@@ -140,7 +154,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       if (isServerError(ev)) return
       setTypingActor(null)
       setStreamingText('')
-      setErrorNotice(DISCONNECTED_NOTICE)
+      setErrorNotice(connectedOnce.current ? DISCONNECTED_NOTICE : hash ? NEVER_CONNECTED_NOTICE : NEVER_CONNECTED_NO_HASH_NOTICE)
       setStatus('error')
       es.close()
     }
@@ -196,6 +210,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
     }
   }
 
+  const headerStatus = isHitl ? (agentJoined ? '상담원 상담 중' : '상담원 연결 중') : 'AI 상담'
   const blocked = status === 'connecting' || status === 'error' || status === 'closed'
 
   return (
@@ -205,10 +220,10 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
         {brandName ? (
           <div style={styles.headerTitles}>
             <span style={styles.brandTitle}>{brandName}</span>
-            <span style={styles.statusSub}>{isHitl ? '상담원 연결 중' : 'AI 상담'}</span>
+            <span style={styles.statusSub}>{headerStatus}</span>
           </div>
         ) : (
-          <span>{isHitl ? '상담원 연결 중' : 'AI 상담'}</span>
+          <span>{headerStatus}</span>
         )}
       </div>
 
@@ -249,7 +264,9 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
 
       <div style={styles.inputArea}>
         <textarea
-          style={styles.textarea}
+          style={{ ...styles.textarea, ...(inputFocused ? styles.textareaFocused : null) }}
+          onFocus={() => setInputFocused(true)}
+          onBlur={() => setInputFocused(false)}
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -392,6 +409,11 @@ const styles = {
     fontSize: '14px',
     outline: 'none',
     fontFamily: 'inherit',
+  } as CSSProperties,
+  // outline 을 없앤 대신 보이는 초점 링.
+  textareaFocused: {
+    borderColor: '#4299e1',
+    boxShadow: '0 0 0 3px rgba(66, 153, 225, 0.45)',
   } as CSSProperties,
   sendBtn: (enabled: boolean): CSSProperties => ({
     padding: '0 20px',
