@@ -4,13 +4,16 @@
  * Sandcorp Flow API
  * OpenAPI spec version: 1.0.0
  */
+import type { SessionListItemOutEndedAt } from './sessionListItemOutEndedAt';
 import type { SessionListItemOutFlowId } from './sessionListItemOutFlowId';
 import type { SessionListItemOutFlowName } from './sessionListItemOutFlowName';
 
 export interface SessionListItemOut {
   active: boolean;
   created_at: string;
+  ended_at?: SessionListItemOutEndedAt;
   escalation_status?: string;
+  first_message?: string;
   flow_id?: SessionListItemOutFlowId;
   flow_name?: SessionListItemOutFlowName;
   is_hitl: boolean;

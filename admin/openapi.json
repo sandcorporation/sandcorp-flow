@@ -1896,9 +1896,25 @@
             "title": "Created At",
             "type": "string"
           },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
           "escalation_status": {
             "default": "",
             "title": "Escalation Status",
+            "type": "string"
+          },
+          "first_message": {
+            "default": "",
+            "title": "First Message",
             "type": "string"
           },
           "flow_id": {

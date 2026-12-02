@@ -61,6 +61,20 @@ describe('카드별 단추 이름(#506)', () => {
     expect(within(first).getByRole('button', { name: '대화 끝내기 · 손님 · 21:50 · 3272' })).toBeInTheDocument()
   })
 
+  it('내가 맡은 카드가 둘이면 답 칸 이름도 손님마다 다르다(#576)', async () => {
+    escalations = [
+      esc({ id: 'e1', session_id: 's1', visitor_id: anon('53272'), status: 'claimed', claimed_by_me: true }),
+      esc({ id: 'e2', session_id: 's2', visitor_id: anon('59999'), status: 'claimed', claimed_by_me: true }),
+    ]
+    sessions = [session({ session_id: 's1', visitor_id: anon('53272') }), session({ session_id: 's2', visitor_id: anon('59999') })]
+    setRole('admin')
+    renderAt('/tenant/hitl')
+    const first = await screen.findByRole('article', { name: /3272/ })
+    const second = screen.getByRole('article', { name: /9999/ })
+    expect(within(first).getByRole('textbox', { name: '손님 · 21:50 · 3272에게 보낼 답' })).toBeInTheDocument()
+    expect(within(second).getByRole('textbox', { name: '손님 · 21:50 · 9999에게 보낼 답' })).toBeInTheDocument()
+  })
+
   it('「단독 보기」는 카드 안에 있고 「손님 · 21:50 단독 보기」로 읽히며 이모지가 없다', async () => {
     escalations = [esc({})]
     sessions = [session({})]
