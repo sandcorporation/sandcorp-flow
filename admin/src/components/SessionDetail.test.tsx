@@ -65,3 +65,15 @@ describe('SessionDetail — 대화 흐름 안의 검색 근거 (issue 207)', () 
     expect(screen.queryByRole('button', { name: /검색된 근거/ })).toBeNull()
   })
 })
+
+describe('SessionDetail — 대화 라벨 낱말(#505)', () => {
+  it('방문자 말 라벨이 영어 Visitor 가 아니라 「방문자」다', async () => {
+    vi.mocked(api.getSessionMessages).mockResolvedValue([
+      { id: 'u1', role: 'user', content: '배송비가 얼마예요?', created_at: '2026-06-22T00:00:00Z' },
+    ] as any)
+    render(<SessionDetail sessionId="s1" onBack={() => {}} />)
+    expect(await screen.findByText('배송비가 얼마예요?')).toBeInTheDocument()
+    expect(screen.queryByText('Visitor')).toBeNull()
+    expect(screen.getByText('방문자')).toBeInTheDocument()
+  })
+})

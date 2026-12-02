@@ -163,8 +163,8 @@ test.describe('HITL 전체 플로우', () => {
 
     await openMemberSession(page, ADMIN_URL, ctx.tenant.token, 'tenant/hitl')
 
-    // "다른 세션" 목록에서 해당 방문자 행의 "상담 시작"으로 takeover
-    const row = page.locator('li', { hasText: visitor.visitorId })
+    // "다른 대화" 목록에서 해당 방문자 행의 "상담 시작"으로 takeover — 행은 「손님 · 시각」으로 보이므로 방문자 id 속성으로 찾는다(#505)
+    const row = page.locator(`li[data-visitor-id="${visitor.visitorId}"]`)
     await expect(row).toBeVisible()
     const taken = page.waitForResponse((r) => r.url().includes('/takeover') && r.request().method() === 'POST')
     await row.getByRole('button', { name: '상담 시작' }).click()

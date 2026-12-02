@@ -19,10 +19,11 @@ import { useRowBusy } from '../lib/useRowBusy'
 import { ACTION_FAILED } from '../lib/failure'
 import { agoLabel } from '../lib/relativeTime'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { visitorLabels } from '../lib/visitorLabel'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
-const ROLE_LABEL: Record<string, string> = { user: 'Visitor', assistant: 'AI', human_agent: '상담원' }
+const ROLE_LABEL: Record<string, string> = { user: '방문자', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = { user: 'self-start bg-muted', assistant: 'self-end bg-raised border border-line-soft', human_agent: 'self-end bg-ok/15 border border-ok/50' }
 
 /** 처리 중 단추: disabled 로 끄면 초점이 body 로 빠진다(#504). 눌려도 아무 일 없게 aria-disabled 로 둔다. */
@@ -94,8 +95,8 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
-  esc: EscalationOut; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
+function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
+  esc: EscalationOut; visitorName: string; active: boolean | null; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
   focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => void
   onFocusSettled?: () => void; onFocusUsed?: () => void
 }) {
@@ -208,11 +209,16 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
   const isStale = isClaimed && idleMs >= STALE_ACTIVITY_MS
 
   return (
-    <Card data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
+    <Card role="article" aria-labelledby={`esc-head-${esc.id}`} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
-        <div className="flex items-center justify-between">
-          <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{esc.visitor_id ? `방문자 ${esc.visitor_id}` : `세션 ${esc.session_id.slice(0, 8)}…`}</span>
-          <Badge variant={STATUS_VARIANT[esc.status] || 'secondary'}>{STATUS_LABEL[esc.status]}</Badge>
+        {/* 낭독: 「손님 · 21:50, 대기 중, 자리 비움」 — 이름·상태·접속이 한 줄에 읽힌다(#505). */}
+        <div id={`esc-head-${esc.id}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{visitorName}</span>
+          <span className="flex shrink-0 items-center gap-1">
+            <span className="sr-only">, </span>
+            <Badge variant={STATUS_VARIANT[esc.status] || 'secondary'}>{STATUS_LABEL[esc.status]}</Badge>
+            {active !== null && <><span className="sr-only">, </span><Badge variant={active ? 'success' : 'secondary'} data-testid="presence">{active ? '접속 중' : '자리 비움'}</Badge></>}
+          </span>
         </div>
         <p className={cn('text-xs', isStale ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>마지막 활동 {agoLabel(lastActivity)}</p>
         {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{esc.claimed_by_name}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
@@ -255,7 +261,7 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
   )
 }
 
-// 다른 세션의 채팅 내역을 takeover 없이 읽기 전용으로 펼친다(getSessionMessages는 테넌트 스코프).
+// 다른 대화의 채팅 내역을 takeover 없이 읽기 전용으로 펼친다(getSessionMessages는 테넌트 스코프).
 function SessionHistoryInline({ sessionId }: { sessionId: string }) {
   const { data: messages, error, reload } = useLoad<ChatMsg[]>(async () => {
     const d = await getSessionMessages(sessionId)
@@ -273,7 +279,7 @@ function SessionHistoryInline({ sessionId }: { sessionId: string }) {
 }
 
 // 세션 콘솔(ADR-0017): 상단 = 진행 중 상담(escalation 카드, claim/message/resolve 보존),
-// 하단 = 다른 세션 목록(활성 먼저) + 임의 takeover. /tenant/hitl/:escalationId는 단독 딥링크.
+// 하단 = 다른 대화 목록(활성 먼저) + 임의 takeover. /tenant/hitl/:escalationId는 단독 딥링크.
 export default function HitlTab() {
   const { escalationId } = useParams<{ escalationId?: string }>()
   const navigate = useNavigate()
@@ -312,7 +318,7 @@ export default function HitlTab() {
 
   useEffect(() => {
     // presence 델타(ephemeral pub/sub)는 콘솔 미구독 순간(탭 전환·재연결·배포)에 놓칠 수 있다.
-    // 자가치유 진실원천(active_sessions, TTL 20s)을 주기적으로 재조정해 stale "접속중"을 자동 보정한다.
+    // 자가치유 진실원천(active_sessions, TTL 20s)을 주기적으로 재조정해 stale "접속 중"을 자동 보정한다.
     // 같은 때 열린 카드의 대화도 다시 받는다 — 실시간 연결이 끊긴 사이에 온 방문자 말을 채운다(#414).
     const resync = () => { void refresh(); setSyncKey(n => n + 1) }
     const reconcile = setInterval(resync, 15000)
@@ -381,6 +387,7 @@ export default function HitlTab() {
   }
   const { escalations, sessions } = lists.data
   const activeIds = new Set(sessions.filter(s => s.active).map(s => s.session_id))
+  const knownIds = new Set(sessions.map(s => s.session_id))
 
   const escSessionIds = new Set(escalations.map(e => e.session_id))
   // 카드의 마지막 활동은 그 세션의 last_activity(없으면 상담이 생긴 때). 오래 조용한 카드가 위로 온다(#467).
@@ -389,12 +396,19 @@ export default function HitlTab() {
   const visibleEsc = (escalationId ? escalations.filter(e => e.id === escalationId) : [...escalations])
     .sort((a, b) => Date.parse(lastActivityOf(a)) - Date.parse(lastActivityOf(b)))
   visibleIdsRef.current = visibleEsc.map(e => e.id)
-  // 다른 세션 = 진행 중 상담이 없는 세션. 활성(SSE) 먼저, 그다음 최근순.
+  // 다른 대화 = 진행 중 상담이 없는 세션. 활성(SSE) 먼저, 그다음 최근순.
   const otherSessions = escalationId ? [] : sessions
     .filter(s => !escSessionIds.has(s.session_id))
     .sort((a, b) =>
       (Number(activeIds.has(b.session_id)) - Number(activeIds.has(a.session_id))) ||
       b.last_activity.localeCompare(a.last_activity))
+
+  // 카드와 「다른 대화」가 같은 규칙으로 방문자를 부른다 — 같은 분에 시작한 손님은 꼬리표로 가른다(#505).
+  const startedAt = new Map(sessions.map(s => [s.session_id, s.created_at]))
+  const names = visitorLabels([
+    ...escalations.map(e => ({ key: e.session_id, visitorId: e.visitor_id, startedAt: startedAt.get(e.session_id) ?? e.created_at })),
+    ...otherSessions.map(s => ({ key: s.session_id, visitorId: s.visitor_id, startedAt: s.created_at })),
+  ])
 
   const handleTakeover = async (sessionId: string, btn: HTMLElement) => {
     if (takingOverRef.current) return
@@ -432,30 +446,30 @@ export default function HitlTab() {
                 <Button size="sm" variant="ghost" onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>🔗 단독 보기</Button>
               </div>
             )}
-            <EscalationCard esc={esc} lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
+            <EscalationCard esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null} lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
               focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} />
           </div>
         ))
       )}
 
-      {/* ── 다른 세션(임의 takeover) ── */}
+      {/* ── 다른 대화(임의 takeover) ── */}
       {!escalationId && (
         <div className="mt-8 border-t border-border pt-4">
-          <h4 className="mb-2 text-sm font-semibold">다른 세션</h4>
+          <h4 className="mb-2 text-sm font-semibold">다른 대화</h4>
           {otherSessions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">표시할 다른 세션이 없습니다.</p>
+            <p className="text-xs text-muted-foreground">표시할 다른 대화가 없습니다.</p>
           ) : (
             <ul className="space-y-1.5">
               {otherSessions.map(s => {
                 const isActive = activeIds.has(s.session_id)
                 const open = historyOpen.has(s.session_id)
                 return (
-                  <li key={s.session_id}
+                  <li key={s.session_id} data-visitor-id={s.visitor_id}
                     className="rounded-md border border-border bg-card px-3 py-2 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 max-w-full break-all font-medium">{s.visitor_id}</span>
+                      <span className="min-w-0 max-w-full break-all font-medium" data-testid="visitor-name">{names.get(s.session_id)}</span>
                       <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground" data-testid="flow-name">{s.flow_name ?? '—'}</span>
-                      <Badge variant={isActive ? 'success' : 'secondary'}>{isActive ? '접속중' : '유휴'}</Badge>
+                      <Badge variant={isActive ? 'success' : 'secondary'}>{isActive ? '접속 중' : '자리 비움'}</Badge>
                       <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(s.last_activity)}</span>
                       <Button size="sm" variant="ghost" onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
