@@ -214,8 +214,8 @@ def env_list(name: str, default: list[str]) -> list[str]:
 
 # MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 롤백 스위치와 무관하게 늘 켜 있다.
 FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude.ai"])
-# MCP Bearer 검증기: authkit(지금) | kit. 롤백은 값을 authkit 으로 되돌려 재배포.
-FLOW_MCP_TOKEN = os.environ.get("FLOW_MCP_TOKEN", "authkit")
+# MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
+FLOW_MCP_TOKEN = os.environ.get("FLOW_MCP_TOKEN", "kit")
 # MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
 FLOW_MCP_ENGINE = os.environ.get("FLOW_MCP_ENGINE", "legacy")
 

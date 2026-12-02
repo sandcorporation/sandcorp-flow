@@ -6,15 +6,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
 
 from apps.mcp import views
-from kit_fakes import kit_jwks
+from kit_fakes import TOKEN_MODES, mode  # noqa: F401 — mode 는 픽스처
 from authkit_fakes import ISSUER, MEMBER_SUB, OWNER, FixedClock, Signer
 from mcp_helpers import MCP, MCP_METADATA, API, clock, flow_validator, mcp_token, owner_token, post, rpc, signer  # noqa: F401 — 픽스처
 from sandcorp_authkit.testing import SigningKey
@@ -23,16 +21,8 @@ from sandcorp_kit.audit.models import AuditEvent
 
 pytestmark = pytest.mark.django_db
 
-MODES = ["authkit", "kit"]
+MODES = TOKEN_MODES
 INVALID = MCP_METADATA + ', error="invalid_token"'
-
-
-@pytest.fixture(params=MODES)
-def mode(request: pytest.FixtureRequest, settings, signer: Signer, clock: FixedClock) -> Iterator[str]:  # noqa: F811
-    """`FLOW_MCP_TOKEN` 값. 키트 JWKS 대역은 두 값 모두에 끼워 둔다(authkit 값이면 쓰이지 않는다)."""
-    settings.FLOW_MCP_TOKEN = request.param
-    with kit_jwks(signer.jwks, clock):
-        yield request.param
 
 
 def _list(token: str | None):
@@ -185,17 +175,16 @@ def test_response_bodies_identical(signer: Signer, clock: FixedClock, settings) 
         "ok": lambda: mcp_token(signer, scope="flow.read"),
     }
     seen: dict[str, dict[str, tuple]] = {}
-    with kit_jwks(signer.jwks, clock):
-        for mode in MODES:
-            settings.FLOW_MCP_TOKEN = mode
-            for name, make in cases.items():
-                response = _list(make())
-                seen.setdefault(name, {})[mode] = (
-                    response.status_code,
-                    response.content if response.status_code != 200 else response.json()["result"].keys(),
-                    response.get("WWW-Authenticate"),
-                    response["Content-Type"],
-                )
+    for mode in MODES:
+        settings.FLOW_MCP_TOKEN = mode
+        for name, make in cases.items():
+            response = _list(make())
+            seen.setdefault(name, {})[mode] = (
+                response.status_code,
+                response.content if response.status_code != 200 else response.json()["result"].keys(),
+                response.get("WWW-Authenticate"),
+                response["Content-Type"],
+            )
 
     for name, by_mode in seen.items():
         assert by_mode["authkit"] == by_mode["kit"], name
@@ -256,24 +245,22 @@ def test_future_nbf_rejected_only_by_kit(signer: Signer, clock: FixedClock, sett
     """D2 — `nbf`가 미래인 토큰은 authkit 경로가 통과시키고(`nbf`를 안 본다) 키트 경로는 401."""
     future = int(clock.now().timestamp()) + 3600
     token = mcp_token(signer, nbf=future)
-    with kit_jwks(signer.jwks, clock):
-        settings.FLOW_MCP_TOKEN = "authkit"
-        assert _list(token).status_code == 200
-        settings.FLOW_MCP_TOKEN = "kit"
-        _assert_401(_list(token))
-        clock.advance(3600)  # 때가 되면 통과한다
-        assert _list(mcp_token(signer, nbf=future)).status_code == 200
+    settings.FLOW_MCP_TOKEN = "authkit"
+    assert _list(token).status_code == 200
+    settings.FLOW_MCP_TOKEN = "kit"
+    _assert_401(_list(token))
+    clock.advance(3600)  # 때가 되면 통과한다
+    assert _list(mcp_token(signer, nbf=future)).status_code == 200
 
 
 def test_other_typ_header_rejected_only_by_kit(signer: Signer, clock: FixedClock, settings) -> None:  # noqa: F811
     """키트는 신뢰 발급자의 `typ` 헤더(`jwt`, 대소문자 무시)를 본다 — sandcorp-auth 는 늘 `JWT`로 낸다. authkit 경로는 `typ`을 보지 않는다."""
     claims = signer.claims(sub=MEMBER_SUB, acct="member", aud=MCP, scope="flow.read")
     token = signer.sign(claims, headers={"kid": signer.jwks.key.kid, "typ": "at+jwt"})
-    with kit_jwks(signer.jwks, clock):
-        settings.FLOW_MCP_TOKEN = "authkit"
-        assert _list(token).status_code == 200
-        settings.FLOW_MCP_TOKEN = "kit"
-        _assert_401(_list(token))
+    settings.FLOW_MCP_TOKEN = "authkit"
+    assert _list(token).status_code == 200
+    settings.FLOW_MCP_TOKEN = "kit"
+    _assert_401(_list(token))
 
 
 # ── 키트 쪽 부작용·설정 ─────────────────────────────────────────────────────────
@@ -283,11 +270,10 @@ def test_kit_path_leaves_no_kit_rows(signer: Signer, clock: FixedClock, settings
     """토큰 거부는 flow가 authkit `deny()`로 응답한다 — 키트 `reject()`·보안 기록(`kit_audit`)은 부르지 않는다."""
     settings.FLOW_MCP_TOKEN = "kit"
     before = AuditEvent._base_manager.count()
-    with kit_jwks(signer.jwks, clock):
-        _list("not-a-jwt")
-        _list(mcp_token(signer, iss="https://evil.example"))
-        _list(mcp_token(signer, scope="flow.write"))
-        _list(mcp_token(signer))
+    _list("not-a-jwt")
+    _list(mcp_token(signer, iss="https://evil.example"))
+    _list(mcp_token(signer, scope="flow.write"))
+    _list(mcp_token(signer))
 
     assert AuditEvent._base_manager.count() == before
 
