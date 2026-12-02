@@ -197,7 +197,7 @@ External Identity(사용자)와 Tenant의 연결과 그 역할(Tenant Admin / Te
 _Avoid_: 스코프로 역할 표현
 
 **Resource Token**
-Flow API가 받는 sandcorp-auth 액세스 토큰(`aud` = Flow 리소스). 검증 규칙은 sandcorp-auth `docs/resource-server-token-validation.md`를 그대로 따른다. 관리 화면은 로그인 콜백에서 한 번 검증한 뒤 Flow 자기 세션(Access/Refresh)으로 돈다.
+Flow API가 받는 sandcorp-auth 액세스 토큰(`aud` = Flow 리소스). 검증 규칙은 ADR-0028 「고객 토큰 검증」을 따른다. 관리 화면은 로그인 콜백에서 한 번 검증한 뒤 Flow 자기 세션(Access/Refresh)으로 돈다.
 
 **MCP Token**
 MCP 서버(`/mcp`)가 받는 Resource Token. `aud`가 API(`…/api`)와 다른 MCP 리소스(`…/mcp`)라 서로의 토큰은 통하지 않는다. 스코프는 4개(`flow.read`·`flow.write`·`flow.deploy`·`flow.admin`, 연결할 때 받는다)이고 **상한**일 뿐이다 — 무엇을 할 수 있는지는 Membership 역할이 정한다(도구마다 등록된 권한 비트: 흐름 편집·배포·승인·팀 관리는 Tenant Admin만, 설정 수정과 문서·방문자 기억 쓰기는 Member도). 스코프가 모자라면 커넥터를 다시 연결한다. `deploy_version`·`rollback_flow`의 옛 스코프(`flow.write`) 호환 기간은 끝났다(#220) — 옛 연결은 403이고 재연결로 푼다. 대표 토큰도 멤버십이 있는 테넌트만 다룬다 — Operator 권한은 MCP에 없다. MCP는 Flow 세션을 만들지 않고 요청마다 토큰을 검증한다.
