@@ -32,6 +32,7 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     // 상단 바: 조직 이름·내 이름·내 계정 링크
     await expect(page.getByText('E2E 고객사').first()).toBeVisible()
     await expect(page.getByText('E2E 관리자').first()).toBeVisible()
+    await page.getByRole('button', { name: '계정' }).click()
     await expect(page.getByRole('link', { name: '내 계정' })).toHaveAttribute('href', 'https://auth.sandcorp.co.kr/account')
 
     // 초대 링크 만들기 → 링크가 한 번 보이고 대기 목록에 오른다

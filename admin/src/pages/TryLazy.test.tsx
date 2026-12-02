@@ -7,6 +7,7 @@ import TryFlowPage from './TryFlowPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import { resetEmbedForTest } from '../lib/embed'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 // 방문 즉시 편집기(#195, ADR-0032 초안): /try?template=… 는 카드 없이 곧바로 편집기를 열고, 세션은 첫 쓰기에 만든다.
 const GRAPH: FlowGraph = {
@@ -53,7 +54,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
   it('?template=home 이면 카드 없이 홈 템플릿 편집기가 뜨고, 템플릿·단계 틀·세션 읽기 세 가지만 부른다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /고쳐 보기/ })).toBeNull()
     await waitFor(() => expect(fake.calls.some((c) => c.path.endsWith('/api/try/node-schema/'))).toBe(true))
     const paths = new Set(fake.calls.map((c) => `${c.method} ${c.path.replace(/^.*\/api\//, '/api/')}`))
@@ -65,7 +66,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
   it('무세션 편집기는 4xx 응답을 받지 않는다(401 try_no_session 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     await waitFor(() => expect(fake.calls.length).toBeGreaterThanOrEqual(3))
     expect((await fake.statuses()).filter((s) => s.status >= 400)).toEqual([])
   })
@@ -73,7 +74,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
   it('세션이 있고 같은 템플릿이면 그 사본을 연다 — 주소는 그대로, 세션을 새로 만들지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: { flow_id: 'f1', template: 'sandcorp_home', turns_remaining: 17 } } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     expect(fake.calls.some((c) => c.method === 'GET' && c.path.endsWith('/api/try/flows/f1/'))).toBe(true)
     expect(await screen.findByText(/남은 대화 17번/)).toBeInTheDocument()
     expect(posts(fake)).toHaveLength(0)
@@ -83,7 +84,7 @@ describe('방문 즉시 편집기 — 진입은 아무것도 만들지 않는다
   it('세션이 다른 템플릿 것이면 그 사본이 아니라 이 템플릿을 연다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: { flow_id: 'f9', template: 'shop_support', turns_remaining: 17 } } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     expect(fake.calls.some((c) => c.path.endsWith('/api/try/templates/sandcorp_home/'))).toBe(true)
     expect(fake.calls.some((c) => c.path.includes('/api/try/flows/'))).toBe(false)
   })
@@ -100,8 +101,9 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
   it('첫 단계 설정 변경이 세션을 한 번 만들고, 고친 지역 그래프를 그 POST 에 실어 보낸다(연산 PATCH 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('처음 고치면 체험이 시작돼요')).toBeInTheDocument() // 세션 전 머리줄 — 「초안 저장됨」이 아니다
-    expect(screen.queryByText('초안 저장됨')).toBeNull()
+    await screen.findByText(/검증 (통과|오류)/)
+    expect(screen.queryByText('처음 고치면 체험이 시작돼요')).toBeNull() // 문구를 없앴다(#501)
+    expect(screen.queryByText('초안 저장됨')).toBeNull() // 세션 전엔 저장 상태 자리가 비어 있다
     await rename('답변', '새 답변')
     await waitFor(() => expect(posts(fake)).toHaveLength(1))
     expect(posts(fake)).toHaveLength(1)

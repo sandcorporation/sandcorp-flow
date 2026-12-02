@@ -38,6 +38,14 @@ beforeEach(() => {
   vi.mocked(api.claimTryFlow).mockResolvedValue(CLAIMED)
 })
 
+describe('TryClaimPage — 제목(#496)', () => {
+  it('제목은 h1 이다', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
+    renderClaim()
+    expect(await screen.findByRole('heading', { level: 1, name: '이 흐름으로 가입' })).toBeInTheDocument()
+  })
+})
+
 describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
   it('Admin 조직이 없으면 이름만 받아 새 조직을 만들고 옮긴 뒤 그 편집기로 간다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [{ tenant_id: 't1', tenant_name: '남의 가게', role: 'member' }] })

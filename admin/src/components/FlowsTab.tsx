@@ -82,7 +82,6 @@ export default function FlowsTab() {
     <div className="space-y-4">
       <div>
         <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">흐름</h1>
-        <p className="text-sm text-muted-foreground">방문자 대화가 지나가는 길. 단계를 이어 만들고, 시험한 뒤 배포합니다.</p>
       </div>
       {canEdit && (
         <Card>

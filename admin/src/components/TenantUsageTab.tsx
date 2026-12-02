@@ -11,6 +11,7 @@ import type { TenantUsageOut } from '../generated/model'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CostCell, CostTotal, DailyCostTable } from './UsageCost'
+import { callTypeLabel } from '../lib/usageLabels'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
 const TOOLTIP_WRAP = { maxWidth: 260 }
@@ -41,7 +42,7 @@ export default function TenantUsageTab() {
         <>
           <Card>
             <CardContent className="pt-6">
-              <div className="text-xs text-muted-foreground">총 사용 토큰</div>
+              <div className="text-xs text-muted-foreground">총 사용량</div>
               <div data-testid="usage-total" className="text-3xl font-bold">{data.total_tokens.toLocaleString()}</div>
             </CardContent>
           </Card>
@@ -60,7 +61,7 @@ export default function TenantUsageTab() {
                 <TableBody>
                   {data.by_call_type.map(b => (
                     <TableRow key={b.call_type} data-testid="usage-row">
-                      <TableCell>{b.call_type}</TableCell>
+                      <TableCell>{callTypeLabel(b.call_type)}</TableCell>
                       <TableCell>{b.input_tokens.toLocaleString()}</TableCell>
                       <TableCell>{b.output_tokens.toLocaleString()}</TableCell>
                       <TableCell>{b.total_tokens.toLocaleString()}</TableCell>
@@ -71,8 +72,8 @@ export default function TenantUsageTab() {
                 </TableBody>
               </Table>
               <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={data.by_call_type}>
-                  <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="call_type" tickFormatter={(v: string) => (v.length > 8 ? `${v.slice(0, 8)}…` : v)} /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
+                <BarChart data={data.by_call_type.map(b => ({ ...b, label: callTypeLabel(b.call_type) }))}>
+                  <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" tickFormatter={(v: string) => (v.length > 8 ? `${v.slice(0, 8)}…` : v)} /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Bar dataKey="total_tokens" isAnimationActive={false} fill="hsl(var(--flow-accent))" radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>

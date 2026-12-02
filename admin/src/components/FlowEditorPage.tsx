@@ -255,10 +255,13 @@ export default function FlowEditorPage() {
         <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">{name}</h1>
         {backend.draftStatus && (
           <>
-            <span className="hmi-label flex items-center gap-1.5" role="status">
-              <span className={`lamp ${save.state === 'saving' ? 'lamp-run' : save.state === 'failed' ? 'lamp-alarm' : 'lamp-ok'}`} />
-              {save.state === 'saving' ? '저장 중' : save.state === 'failed' ? '저장 실패' : backend.savedLabel?.() ?? '초안 저장됨'}
-            </span>
+            {/* 세션 전 체험은 저장할 것이 없다 — 저장 상태 자리를 비운다(savedLabel === '') */}
+            {(save.state !== 'saved' || backend.savedLabel?.() !== '') && (
+              <span className="hmi-label flex items-center gap-1.5" role="status">
+                <span className={`lamp ${save.state === 'saving' ? 'lamp-run' : save.state === 'failed' ? 'lamp-alarm' : 'lamp-ok'}`} />
+                {save.state === 'saving' ? '저장 중' : save.state === 'failed' ? '저장 실패' : backend.savedLabel?.() ?? '초안 저장됨'}
+              </span>
+            )}
             <span className="hmi-label">{errors.length === 0 ? '검증 통과' : `검증 오류 ${errors.length}건`}</span>
           </>
         )}
@@ -315,12 +318,11 @@ export default function FlowEditorPage() {
           {readOnly ? (
             <ul className="space-y-1 text-sm">
               {shownGraph.nodes.map((n) => (
-                <li key={n.id}><button type="button" className="w-full break-words text-left hover:underline" onClick={() => setSelectedId(n.id)}><span className="hmi-code text-muted-foreground">{n.code}</span> {n.name || kindLabel(n.kind)}</button></li>
+                <li key={n.id}><button type="button" className="w-full break-words text-left hover:underline" onClick={() => setSelectedId(n.id)}>{n.name || kindLabel(n.kind)}</button></li>
               ))}
             </ul>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">눌러서 더하거나 캔버스로 끌어다 놓습니다.</p>
               <ul className="grid grid-cols-2 gap-1">
                 {KINDS.map((k) => (
                   <li key={k.kind}>
@@ -376,16 +378,15 @@ function Overview({ errors, graph, onPick }: { errors: FlowError[]; graph: FlowG
     <div className="space-y-2">
       <h2 className="hmi-label">검증</h2>
       {errors.length === 0 ? (
-        <p className="text-sm text-muted-foreground">오류가 없습니다. 단계를 눌러 설정을 봅니다.</p>
+        <p className="text-sm text-muted-foreground">오류가 없습니다.</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {errors.map((e, i) => {
             const n = graph.nodes.find((x) => x.id === e.node_id)
             return (
               <li key={i} className="border-l-2 border-alarm pl-2">
-                {n ? <button type="button" className="hmi-code font-semibold underline" onClick={() => onPick(n.id)}>{n.code}</button> : <span className="hmi-code font-semibold">흐름</span>}{' '}
-                <span className="hmi-code text-muted-foreground">{e.code}</span>
-                <p className="text-muted-foreground">{e.message}</p>
+                {n ? <button type="button" className="font-semibold underline" onClick={() => onPick(n.id)}>{n.name || kindLabel(n.kind)}</button> : <span className="font-semibold">흐름</span>}
+                <p data-code={e.code} className="text-muted-foreground">{e.message}</p>
               </li>
             )
           })}

@@ -24,16 +24,23 @@ describe('TenantUsageTab', () => {
   it('총 토큰과 유형별 행을 렌더한다', async () => {
     render(<TenantUsageTab />)
     expect(await screen.findByTestId('usage-total')).toHaveTextContent('42')
-    expect(screen.getByText('chat')).toBeInTheDocument()
-    expect(screen.getByText('embedding')).toBeInTheDocument()
+    expect(screen.getByText('대화')).toBeInTheDocument()
+    expect(screen.getByText('문서 색인')).toBeInTheDocument()
     expect(screen.getAllByTestId('usage-row')).toHaveLength(2)
+  })
+
+  it('호출 유형 이름과 합계 이름은 풀어 쓴다 — embedding·extraction·총 사용 토큰이 보이지 않는다(#500)', async () => {
+    const { container } = render(<TenantUsageTab />)
+    await screen.findByTestId('usage-total')
+    expect(screen.getByText('총 사용량')).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/embedding|extraction|총 사용 토큰/)
   })
 
   it('비용 합계·유형별·일별 비용을 보이고, 단가 모름 모델이 있으면 합계가 최소값임을 알린다', async () => {
     render(<TenantUsageTab />)
     expect(await screen.findByTestId('usage-cost')).toHaveTextContent('$0.0123')
     expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('mystery-model')
-    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('단가 모름')
+    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('단가를 모르는 모델')
     expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('일부 미포함')
     expect(screen.getAllByTestId('usage-row')[0]).toHaveTextContent('mystery-model')
     const days = screen.getAllByTestId('daily-cost-row')

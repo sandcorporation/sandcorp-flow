@@ -6,16 +6,16 @@ import { useIsAdmin } from '../lib/useAgentRole'
 
 type Trial = { state: TrialState; remaining: number; limit: number }
 
-// 체험 한도(#41) 안내 — 자기 LLM 키가 없는 조직에만 보인다(BYOK·dev 기본 제공자면 숨김).
+// 체험 한도(#41) 안내 — 자기 AI 모델 키가 없는 조직에만 보인다(BYOK·dev 기본 제공자면 숨김).
 // 방문자에게는 내부 사정을 말하지 않으므로, 한도·키 이야기는 이 관리 화면에서만 한다.
 export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string } | null {
   switch (t.state) {
     case 'trial':
-      return { tone: 'info', text: `플랫폼 체험 중 — 남은 대화 ${t.remaining}/${t.limit}번. LLM 키를 넣으면 한도 없이 씁니다.` }
+      return { tone: 'info', text: `플랫폼 체험 중 — 남은 대화 ${t.remaining}/${t.limit}번. AI 모델 키를 넣으면 한도 없이 씁니다.` }
     case 'exhausted':
-      return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 LLM 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
+      return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 AI 모델 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
     case 'unavailable':
-      return { tone: 'warn', text: '플랫폼 체험이 준비되지 않았습니다 — 설정에서 LLM 키를 넣으면 바로 쓸 수 있습니다.' }
+      return { tone: 'warn', text: '플랫폼 체험이 준비되지 않았습니다 — 설정에서 AI 모델 키를 넣으면 바로 쓸 수 있습니다.' }
     default:
       return null
   }
@@ -53,13 +53,13 @@ export default function TrialBanner() {
           : 'border-border bg-muted/50 text-muted-foreground',
       )}
     >
-      <span className="min-w-0 flex-1">{msg.text}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{msg.text}</span>
       {isAdmin ? (
         <Link to="/tenant/config?section=ai" className="shrink-0 font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4">
-          LLM 키 넣기
+          AI 모델 키 넣기
         </Link>
       ) : (
-        <span className="shrink-0 text-xs">AI 모델 키가 아직 없어요. 관리자에게 설정 &gt; AI 모델에 키를 넣어 달라고 알려 주세요.</span>
+        <span className="min-w-0 text-xs">AI 모델 키가 아직 없어요. 관리자에게 설정 &gt; AI 모델에 키를 넣어 달라고 알려 주세요.</span>
       )}
     </div>
   )

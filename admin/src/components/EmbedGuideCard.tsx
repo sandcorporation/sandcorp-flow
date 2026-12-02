@@ -87,21 +87,21 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
               {copied === 'iframe' ? '✓ 복사됨' : '사이트에 붙이기 코드 복사'}
             </Button>
             <Button size="sm" variant="outline" type="button" onClick={() => copy(publicUrl, 'url')}>
-              {copied === 'url' ? '✓ 복사됨' : 'URL 복사'}
+              {copied === 'url' ? '✓ 복사됨' : '주소 복사'}
             </Button>
             <a href={publicUrl} target="_blank" rel="noopener noreferrer"
               className="text-sm text-primary underline-offset-4 hover:underline">미리보기 열기 ↗</a>
           </div>
           {topFailed && failure}
           <p className={hint}>위 코드는 기본 흐름입니다. 기본 흐름은 「흐름」 화면에서 바꿀 수 있어요.</p>
-          <p className={hint}>입력창의 slug 기준입니다. 바꿨다면 먼저 Slug를 저장하세요. 저장 뒤 slug가 바뀌면 이미 붙여 둔 코드가 끊깁니다.</p>
-          <p className={hint}>이 코드에는 비밀 키가 들어 있지 않습니다. 방문자 신원검증(HMAC)을 쓴다면 해시는 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</p>
+          <p className={hint}>입력창의 공개 주소 기준입니다. 바꿨다면 먼저 공개 주소를 저장하세요. 저장 뒤 주소가 바뀌면 이미 붙여 둔 코드가 끊깁니다.</p>
+          <p className={hint} title="HMAC 해시">이 코드에는 비밀 키가 들어 있지 않습니다. 방문자 신원 확인을 쓴다면 확인 값은 내 서버에서 만들어 주세요 — 비밀 키를 브라우저 코드에 넣지 마세요.</p>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
           {isAdmin
-            ? '공개 챗봇 주소(slug)가 아직 없어요. 위에서 slug를 먼저 정하고 저장하면 여기에 붙일 코드가 나타납니다.'
-            : '공개 챗봇 주소(slug)가 아직 없어요. 관리자가 slug를 정하면 여기에 붙일 코드가 나타납니다.'}
+            ? '공개 주소가 아직 없어요. 위에서 공개 주소를 먼저 정하고 저장하면 여기에 붙일 코드가 나타납니다.'
+            : '공개 주소가 아직 없어요. 관리자가 공개 주소를 정하면 여기에 붙일 코드가 나타납니다.'}
         </p>
       )}
       {flows && (

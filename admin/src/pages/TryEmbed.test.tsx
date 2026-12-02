@@ -7,6 +7,7 @@ import TryFlowPage from './TryFlowPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import { resetEmbedForTest } from '../lib/embed'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 // 임베드 모드(#180): portfolio 가 iframe 으로 넣는 /try?embed=1.
 const GRAPH: FlowGraph = {
@@ -55,7 +56,7 @@ describe('사이트에 붙이기 — 템플릿 고르기', () => {
   it('template=home 이면 홈 편집기가 곧바로 열리고 세션을 만들지 않는다(#195 — 「고쳐 보기 시작」 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?embed=1&template=home')
-    expect(await screen.findByText('N-01')).toBeInTheDocument()
+    expect(await findCard('start')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /고쳐 보기/ })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Sandcorp Flow 체험' })).toBeNull()
     await waitFor(async () => expect((await fake.statuses()).some((c) => c.path === '/api/try/session/')).toBe(true))

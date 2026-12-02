@@ -79,40 +79,39 @@ describe('설정 저장 실패(#474)', () => {
 
 describe('slug 저장 실패(#474)', () => {
   const saveSlug = async () => {
-    await userEvent.type(await screen.findByLabelText('조직 Slug'), 'x')
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
+    await userEvent.type(await screen.findByLabelText('조직 공개 주소'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
   }
 
   it('응답 없음·5xx 는 「형식·중복·예약어 확인」이 아니라 일반 문구', async () => {
     serve((url, m) => { if (m === 'PATCH' && url.includes('/api/tenant/slug/')) throw new TypeError('Failed to fetch') })
     renderConfig('security')
     await saveSlug()
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1))
-    expect(alertSpy).toHaveBeenCalledWith(ACTION_FAILED)
+    expect(await screen.findByRole('alert')).toHaveTextContent(ACTION_FAILED)
 
-    alertSpy.mockClear()
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'boom' }, 503) : undefined))
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith(ACTION_FAILED))
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(ACTION_FAILED)
+    expect(alertSpy).not.toHaveBeenCalled() // 브라우저 기본 창이 아니라 화면 안 alert(#495)
   })
 
   it('400 은 이유로 나눈다 — 중복 / 형식', async () => {
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'Slug already taken' }, 400) : undefined))
     renderConfig('security')
     await saveSlug()
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('이미 쓰는 주소')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 쓰는 주소')
 
-    alertSpy.mockClear()
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'Invalid slug format' }, 400) : undefined))
-    await userEvent.click(screen.getByRole('button', { name: /Slug 저장/ }))
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('형식이 맞지 않습니다')))
+    await userEvent.click(screen.getByRole('button', { name: /공개 주소 저장/ }))
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('형식이 맞지 않습니다'))
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 
   it('권한 없음(403)은 그 사실을 말한다', async () => {
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'no' }, 403) : undefined))
     renderConfig('security')
     await saveSlug()
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledWith('권한이 없습니다.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('권한이 없습니다.')
   })
 })
 
@@ -123,11 +122,11 @@ describe('비밀·허용 도메인 목록·동작 실패(#474)', () => {
       if (url.includes('/api/tenant/allowed-domains/')) throw new TypeError('Failed to fetch')
     })
     renderConfig('secrets')
-    await vi.waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
-    for (const a of screen.getAllByRole('alert')) {
-      expect(a.textContent).not.toMatch(RAW)
-      expect(a).toHaveTextContent('불러오지 못했습니다')
-    }
+    // 두 목록이 모두 실패해도 알림은 하나다(#495).
+    const alert = await screen.findByRole('alert')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(alert.textContent).not.toMatch(RAW)
+    expect(alert).toHaveTextContent('불러오지 못했습니다')
   })
 
   it('도메인 삭제가 5xx 면 원문 대신 일반 문구', async () => {

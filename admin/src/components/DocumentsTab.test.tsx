@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import DocumentsTab from './DocumentsTab'
 
 const json = (body: unknown, status = 200) =>
@@ -97,14 +97,14 @@ describe('문서 업로드 키보드 진입(#396)', () => {
     stubServer()
     render(<DocumentsTab />)
     await userEvent.upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
-    expect(screen.getByRole('textbox', { name: /문서 레이블/ })).toHaveValue('a.txt')
+    expect(screen.getByRole('textbox', { name: /제품명 표시/ })).toHaveValue('a.txt')
   })
 
   it('레이블 수정 칸에 이름이 있다', async () => {
     stubServer({ docs: [doc('d1', 'ready')] })
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
-    expect(screen.getByRole('textbox', { name: '문서 레이블 수정' })).toHaveValue('d1.txt')
+    expect(screen.getByRole('textbox', { name: '제품명 표시 수정' })).toHaveValue('d1.txt')
   })
 })
 
@@ -165,5 +165,83 @@ describe('문서 업로드 — 초점(#475)', () => {
     stubServer({ docs: [doc('d1', 'ready')] })
     render(<DocumentsTab />)
     expect(await screen.findByTestId('edit-label')).toHaveClass('focus-visible:ring-2')
+  })
+})
+
+describe('DocumentsTab — 자기 설명 문구 없음(#498)', () => {
+  it('「3초마다 상태 자동 갱신」이 없다', async () => {
+    stubServer()
+    render(<DocumentsTab />)
+    expect(await screen.findByRole('button', { name: /문서 업로드/ })).toBeInTheDocument()
+    expect(screen.queryByText(/3초마다|자동 갱신/)).toBeNull()
+  })
+})
+
+describe('문서 화면 낱말·상태 낭독(#500)', () => {
+  /** 목록·그래프 상태를 시험이 바꿔 가며 돌려주는 fetch 경계. */
+  function liveServer(state: { docs: ReturnType<typeof doc>[]; freshness: string }) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/documents/')) return json(state.docs)
+      return json({ freshness: state.freshness })
+    }))
+  }
+  const poll = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(3000) }) }
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('낯선 낱말(레이블·청크·재구축)이 없다', async () => {
+    liveServer({ docs: [doc('d1', 'ready')], freshness: 'stale' })
+    const { container } = render(<DocumentsTab />)
+    await screen.findByText('d1.txt')
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId('chunks-toggle-d1'))
+    expect(screen.getByRole('button', { name: '나눈 조각 닫기' })).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/레이블|청크|재구축/)
+    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
+    expect(screen.getByTestId('edit-label')).toHaveTextContent('제품명 표시 수정')
+  })
+
+  it('업로드 레이블 칸 이름은 「제품명 표시」이고 괄호 설명은 툴팁이다', async () => {
+    liveServer({ docs: [], freshness: 'fresh' })
+    render(<DocumentsTab />)
+    await userEvent.setup({ applyAccept: false, advanceTimers: vi.advanceTimersByTime }).upload(fileInput(), new File(['x'], 'a.txt', { type: 'text/plain' }))
+    const label = await screen.findByText('제품명 표시')
+    expect(label).toHaveAttribute('title', expect.stringContaining('검색이 정확해집니다'))
+    expect(screen.queryByText(/검색이 정확해집니다/)).toBeNull()
+  })
+
+  it('「다시 정리」 단추는 정리가 필요할 때만 있다 — 최신·정리 중에는 Tab 에 걸리지 않는다', async () => {
+    const state = { docs: [doc('d1', 'ready')], freshness: 'fresh' }
+    liveServer(state)
+    render(<DocumentsTab />)
+    expect(await screen.findByTestId('graph-freshness')).toHaveTextContent('최신')
+    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+    state.freshness = 'stale'
+    await poll()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 필요')
+    expect(screen.getByRole('button', { name: '다시 정리' })).toBeInTheDocument()
+    state.freshness = 'rebuilding'
+    await poll()
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('정리 중')
+    expect(screen.queryByRole('button', { name: '다시 정리' })).toBeNull()
+  })
+
+  it('상태가 바뀔 때만 status 가 낭독 문장을 바꾼다 — 같은 값으로 다시 받으면 그대로', async () => {
+    const state = { docs: [doc('d1', 'pending')], freshness: 'fresh' }
+    liveServer(state)
+    render(<DocumentsTab />)
+    await screen.findByText('d1.txt')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('') // 처음 불러온 목록은 알리지 않는다
+    await poll() // 같은 상태로 다시 받음
+    expect(status).toHaveTextContent('')
+    state.docs = [doc('d1', 'processing')]
+    await poll()
+    expect(status).toHaveTextContent('d1.txt 처리 중')
+    state.docs = [doc('d1', 'ready')]
+    await poll()
+    expect(status).toHaveTextContent('d1.txt 사용 가능')
+    const before = status.textContent
+    await poll() // 같은 상태로 다시 받음 — 같은 문장이라 다시 읽히지 않는다
+    expect(status.textContent).toBe(before)
   })
 })

@@ -147,7 +147,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
       <Card className="w-full max-w-sm min-w-0">
         <CardHeader>
           <FlowMark className="mb-2 h-10 w-10" />
-          <CardTitle className="text-xl">이 흐름으로 가입</CardTitle>
+          <CardTitle as="h1" className="text-xl">이 흐름으로 가입</CardTitle>
         </CardHeader>
         <CardContent className="break-keep">{body()}</CardContent>
       </Card>

@@ -82,7 +82,7 @@ test.describe('캔버스 실시간 단계 상태', () => {
     await aside.getByRole('button', { name: '보내기' }).click()
     await expect(live(page, 'answer')).toHaveAttribute('data-live', 'error', { timeout: 30_000 })
     await expect(live(page, 'start')).toHaveAttribute('data-live', 'done')
-    await expect(live(page, 'answer').locator('[data-live-mark="error"]')).toHaveAttribute('aria-label', 'N-02 오류')
+    await expect(live(page, 'answer').locator('[data-live-mark="error"]')).toHaveAttribute('aria-label', '답변 오류')
     await shot(page, 'live-error')
 
     await aside.getByLabel('시험 메시지').fill('다시 [[delay:0.5]]')

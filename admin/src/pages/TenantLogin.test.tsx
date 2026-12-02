@@ -90,6 +90,7 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
   it.each([
     ['owner', /대표 계정은 고객 화면에 들어올 수 없습니다/],
     ['invite_used', /이미 사용된 초대 링크/],
+    ['invite_revoked', /관리자가 취소한 초대입니다\. 새 링크를 받으세요/],
     ['invite_invalid', /유효하지 않은 초대 링크/],
     ['denied', /취소했습니다/],
     ['nonsense', /로그인하지 못했습니다/],

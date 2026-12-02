@@ -207,3 +207,12 @@ describe('FlowsTab — 사이트에 붙이기 메뉴·보관 경고(#247)', () =
     expect(screen.queryByText(/붙여 둔 코드가 멈춥니다/)).toBeNull()
   })
 })
+
+describe('FlowsTab — 자기 설명 문구 없음(#498)', () => {
+  it('제목 밑에 「방문자 대화가 지나가는 길…」 설명 줄이 없다', async () => {
+    fakeFlowsApi({ graph: { nodes: [], edges: [] } })
+    renderList()
+    expect(await screen.findByRole('heading', { name: '흐름' })).toBeInTheDocument()
+    expect(screen.queryByText(/지나가는 길|시험한 뒤 배포합니다/)).toBeNull()
+  })
+})

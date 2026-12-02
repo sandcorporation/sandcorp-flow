@@ -7,8 +7,8 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('flex flex-col space-y-1.5 p-5', className)} {...props} />
 }
-export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('font-cond text-[0.95rem] font-semibold leading-none tracking-[0.04em] text-ink', className)} {...props} />
+export function CardTitle({ className, as: Tag = 'h3', ...props }: React.HTMLAttributes<HTMLHeadingElement> & { as?: 'h1' | 'h2' | 'h3' }) {
+  return <Tag className={cn('font-cond text-[0.95rem] font-semibold leading-none tracking-[0.04em] text-ink', className)} {...props} />
 }
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
   return <p className={cn('text-sm text-muted-foreground', className)} {...props} />

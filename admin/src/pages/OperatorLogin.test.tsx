@@ -33,31 +33,44 @@ describe('OperatorLogin — sandcorp-auth 로그인 (#21)', () => {
     arriveAt('/operator?login_error=member')
 
     expect(screen.getByText('로그인할 수 없습니다')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('대표 계정만')
+    expect(screen.getByRole('alert')).toHaveTextContent('대표 계정으로만')
   })
 
   it('소셜로 들어온 대표 세션은 비밀번호·TOTP 로그인을 안내한다', () => {
     arriveAt('/operator?login_error=social')
 
-    expect(screen.getByRole('alert')).toHaveTextContent('비밀번호와 TOTP')
+    expect(screen.getByRole('alert')).toHaveTextContent('비밀번호와 2단계 인증')
   })
 
   it('admin 권한이 없는 대표 토큰은 권한 안내를 보여 준다', () => {
     arriveAt('/operator?login_error=admin')
 
-    expect(screen.getByRole('alert')).toHaveTextContent('admin')
+    expect(screen.getByRole('alert')).toHaveTextContent('관리 권한')
   })
 
   it.each([
     ['state', '만료'],
     ['denied', '취소'],
     ['token', '확인하지 못했습니다'],
-    ['config', 'AUTH_CLIENT_ID'],
+    ['config', '로그인 설정'],
     ['something-new', '다시 시도하세요'],
   ])('사유 %s를 사람이 읽을 말로 보여 준다', (reason, text) => {
     arriveAt(`/operator?login_error=${reason}`)
 
     expect(screen.getByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('거절 문구에 인증 서비스 이름·내부 낱말이 없다', () => {
+    for (const reason of ['member', 'social', 'admin', 'denied', 'state', 'exchange', 'token', 'config']) {
+      const { unmount } = render(<MemoryRouter initialEntries={[`/operator?login_error=${reason}`]}><OperatorLogin /></MemoryRouter>)
+      expect(screen.getByRole('alert').textContent).not.toMatch(/sandcorp-auth|Flow 리소스|admin 스코프|TOTP|AUTH_CLIENT|\(admin\)/)
+      unmount()
+    }
+  })
+
+  it('대표 계정이 아니라 거절된 경우의 첫 줄은 짧다', () => {
+    arriveAt('/operator?login_error=denied')
+    expect(screen.getByRole('alert').textContent!.split('.')[0]).toBe('대표 계정으로만 들어올 수 있어요')
   })
 
   it('거절 화면에서 다시 로그인을 시작할 수 있다', async () => {

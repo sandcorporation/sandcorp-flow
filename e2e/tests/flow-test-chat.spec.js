@@ -51,8 +51,8 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await aside.getByRole('tab', { name: '판단 기록' }).click()
     const log = aside.getByRole('region', { name: '판단 기록' })
     await expect(log.getByText(/^대화 \d$/)).toHaveCount(2)
-    await expect(log.getByText('N-02 되묻기')).toBeVisible()
-    await expect(log.getByText('N-03 초안 답변')).toBeVisible()
+    await expect(log.getByText('되묻기', { exact: true })).toBeVisible()
+    await expect(log.getByText('초안 답변', { exact: true })).toBeVisible()
     await expect(log.getByText('1/1').first()).toBeVisible() // Fake LLM 이 보고한 토큰
     await expect(log.getByText('$0.0000').first()).toBeVisible() // Fake LLM 모델명이 단가표에 있어 비용이 계산된다(#85)
     await expect(log.getByText('단가 모름')).toHaveCount(0)
@@ -60,7 +60,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     expect(await log.innerText()).not.toContain('__flow_finish__')
 
     // 첫 턴의 되묻기 항목 → 그 노드 강조(호박색) + 지나간 경로, 안 지난 노드는 꺼짐
-    await log.getByRole('button', { name: /N-02 되묻기/ }).first().click()
+    await log.getByRole('button', { name: /되묻기/ }).first().click()
     await expect(page.locator('[data-node-id="ask"]')).toHaveAttribute('data-active', 'true')
     await expect(page.locator('[data-node-id="start"]')).toHaveAttribute('data-active', 'true')
     await expect(page.locator('[data-node-id="side"]')).not.toHaveAttribute('data-active', 'true')
@@ -119,7 +119,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
         }
         await shot(page, `chat-${theme}-1600x900`)
         await aside.getByRole('tab', { name: '판단 기록' }).click()
-        await aside.getByRole('region', { name: '판단 기록' }).getByRole('button', { name: /N-03 초안 답변/ }).first().click()
+        await aside.getByRole('region', { name: '판단 기록' }).getByRole('button', { name: /초안 답변/ }).first().click()
         await settled(page)
         await shot(page, `log-${theme}-1600x900`)
         if (theme === 'light') {

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Eye, RotateCcw, Rocket } from 'lucide-react'
-import { appsFlowsApiFlowsDeploy, appsFlowsApiFlowsRollback, appsFlowsApiFlowsSaveVersion } from '../generated/endpoints/flows/flows'
+import { appsFlowsApiFlowsDeploy, appsFlowsApiFlowsGetVersion, appsFlowsApiFlowsRollback, appsFlowsApiFlowsSaveVersion } from '../generated/endpoints/flows/flows'
 import type { DeployRequestOut, VersionOut } from '../generated/model'
 import { HttpError } from '../mutator'
 import { focusSettled } from '@/lib/focus'
 import { deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
+import { isDemoApiUrl } from '@/lib/httpToolWarn'
+import { kindLabel } from '@/lib/flowGraph'
 import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -26,7 +28,9 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   onChanged: () => void | Promise<unknown>
 }) {
   const [note, setNote] = useState('')
-  const [confirming, setConfirming] = useState<number | null>(null)
+  // 배포 확인창: 시험 대화가 없었거나(untested) 예제용 가짜 API 를 부르는 단계(demo)가 있으면 눌러서 한 번 더 확인한다(#502).
+  const [confirming, setConfirming] = useState<{ version: number; untested: boolean; demo: string[] } | null>(null)
+  const warnRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
@@ -81,7 +85,30 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       return (r.data as unknown as { deployed: boolean }).deployed ? `v${version} 배포를 마쳤습니다.` : `v${version} 배포를 요청했습니다. 다른 관리자의 승인을 기다립니다.`
     }, '배포하지 못했습니다.')
   }
-  const askDeploy = (version: number) => (needsTestConfirm(testedTurns) ? setConfirming(version) : deploy(version))
+  // 배포할 버전에서 예제용 가짜 API 를 부르는 HTTP 도구 단계의 이름을 모은다. 서버도 막지 않으니(#131) 확인창이 알린다.
+  const askDeploy = async (version: number) => {
+    setBusy(true)
+    setError('')
+    setInfo('')
+    let demo: string[] = []
+    try {
+      const v = (await appsFlowsApiFlowsGetVersion(flowId, version)).data as unknown as { graph?: { nodes?: { kind: string; name?: string; config?: { url?: unknown } }[] } } // failure-ok: 아래 catch 가 문구를 보인다
+      demo = (v.graph?.nodes ?? [])
+        .filter((n) => n.kind === 'http_tool' && typeof n.config?.url === 'string' && isDemoApiUrl(n.config.url))
+        .map((n) => n.name || kindLabel(n.kind))
+    } catch {
+      setError('배포 전에 확인할 버전 내용을 불러오지 못했습니다. 다시 시도하세요.')
+      setBusy(false)
+      setFinished((n) => n + 1)
+      return
+    }
+    setBusy(false)
+    const untested = needsTestConfirm(testedTurns)
+    if (untested || demo.length > 0) setConfirming({ version, untested, demo })
+    else void deploy(version)
+  }
+  // 확인창이 열리면 초점은 경고로 — 낭독기가 경고를 읽은 뒤 Tab 으로 단추에 닿는다.
+  useEffect(() => { if (confirming) warnRef.current?.focus({ preventScroll: true }) }, [confirming])
   const rollback = () => run(async () => { await appsFlowsApiFlowsRollback(flowId); return '직전 버전으로 되돌렸습니다.' }, '되돌리지 못했습니다.') // failure-ok: run() 이 catch 해 문구를 보인다
 
   const rb = rollbackState(versions, deployedVersion)
@@ -113,15 +140,30 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       {canDeploy && requiresApproval === null && <p className="text-xs text-muted-foreground">승인이 필요한지 확인하지 못했어요. 누르면 서버가 배포인지 요청인지 정합니다.</p>}
       {info && <p ref={infoRef} tabIndex={-1} role="status" className="text-xs text-muted-foreground">{info}</p>}
       {pending && <DeployRequestCard request={pending} canApprove={canDeploy} me={me} onDecided={onChanged} />}
-      {confirming !== null && (
-        <div role="group" aria-label="배포 확인" className="space-y-1.5 border border-alarm bg-raised p-2 text-sm">
-          <p>v{confirming} {requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '배포 요청' : '배포'} — 이 편집기에서 시험 대화를 한 기록이 없습니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
-          <div className="flex flex-wrap gap-1.5">
-            <Button type="button" size="sm" disabled={busy} onClick={() => deploy(confirming)}>{requiresApproval === null ? '그래도 배포 또는 요청' : requiresApproval ? '그래도 배포 요청' : '그래도 배포'}</Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(null)}>취소</Button>
+      {confirming !== null && (() => {
+        const mode = requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '배포 요청' : '배포'
+        return (
+          <div role="group" aria-label="배포 확인" aria-describedby="deploy-confirm-warn" className="space-y-1.5 border border-alarm bg-raised p-2 text-sm">
+            <div id="deploy-confirm-warn" ref={warnRef} tabIndex={-1} className="space-y-1.5 outline-none">
+              {confirming.demo.length > 0 && (
+                <>
+                  <p>v{confirming.version} {mode} — 예제용 가짜 API 를 부르는 단계가 있습니다. 손님에게 가짜 정보가 나갈 수 있습니다.</p>
+                  <ul className="list-disc pl-5">{confirming.demo.map((name, i) => <li key={i}>{name}(가짜 API)</li>)}</ul>
+                </>
+              )}
+              {confirming.untested && (
+                <p>v{confirming.version} {mode} — 이 편집기에서 시험 대화를 한 기록이 없습니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button type="button" size="sm" disabled={busy} onClick={() => deploy(confirming.version)}>
+                {confirming.demo.length > 0 ? `가짜 API 그대로 ${mode}` : `그래도 ${mode}`}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(null)}>취소</Button>
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
       {versions.length === 0 ? (
         <p className="text-xs text-muted-foreground">아직 저장한 버전이 없습니다.</p>
       ) : (

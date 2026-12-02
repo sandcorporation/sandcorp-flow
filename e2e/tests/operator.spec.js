@@ -39,10 +39,11 @@ test.describe('운영자 플로우', () => {
     await expect(page.locator('text=조직 목록')).toBeVisible()
 
     const answered = page.waitForResponse((r) => r.url().endsWith('/api/operator/auth/logout-all'))
+    await page.getByRole('button', { name: '계정' }).click()
     await page.getByRole('button', { name: '모든 기기에서 로그아웃' }).click()
     await answered
     await expect(page.getByRole('alert')).toContainText('모든 기기에서 로그아웃하지 못했습니다')
-    await expect(page.getByRole('button', { name: '모든 기기에서 로그아웃' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '계정' })).toBeFocused()
   })
 
   // #66: 멤버 없이 만든 테넌트는 「주인 없음」이다. 목록에서 Admin 초대를 내 수락시키면 배지가 사라진다.
@@ -54,7 +55,7 @@ test.describe('운영자 플로우', () => {
     const row = page.locator('tr', { hasText: name })
     await expect(row.getByText('주인 없음')).toBeVisible({ timeout: 5000 })
 
-    await row.getByRole('button', { name: 'Admin 초대 링크 만들기' }).click()
+    await row.getByRole('button', { name: '관리자 초대 링크 만들기' }).click()
     const url = await page.locator('code', { hasText: 'invite=' }).last().innerText()
     const raw = new URL(url).searchParams.get('invite')
     dropOwnerInvite(raw)

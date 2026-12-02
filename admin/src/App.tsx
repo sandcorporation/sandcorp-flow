@@ -23,7 +23,7 @@ import FlowsTab from './components/FlowsTab'
 import FlowEditorPage from './components/FlowEditorPage'
 import TenantUsageTab from './components/TenantUsageTab'
 import OperatorUsageTab from './components/OperatorUsageTab'
-import { getAccess, bootSilentRefresh } from './auth'
+import { getAccess, bootSilentRefresh, refreshEndCode } from './auth'
 import { setRole, reloadRole } from './roleStore'
 import { SESSION_ENDED } from './mutator'
 import { tenantMark } from './lib/tenantMark'
@@ -79,17 +79,24 @@ export default function App() {
     // sandcorp-auth 로그인 콜백(#21)이 심은 Operator refresh 쿠키도 여기서 access로 바뀐다.
     Promise.all([
       bootSilentRefresh('operator').then((ok) => setOperatorAuthed(ok)).finally(() => setOperatorBooting(false)),
-      bootSilentRefresh('agent').then((ok) => setAgentAuthed(ok)).finally(() => setAgentBooting(false)),
+      bootSilentRefresh('agent').then((ok) => {
+        setAgentAuthed(ok)
+        // 쿠키는 있는데 서버가 사유를 주며 거절하면(조직 정지·팀원 비활성) 새로고침해도 이유 없이 로그인 화면이지 않게 안내한다.
+        // 쿠키가 아예 없던 첫 방문은 사유 코드가 없어 아무것도 보이지 않는다.
+        const code = refreshEndCode('agent')
+        if (!ok && (code === 'tenant_suspended' || code === 'membership_inactive')) { setSessionEnded('agent'); setEndedReason(code) }
+      }).finally(() => setAgentBooting(false)),
     ])
   }, [])
 
   // 서버가 세션을 끝냈다(만료·폐기·조직 정지)는 신호(#477): 화면이 새로고침 전까지 그대로 남지 않고 로그인 화면으로 간다.
   const [sessionEnded, setSessionEnded] = useState<'agent' | 'operator' | null>(null)
+  const [endedReason, setEndedReason] = useState('')
   useEffect(() => {
     const onEnded = (e: Event) => {
       const kind = (e as CustomEvent<{ kind: 'agent' | 'operator' }>).detail?.kind
       if (kind === 'operator') { setOperatorAuthed(false); setSessionEnded('operator') }
-      else if (kind === 'agent') { endAgentSessionRef.current(); setSessionEnded('agent') }
+      else if (kind === 'agent') { endAgentSessionRef.current(); setSessionEnded('agent'); setEndedReason(refreshEndCode('agent')) }
     }
     window.addEventListener(SESSION_ENDED, onEnded)
     return () => window.removeEventListener(SESSION_ENDED, onEnded)
@@ -191,7 +198,7 @@ export default function App() {
     ? <div aria-busy="true" />
     : agentAuthed
       ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNavWithBadge} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
-      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice />}<TenantLogin onLogin={handleTenantLogin} /></>
+      : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice reason={endedReason} />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
     <Routes>
