@@ -19,6 +19,7 @@ from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership, User
 from authkit_fakes import ISSUER, MEMBER_SUB, OWNER, FixedClock, Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     API,
     MCP,
     MCP_METADATA,
@@ -101,7 +102,7 @@ def test_s5_member_with_deploy_scope_lacks_the_bit(signer: Signer) -> None:  # n
 
     body = call(mcp_token(signer, scope="flow.read flow.deploy"), "deploy_version", {"flow_id": str(uuid.uuid4()), "version": 1})
 
-    assert err(body).startswith("admin_required")
+    assert error_code(body) == "admin_required"
 
 
 def test_s5b_missing_base_scope_is_403_before_any_tool(signer: Signer) -> None:  # noqa: F811
@@ -154,7 +155,7 @@ def test_s11_deactivated_admin_has_no_membership_at_once(signer: Signer) -> None
     membership.is_active = False
     membership.save(update_fields=["is_active"])
 
-    assert err(call(token, "list_flows")).startswith("no_membership")  # 토큰은 그대로 유효하다
+    assert error_code(call(token, "list_flows")) == "no_membership"  # 토큰은 그대로 유효하다
 
 
 def test_s12_two_memberships_need_a_tenant_and_reject_others(signer: Signer) -> None:  # noqa: F811
@@ -163,8 +164,8 @@ def test_s12_two_memberships_need_a_tenant_and_reject_others(signer: Signer) -> 
     make_tenant("stranger")  # 멤버십 없음
     token = mcp_token(signer, scope="flow.read")
 
-    assert err(call(token, "list_flows")).startswith("tenant_required")
-    assert err(call(token, "list_flows", {"tenant": "stranger"})).startswith("tenant_not_found")
+    assert error_code(call(token, "list_flows")) == "tenant_required"
+    assert error_code(call(token, "list_flows", {"tenant": "stranger"})) == "tenant_not_found"
     assert ok(call(token, "list_flows", {"tenant": "beta"}))["flows"] == []
 
 
@@ -182,7 +183,7 @@ def test_s13_valid_idp_token_without_flow_user_sees_everything_empty(signer: Sig
     names = [t["name"] for t in listed.json()["result"]["tools"]]
     assert names == sorted(t.name for t in registry.all_tools())  # D6: 이름 순
     assert tenants == {"tenants": []}
-    assert err(tenant_tool).startswith("no_membership")
+    assert error_code(tenant_tool) == "no_membership"
     assert not User.objects.exists()
 
 
@@ -290,11 +291,11 @@ def test_s8_two_step_tool_preview_run_and_single_use(signer: Signer) -> None:  #
 
     first = ok(call(token, "approve_deploy_request", args))
     done = ok(call(token, "approve_deploy_request", {**args, "confirm_token": first["confirm_token"]}))
-    again = err(call(token, "approve_deploy_request", {**args, "confirm_token": first["confirm_token"]}))
+    again = call(token, "approve_deploy_request", {**args, "confirm_token": first["confirm_token"]})
 
     assert first["expires_in"] == 300 and "preview" in first
     assert done["approved"] is True
-    assert again.startswith("confirm_token_used")
+    assert error_code(again) == "confirm_token_used"
     assert [(e.confirm_stage, e.result_code) for e in McpAuditEvent.objects.order_by("id")] == [
         ("preview", "ok"),
         ("confirm", "ok"),
@@ -348,7 +349,7 @@ def test_d7_d8_tool_error_and_unknown_tool_shapes(signer: Signer) -> None:  # no
     unknown = call(token, "no_such_tool")
 
     code = failed["structuredContent"]["error"]
-    assert failed["isError"] is True and failed["content"][0]["text"].startswith(f"{code}: ")
+    assert failed["isError"] is True and not failed["content"][0]["text"].startswith(f"{code}:")  # 코드 접두 없는 한국어 글(#594)
     assert failed["structuredContent"] == {"error": code, "message": failed["content"][0]["text"], "fields": {}}
     assert unknown["error"] == {"code": -32602, "message": "Unknown tool: no_such_tool", "data": {"error": "unknown_tool"}}
 

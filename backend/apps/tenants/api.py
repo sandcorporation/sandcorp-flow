@@ -998,7 +998,7 @@ def provider_models(request, body: ProviderModelsIn):
 
     if type_ == "":
         if not getattr(settings, "PLATFORM_DEFAULT_PROVIDERS_ENABLED", False):
-            return 400, {"detail": "플랫폼 기본 Provider가 비활성화되어 있습니다"}
+            return 400, {"detail": "플랫폼 기본 AI 모델 공급자가 비활성화되어 있습니다"}
         if body.kind == "embed":
             base_url, api_key = f"{settings.OLLAMA_BASE_URL}/v1", "ollama"
         else:

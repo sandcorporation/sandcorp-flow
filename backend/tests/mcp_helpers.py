@@ -79,6 +79,13 @@ def tool_text(body: dict) -> str:
     return body["result"]["content"][0]["text"]
 
 
+def error_code(body: dict) -> str:
+    """도구 오류의 코드 — 사람이 읽는 글(content)이 아니라 `structuredContent.error` 에서 읽는다(#594)."""
+    result = body["result"]
+    assert result["isError"] is True, tool_text(body)
+    return result["structuredContent"]["error"]
+
+
 def make_tenant(slug: str | None, *, active: bool = True) -> Tenant:
     tenant = Tenant.objects.create_with_key(name=f"{slug or 'noslug'} corp", raw_key=secrets.token_urlsafe(16))
     tenant.slug = slug

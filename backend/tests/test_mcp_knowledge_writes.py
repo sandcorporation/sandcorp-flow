@@ -17,6 +17,7 @@ from apps.rag import tasks
 from apps.rag.models import Document
 from apps.tenants.models import Membership
 from mcp_helpers import (  # noqa: F401 — 픽스처
+    error_code,
     call,
     clock,
     flow_validator,
@@ -120,7 +121,7 @@ def test_add_document_url_refuses_guarded_urls_without_a_token(signer: Signer, s
     settings.OUTBOUND_PRIVATE_ALLOWED = False  # 운영과 같은 정책
     tenant = tenant_as(Membership.ROLE_MEMBER)
     body = call(mcp_token(signer), "add_document_url", {"url": url})
-    assert "url_not_allowed" in err(body)
+    assert error_code(body) == "url_not_allowed"
     assert "confirm_token" not in json.dumps(body)
     assert Document.objects.filter(tenant_id=tenant.id).count() == 0 and queued == []
 
@@ -150,7 +151,7 @@ def test_refetch_document_member_two_step(signer: Signer, queued) -> None:
 def test_refetch_document_refuses_file_documents(signer: Signer, queued) -> None:
     tenant = tenant_as(Membership.ROLE_MEMBER)
     doc = file_doc(tenant)
-    assert "not_url_document" in err(call(mcp_token(signer), "refetch_document", {"document_id": str(doc.id)}))
+    assert error_code(call(mcp_token(signer), "refetch_document", {"document_id": str(doc.id)})) == "not_url_document"
     assert queued == []
 
 
@@ -229,8 +230,8 @@ def test_delete_visitor_memory_wrong_visitor_is_not_found(signer: Signer) -> Non
     tenant = tenant_as(Membership.ROLE_MEMBER)
     memory = memory_of(tenant)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
-    assert "memory_not_found" in err(call(token, "delete_visitor_memory", {"visitor_id": "other", "memory_id": str(memory.id)}))
-    assert "memory_not_found" in err(call(token, "delete_visitor_memory", {"visitor_id": "v1", "memory_id": "not-a-uuid"}))
+    assert error_code(call(token, "delete_visitor_memory", {"visitor_id": "other", "memory_id": str(memory.id)})) == "memory_not_found"
+    assert error_code(call(token, "delete_visitor_memory", {"visitor_id": "v1", "memory_id": "not-a-uuid"})) == "memory_not_found"
 
 
 # ── 공통: 스코프·남의 테넌트 ────────────────────────────────────────────────
@@ -262,10 +263,10 @@ def test_other_tenants_documents_and_memories_are_not_found(signer: Signer, queu
     memory = memory_of(other)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
 
-    assert "document_not_found" in err(call(token, "delete_document", {"document_id": str(doc.id)}))
-    assert "document_not_found" in err(call(token, "refetch_document", {"document_id": str(url.id)}))
-    assert "memory_not_found" in err(call(token, "delete_visitor_memory", {"visitor_id": "v1", "memory_id": str(memory.id)}))
-    assert "document_not_found" in err(call(token, "delete_document", {"document_id": str(uuid.uuid4())}))
+    assert error_code(call(token, "delete_document", {"document_id": str(doc.id)})) == "document_not_found"
+    assert error_code(call(token, "refetch_document", {"document_id": str(url.id)})) == "document_not_found"
+    assert error_code(call(token, "delete_visitor_memory", {"visitor_id": "v1", "memory_id": str(memory.id)})) == "memory_not_found"
+    assert error_code(call(token, "delete_document", {"document_id": str(uuid.uuid4())})) == "document_not_found"
     assert Document.objects.filter(tenant_id=other.id).count() == 2 and VisitorMemory.objects.filter(pk=memory.pk).exists()
     assert queued == []
 

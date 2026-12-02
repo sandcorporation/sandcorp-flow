@@ -74,7 +74,7 @@ def test_get_ocr_backend_unconfigured_errors_only_when_ocr_needed(settings, plat
 
     settings.PLATFORM_DEFAULT_PROVIDERS_ENABLED = platform_defaults
     backend = get_ocr_backend(None)
-    with pytest.raises(OCRNotConfiguredError, match="OCR Provider가 설정되지 않았습니다"):
+    with pytest.raises(OCRNotConfiguredError, match="이미지 읽기 공급자가 설정되지 않았습니다"):
         backend.transcribe(_png_bytes())
 
 

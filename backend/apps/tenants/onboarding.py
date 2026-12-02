@@ -28,10 +28,10 @@ RATE_WINDOW_SECONDS = 3600
 RejectReason = Literal["name_invalid", "slug_invalid", "slug_taken", "limit_reached"]
 
 REJECT_MESSAGES: dict[RejectReason, str] = {
-    "name_invalid": "조직 이름을 1~255자로 넣어 주세요.",
-    "slug_invalid": "주소는 한글·영문·숫자와 하이픈(-)만 쓸 수 있어요(앞뒤·연속 하이픈, 예약어 제외).",
-    "slug_taken": "이미 쓰는 주소예요.",
-    "limit_reached": "한 계정으로 만들 수 있는 조직 수를 다 썼어요.",
+    "name_invalid": "조직 이름을 1~255자로 입력해 주세요.",
+    "slug_invalid": "주소는 한글·영문·숫자와 하이픈(-)만 쓸 수 있습니다(앞뒤·연속 하이픈, 예약어 제외).",
+    "slug_taken": "이미 사용 중인 주소입니다.",
+    "limit_reached": "한 계정으로 만들 수 있는 조직 수를 모두 사용했습니다.",
 }
 
 

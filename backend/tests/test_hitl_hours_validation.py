@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from apps.tenants.models import Membership
-from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, signer, tool_text  # noqa: F401 — 픽스처
+from mcp_helpers import call, clock, flow_validator, make_tenant, mcp_token, member_of, signer, tool_text, error_code  # noqa: F401 — 픽스처
 from authkit_fakes import Signer
 
 GOOD_DAY = {"enabled": True, "start": "09:00", "end": "18:00"}
@@ -76,7 +76,7 @@ def test_mcp_rejects_malformed_hours_without_saving(signer: Signer, field, value
     body = call(mcp_token(signer), "update_settings", {field: value, "brand_name": "바뀌면 안 됨"})
 
     assert body["result"]["isError"], tool_text(body)
-    assert "invalid_settings" in tool_text(body) and field in tool_text(body)
+    assert error_code(body) == "invalid_settings" and field in tool_text(body)
     tenant.config.refresh_from_db()
     assert tenant.config.brand_name != "바뀌면 안 됨"
 
