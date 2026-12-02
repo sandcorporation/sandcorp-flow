@@ -14,7 +14,7 @@ Accepted (2026-11-02, #293). [ADR-0015](0015-zero-downtime-rolling-deploy.md)의
 ghcr에 `<sha>`·`latest`로 올린 뒤 `release` 브랜치를 그 SHA로 갱신하면, 그 push 웹훅으로 Jenkins freestyle 잡
 배포 잡이 운영 서버에서 `scripts/deploy.sh`를 돌렸다.
 
-portfolio(#165)와 AI-Trend-News(#142)는 이미 같은 일을 Jenkins 파이프라인 한 잡으로 한다: main push → 빌드 서버(arm64 네이티브 노드,
+다른 사내 저장소 둘(#165·#142)은 이미 같은 일을 Jenkins 파이프라인 한 잡으로 한다: main push → 빌드 서버(arm64 네이티브 노드,
 arm64 네이티브)에서 굽고, 3분 안에 실행기를 못 잡으면 대체 빌드 서버(QEMU)에서 굽고 → 같은 잡의 다음 단계가 운영 서버에서
 pull·교체만 한다.
 

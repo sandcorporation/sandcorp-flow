@@ -30,7 +30,11 @@ words() {
     "mac""(대체" \
     "대체"" ho""me" \
     "mac"" 우선" \
-    "옛 이름"" su""b"
+    "옛 이름"" su""b" \
+    "대""장" \
+    "조율""자" \
+    "port""folio" \
+    "AI-""Trend"
 }
 
 if [ "${1:-}" = "--words" ]; then words; exit 0; fi

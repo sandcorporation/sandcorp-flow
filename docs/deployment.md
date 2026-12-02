@@ -414,7 +414,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     2. 노드를 끌어 옮기기만 하면 `POST sessions/`가 없다(위치만은 첫 쓰기가 아님). 새로고침해도 위치가 남는다.
     3. 노드 설정을 바꿔 「설정 적용」 → `POST sessions/` 본문에 `graph`, 응답 201 `draft` → 「초안 저장됨」·「남은 대화 N턴」. 새로고침 → 같은 `flow_id`, 고친 값 그대로.
     4. 카드 화면 `/try`에서 「고쳐 보기」 → `/try?template=…`로 이동만(POST 없음). `/admin-ui/try/view/<id>`는 `/try?template=<id>`로 돌아간다.
-    5. portfolio 홈 iframe(`/try?embed=1&template=home`): 곧바로 편집기. 929px 폭에서 캔버스가 위, 노드 목록은 아래. 편집 전 「이 흐름으로 가입」 → 새 탭이 `/admin-ui/try/signup`을 거쳐 sandcorp 로그인으로, iframe에서 `GET /session/`이 새 탭과 같은 세션.
+    5. 바깥 사이트 홈 iframe(`/try?embed=1&template=home`): 곧바로 편집기. 929px 폭에서 캔버스가 위, 노드 목록은 아래. 편집 전 「이 흐름으로 가입」 → 새 탭이 `/admin-ui/try/signup`을 거쳐 sandcorp 로그인으로, iframe에서 `GET /session/`이 새 탭과 같은 세션.
     6. 오늘 이 네트워크의 체험 3개를 다 쓴 뒤 `/try?template=home`: 편집기는 열리고, 설정을 바꾸면 「저장하지 못했습니다: 오늘 이 네트워크에서…」인데 화면 값은 유지된다.
     7. 두 탭에서 같은 `/try?template=home`을 열어 한쪽을 먼저 저장 → 다른 쪽에서 저장해도 두 번째 체험이 안 생기고 이 탭 편집이 반영된다. 쿠키를 지우고 저장하면 첫 화면으로 튕기지 않고 안내가 뜬다.
 16. [ ] **M8 MCP 운영 확인(우산 #207, #208~#215·#223·#216)** — 아래 순서대로 한 번에 돈다. 마이그레이션은 새 표·칸뿐이다(`mcp.0001` `mcp_audit_event`, `mcp.0002` `mcp_confirm_use`, `mcp.0003` `legacy_scope` 칸). 기존 표·데이터는 그대로다.
@@ -438,8 +438,8 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | 13 | URL 가드 | `add_document_url`에 사설 IP(`http://10.0.0.1/`)·`localhost` → `url_not_allowed`(토큰 없음, 가져오지 않음). 공개 URL이면 미리보기에 `already_registered` 여부 | 새 대화에서 확인 |
     | 14 | 팀 도구 미리보기(확정하지 않는다) | `change_member_role`·`deactivate_member`·`cancel_invite`를 미리보기까지만. 자기 강등·자기 비활성화는 `warning`, 마지막 Admin은 `last_admin`, `cancel_invite` 응답에 토큰·링크 없음 | 새 대화에서 확인 |
     | 15 | 설정 화면 HITL 저장(#223) | 관리 화면 설정에서 상담 시간대를 잘못된 값(`Asia/Seoul2`)으로 저장 → 400 문구가 저장 실패로 보이고, 올바른 IANA 이름·시간표는 저장된다 | 화면에서 확인 |
-    | 16 | 모델 단가 일일 대조(#236) | root crontab 매일 05:00 `docker compose -f docker-compose.prod.yml exec -T api python manage.py check_model_prices >> /var/log/sandcorp-flow-cron.log 2>&1`. 수동 실행(`... exec -T api python manage.py check_model_prices; echo exit=$?`) 기대 출력: 한 줄 `모델 단가 대조: 문제 없음 (표 16개 모델)` + 종료 코드 0(`claude-haiku-5-5`의 `구간 단가 있음(대조 제외)` 줄은 정상). 문제가 있으면 `문제 있음`(종료 1: 표에 없는 모델·단가 차이 1% 초과·LiteLLM에 키 없음) 또는 `대조 실패`(종료 2: 파일 못 받음·형식 바뀜) 뒤에 줄별 내용이 붙고, 로그에 warning/error가 남는다. 선택 웹훅은 아래 env 2개를 `.env`에 넣고 재배포해야 켜진다 | 대장 등록 전 |
-    | 17 | 사용량 비용 다시 계산(#244, 일회성) | `docker compose -f docker-compose.prod.yml exec -T api python manage.py reprice_usage --fix-mismatch`(dry-run, 아무것도 안 바뀜). 기대 출력: 바꿀 행마다 한 줄 `  id=266 tenant=… chat claude-haiku-5-5 2026-10-28 requests=4 cost 0.000374 -> 0.000869 unpriced 0 -> 0 (작게 기록됨)`과 끝 줄 `reprice_usage (dry-run): 바꿀 행 N개 — 쓰려면 --apply`. 확인할 것: id 266이 들어 있고 전·후 값이 이슈 표(0.000374 → 0.000869)와 같다, 다른 줄도 「토큰×지금 단가」로 납득된다(구간 단가 모델 `claude-haiku-5-5`는 낮은 구간 단가 기준 근사). 확인한 뒤 같은 명령에 `--apply`를 붙여 돌리면 줄은 같고 끝 줄이 `reprice_usage (apply): 바꾼 행 N개`. 다시 dry-run하면 `바꿀 행 0개`. 큰 쪽으로 어긋난 행·지금도 단가 없는 모델 행은 건드리지 않는다. 사용량 화면에서 id 266 비용 확인 | 대장 실행 전 |
+    | 16 | 모델 단가 일일 대조(#236) | root crontab 매일 05:00 `docker compose -f docker-compose.prod.yml exec -T api python manage.py check_model_prices >> /var/log/sandcorp-flow-cron.log 2>&1`. 수동 실행(`... exec -T api python manage.py check_model_prices; echo exit=$?`) 기대 출력: 한 줄 `모델 단가 대조: 문제 없음 (표 16개 모델)` + 종료 코드 0(`claude-haiku-5-5`의 `구간 단가 있음(대조 제외)` 줄은 정상). 문제가 있으면 `문제 있음`(종료 1: 표에 없는 모델·단가 차이 1% 초과·LiteLLM에 키 없음) 또는 `대조 실패`(종료 2: 파일 못 받음·형식 바뀜) 뒤에 줄별 내용이 붙고, 로그에 warning/error가 남는다. 선택 웹훅은 아래 env 2개를 `.env`에 넣고 재배포해야 켜진다 | 운영 담당 등록 전 |
+    | 17 | 사용량 비용 다시 계산(#244, 일회성) | `docker compose -f docker-compose.prod.yml exec -T api python manage.py reprice_usage --fix-mismatch`(dry-run, 아무것도 안 바뀜). 기대 출력: 바꿀 행마다 한 줄 `  id=266 tenant=… chat claude-haiku-5-5 2026-10-28 requests=4 cost 0.000374 -> 0.000869 unpriced 0 -> 0 (작게 기록됨)`과 끝 줄 `reprice_usage (dry-run): 바꿀 행 N개 — 쓰려면 --apply`. 확인할 것: id 266이 들어 있고 전·후 값이 이슈 표(0.000374 → 0.000869)와 같다, 다른 줄도 「토큰×지금 단가」로 납득된다(구간 단가 모델 `claude-haiku-5-5`는 낮은 구간 단가 기준 근사). 확인한 뒤 같은 명령에 `--apply`를 붙여 돌리면 줄은 같고 끝 줄이 `reprice_usage (apply): 바꾼 행 N개`. 다시 dry-run하면 `바꿀 행 0개`. 큰 쪽으로 어긋난 행·지금도 단가 없는 모델 행은 건드리지 않는다. 사용량 화면에서 id 266 비용 확인 | 운영 담당 실행 전 |
 
     - **호환 분기 걷기(#220) — 끝남**: `registry.py` 호환 절·`Tool.legacy_scope`, 두 도구의 `legacy_scope=`, `protocol.py` 분기·`notice`를 지웠다. 이제 `flow.write`만 가진 옛 커넥터의 `deploy_version`·`rollback_flow`는 403(`scope="flow.deploy"`)이고 재연결로 푼다. 감사 표 `legacy_scope` 칸은 지난 기록 보존용으로 남기며 늘 false다(칸 삭제 마이그레이션 없음). 5번 행(legacy 성공)은 더는 재현되지 않는다.
     - **되돌리기**: 11·10에서 바꾼 값은 원래대로 되돌린다. 감사 행은 보존 180일 뒤 `prune_mcp_audit`가 지운다. `started`로 남은 행은 「결과 모름」이다(`MCP audit result write failed` 로그와 함께 본다).
@@ -449,7 +449,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     1. **nginx 재생성 확인**: 이번 배포가 `nginx.prod.conf`의 `/chatbot/`에 `auth_request`를 더했다. deploy.sh가 conf 변경을 감지해 nginx를 다시 만든다(수동이면 `docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate nginx`).
        확인: `curl -sI https://flow.sandcorp.co.kr/chatbot/sandcorp/ | grep -i content-security`가 `frame-ancestors *`, 상태 200. `curl -s -o /dev/null -w '%{http_code}' https://flow.sandcorp.co.kr/_internal/embed-policy`가 404(바깥에서 닿지 않음).
     2. **목록 넣기(운영 담당)**: 관리 화면 설정 > 보안 「내 사이트에 붙이기」 카드의 「허용 사이트」에 sandcorp 테넌트 목록 `https://sandcorp.co.kr`, `https://www.sandcorp.co.kr`(그 사이트를 로컬에서 개발한다면 `http://localhost:*`도)을 넣고 저장한다(Admin, `flow.deploy`). 캐시는 저장 때 지워진다(그 밖에는 60초).
-    3. **확인**: `curl -sI https://flow.sandcorp.co.kr/chatbot/sandcorp/ | grep -i content-security`가 `frame-ancestors 'self' https://sandcorp.co.kr https://www.sandcorp.co.kr`. portfolio 홈에서 위젯이 뜨고, 목록에 없는 출처(예: 임의의 정적 페이지에 같은 iframe)에서는 브라우저가 막는다(콘솔에 `frame-ancestors` 거부).
+    3. **확인**: `curl -sI https://flow.sandcorp.co.kr/chatbot/sandcorp/ | grep -i content-security`가 `frame-ancestors 'self' https://sandcorp.co.kr https://www.sandcorp.co.kr`. 바깥 사이트 홈에서 위젯이 뜨고, 목록에 없는 출처(예: 임의의 정적 페이지에 같은 iframe)에서는 브라우저가 막는다(콘솔에 `frame-ancestors` 거부).
     4. **NPMplus**: `/chatbot/` 응답에 프록시가 `X-Frame-Options`나 다른 `Content-Security-Policy`를 덧붙이지 않는지 본다(`curl -sI …/chatbot/sandcorp/`에 XFO가 없어야 한다 — 있으면 iframe이 목록과 상관없이 막힐 수 있다).
     - **실패할 때**: 정책 엔드포인트가 죽거나 늦으면(api 재시작·롤아웃·5xx·2초 넘음) nginx는 `frame-ancestors *`로 위젯을 그대로 낸다(fail-open, 막지 않는다). 목록을 넣은 뒤라면 그 몇 초 동안 제한이 풀린다.
     - **MCP로도 바꿀 수 있다(#250)**: 테넌트 목록은 `set_embed_origins`, 흐름 목록은 `set_flow_embed`의 `origins`(Admin·`flow.deploy`·2단계·감사). 검증과 캐시 지우기는 화면과 같은 함수라 결과가 같다. 배포 후 확인(위 1~4)은 그대로다.
@@ -457,7 +457,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 
 ### 바깥 사이트(sandcorp.co.kr)가 쓰는 Flow 주소(#39, #165)
 
-**이 표가 바깥(portfolio 등)에 약속한 주소의 단일 출처다.** README·다른 문서는 이 표를 가리키고, 주소를 바꾸면 `bash scripts/test-nginx-metrics.sh`(짧은 주소 계약)가 깨진다. 호스트는 `https://flow.sandcorp.co.kr`.
+**이 표가 바깥(바깥 사이트 등)에 약속한 주소의 단일 출처다.** README·다른 문서는 이 표를 가리키고, 주소를 바꾸면 `bash scripts/test-nginx-metrics.sh`(짧은 주소 계약)가 깨진다. 호스트는 `https://flow.sandcorp.co.kr`.
 
 | 쓰임 | 주소 | 비고 |
 |---|---|---|
@@ -465,16 +465,16 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 | 체험 — 홈 상담 | `/try?template=home` | 곧바로 `sandcorp_home` 편집기(방문 즉시 편집기, ADR-0032). 세션은 첫 저장·시험 대화에 생김 |
 | 체험 — 쇼핑몰 고객 지원 | `/try?template=shop` | 곧바로 `shop_support` 편집기 |
 | 체험 — 학원 예약 | `/try?template=academy` | 곧바로 `academy_reservation` 편집기 |
-| 체험 — 가입 중간 페이지 | `/admin-ui/try/signup?template=home` | 임베드 「이 흐름으로 가입」 새 탭이 세션이 없을 때 가는 곳(세션을 만든 뒤 로그인으로). noindex·nofollow — portfolio가 직접 링크하지 않는다 |
+| 체험 — 가입 중간 페이지 | `/admin-ui/try/signup?template=home` | 임베드 「이 흐름으로 가입」 새 탭이 세션이 없을 때 가는 곳(세션을 만든 뒤 로그인으로). noindex·nofollow — 바깥 사이트가 직접 링크하지 않는다 |
 | 공개 흐름 보기(읽기 전용) | `/flows/{slug}` — 예: `/flows/sandcorp` | 301 → `/admin-ui/flows/{slug}`. 테넌트가 「공개 흐름 보기」를 켠 경우만(꺼짐·없는 slug·미배포는 화면의 「공개된 흐름이 없습니다.」) |
 | 공개 흐름 보기 API | `GET /api/public/flows/{slug}/` | 인증 없음, 200은 `max-age=60`, IP당 분당 60회 |
 | 체험 임베드(iframe, #178) | `<iframe id="flow-try" src="https://flow.sandcorp.co.kr/try?embed=1&template=home" title="Flow 체험" allow="clipboard-write" style="width:100%;border:0;height:640px"></iframe>` + 아래 높이 수신 스니펫 | **임베드 모드**(ADR-0031). 권장 폭 100%(390~1200 확인)·초기 높이 640px(hello 뒤 실제 높이로 바뀜). `template=home`(`shop`·`academy`)이면 곧바로 편집기(세션은 첫 저장·시험 대화에 생김, 방문만으로는 안 만들어짐). 다크 호스트는 `&theme=dark`(`light`), 없으면 OS를 따름. 부모와 flow가 **같은 사이트**여야 한다 |
 | 위젯 embed(iframe) | `<iframe src="https://flow.sandcorp.co.kr/chatbot/sandcorp/" width="400" height="600" style="border:none" allow="microphone"></iframe>` | 공개 slug URL, ADR-0011 — 토큰 없음. **바꾸지 않는다** |
 | 공개 챗봇 페이지 | `/chatbot/sandcorp/` | 위 iframe과 같은 주소(slug `sandcorp`) |
-| 흐름별 위젯 주소(#246) | `/chatbot/sandcorp/<embed_key>/` — 예: `<iframe src="https://flow.sandcorp.co.kr/chatbot/sandcorp/<embed_key>/" …>` | portfolio가 약속한 주소가 아니라 테넌트가 흐름마다 붙이는 주소(ADR-0034). 키는 흐름 「임베드」 패널·MCP `list_flows`(`embed_path`)에서 본다. 켜기·기본 흐름 바꾸기·허용 사이트는 admin 화면 또는 MCP `set_flow_embed`·`set_default_flow`·`set_embed_origins`(Admin, `flow.deploy`, 2단계)로 한다. 위 portfolio 줄은 그대로다 |
-| 위젯 SPA 자산 | `/embed/` | 위젯 base. portfolio는 직접 쓰지 않는다 |
+| 흐름별 위젯 주소(#246) | `/chatbot/sandcorp/<embed_key>/` — 예: `<iframe src="https://flow.sandcorp.co.kr/chatbot/sandcorp/<embed_key>/" …>` | 바깥 사이트가 약속한 주소가 아니라 테넌트가 흐름마다 붙이는 주소(ADR-0034). 키는 흐름 「임베드」 패널·MCP `list_flows`(`embed_path`)에서 본다. 켜기·기본 흐름 바꾸기·허용 사이트는 admin 화면 또는 MCP `set_flow_embed`·`set_default_flow`·`set_embed_origins`(Admin, `flow.deploy`, 2단계)로 한다. 위 바깥 사이트 줄은 그대로다 |
+| 위젯 SPA 자산 | `/embed/` | 위젯 base. 바깥 사이트는 직접 쓰지 않는다 |
 
-#### 체험 임베드(portfolio가 붙이는 법)
+#### 체험 임베드(바깥 사이트가 붙이는 법)
 
 ```html
 <iframe id="flow-try" src="https://flow.sandcorp.co.kr/try?embed=1&template=home" title="Flow 체험"
@@ -493,7 +493,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 - **초기 높이 640px의 근거**: 929px 폭(격자가 한 줄로 쌓이는 폭)에서 캔버스가 위 약 100~520px에 보이고 내용 높이가 약 932px로 고정이다. 높이 메시지로 곧 실제 값으로 자라므로 640px이면 첫 화면에 캔버스 전체와 아래 노드 목록 일부가 보인다. 1200px(3열)·390px(폰)도 첫 화면에서 편집기가 보인다.
 - **「고쳐 보기 시작」은 없다**: iframe `src`를 열면 곧바로 편집기다. 부모 쪽에 그 버튼·설명 문구가 있었다면 지운다.
 - **높이 규약**: 부모가 `{type:'sandcorp-flow:hello'}`를 FLOW 출처로 보내면 iframe이 `event.source === window.parent`일 때만 `event.origin`으로 `{type:'sandcorp-flow:height', height}`를 보낸다(내용이 바뀔 때마다). hello 전엔 아무것도 안 보낸다. 부모는 `e.origin`·`e.source`를 꼭 확인할 것(위 스니펫). 호스트가 iframe 높이를 늘려도 순환하지 않는다(임베드에선 뷰포트 단위를 안 쓴다).
-- **portfolio 쪽 전제**: CSP를 새로 걸면 `frame-src https://flow.sandcorp.co.kr`이 필요하다(지금은 CSP 없음). 임베드 전용 블록의 허용 호스트는 고정한다.
+- **바깥 사이트 쪽 전제**: CSP를 새로 걸면 `frame-src https://flow.sandcorp.co.kr`이 필요하다(지금은 CSP 없음). 임베드 전용 블록의 허용 호스트는 고정한다.
 - **flow 쪽 전제**: 운영 `.env`의 `TRY_EMBED_ORIGINS`(공백 구분 — `TRY_EMBED_ORIGINS="https://sandcorp.co.kr https://www.sandcorp.co.kr"`)가 `/admin-ui/try` 문서의 CSP `frame-ancestors 'self' …`가 된다(위 #179 항목). NPMplus가 flow 호스트에 붙이는 `X-Frame-Options: SAMEORIGIN`은 `/admin-ui/try`에서 빼야 한다(upstream 쪽 — 이미 제거됨, #179). 목록에 없는 사이트의 iframe은 브라우저가 거부한다.
 - **같은 사이트 필수**: 체험 쿠키가 `SameSite=Strict`라 부모(`sandcorp.co.kr`)와 flow(`flow.sandcorp.co.kr`)의 eTLD+1이 같아야 iframe 안 체험이 동작한다. 다른 사이트 부모에선 `/api/try/…`가 401이다.
 - 「이 흐름으로 가입」과 그 밖의 바깥 링크는 새 탭(`target=_blank rel=noopener`)으로 열린다 — 새 탭은 일반(비임베드) 화면이고 같은 체험 쿠키를 쓴다. 세션이 아직 없으면(편집 전) 가입 링크는 `/admin-ui/try/signup?template=…`(`rel="noopener nofollow"`)이고, 이 페이지가 세션을 만들어 로그인으로 보낸다. 새 탭은 iframe과 sessionStorage가 달라 iframe 안의 미저장 위치 이동은 가입 사본에 실리지 않는다(첫 진짜 쓰기 뒤에는 세션이 있어 해당 없음).
