@@ -40,3 +40,20 @@ def test_session_without_user_message_has_empty_first_message(client, tenant_adm
     rows = client.get("/api/tenant/sessions/", **_auth(tenant_admin_token)).json()
 
     assert rows[0]["first_message"] == ""
+
+
+@pytest.mark.django_db
+def test_the_list_cuts_a_long_first_message_in_the_database(client, tenant_admin_token, tenant_with_key):
+    """첫 말 본문 전체를 끌어오지 않고 DB 가 앞부분만 준다(#597)."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    tenant, _ = tenant_with_key
+    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="long")
+    ChatMessage.objects.create(session=session, role=ChatMessage.ROLE_USER, content="가" * 50_000)
+
+    with CaptureQueriesContext(connection) as queries:
+        rows = client.get("/api/tenant/sessions/", **_auth(tenant_admin_token)).json()
+
+    assert rows[0]["first_message"] == "가" * 40
+    assert any("LEFT(" in q["sql"] and "chat_messages" in q["sql"] for q in queries.captured_queries)
