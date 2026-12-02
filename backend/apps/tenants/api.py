@@ -22,6 +22,7 @@ from apps.tenants import members as members_service, withdrawal
 from apps.tenants.config_rules import (
     APPROVAL_NEEDS_SECOND_ADMIN_CODE,
     deploy_approval_error,
+    deploy_approver_shortage,
     hours_changes_error,
     topic_scope_error,
 )
@@ -89,6 +90,8 @@ class TenantConfigOut(Schema):
     """기본 흐름 주소와 자기 목록이 없는 흐름을 붙일 수 있는 사이트(#248). 비면 어디서나."""
     require_identity_verification: bool
     deploy_requires_approval: bool = False
+    deploy_approver_shortage: bool = False
+    """승인 필요가 켜져 있는데 승인할 다른 관리자가 없다(#627) — 설정을 끄면 풀린다. 읽기 전용."""
     public_flow_view: bool = False
     topic_scope_enabled: bool
     scope_description: str
@@ -781,6 +784,7 @@ def _config_out(config):
         "embed_origins": config.embed_origins,
         "require_identity_verification": config.require_identity_verification,
         "deploy_requires_approval": config.deploy_requires_approval,
+        "deploy_approver_shortage": deploy_approver_shortage(config),
         "public_flow_view": config.public_flow_view,
         "topic_scope_enabled": config.topic_scope_enabled,
         "scope_description": config.scope_description,
@@ -934,11 +938,6 @@ def update_config(request, body: TenantConfigIn):
     if scope_error:
         return 400, {"detail": scope_error}
 
-    # 활성 관리자가 한 명뿐이면 「배포에 승인 필요」를 켜지 못한다 — 승인자가 영영 없는 막다른 길(#610).
-    approval_error = deploy_approval_error(config, body.deploy_requires_approval)
-    if approval_error:
-        return 409, {"detail": approval_error, "code": APPROVAL_NEEDS_SECOND_ADMIN_CODE}
-
     # 상담 시간(시간대·시간표·휴일) 형식은 저장 전에 본다 — 나쁜 값이 남으면 사람 넘김 판정이 어긋난다(#223).
     hours_problem = hours_changes_error(body.hitl_timezone, body.hitl_schedule, body.hitl_holidays)
     if hours_problem:
@@ -976,7 +975,13 @@ def update_config(request, body: TenantConfigIn):
     if body.ocr_api_key is not None and body.ocr_api_key != _KEY_MASK:
         config.ocr_api_key = encrypt_secret(body.ocr_api_key)
         touched.append("ocr_api_key")
-    config.save(update_fields=[*touched, "updated_at"])
+    # 활성 관리자가 한 명뿐이면 「배포에 승인 필요」를 켜지 못한다 — 승인자가 영영 없는 막다른 길(#610).
+    # 검사와 저장은 조직 잠금 하나 안에서 — 그 사이 관리자가 줄지 않게(#627).
+    with transaction.atomic():
+        approval_error = deploy_approval_error(config.tenant_id, body.deploy_requires_approval)
+        if approval_error:
+            return 409, {"detail": approval_error, "code": APPROVAL_NEEDS_SECOND_ADMIN_CODE}
+        config.save(update_fields=[*touched, "updated_at"])
     if embed_origins is not None:
         forget_tenant(config.tenant_id)
 

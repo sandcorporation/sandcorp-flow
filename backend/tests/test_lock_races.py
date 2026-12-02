@@ -26,7 +26,7 @@ def _admins_hit_each_other(tenant, call) -> list[int]:
     a = make_membership(tenant, "admin", name="가")
     b = make_membership(tenant, "admin", name="나")
     meet = Rendezvous(2)
-    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=Membership, dispatch_uid="race-457-admin")
+    pre_save.connect(lambda sender, instance, **kw: meet.arrive(), sender=Membership, dispatch_uid="race-457-admin", weak=False)
     try:
         def go(actor, target):
             return lambda: call(Client(raise_request_exception=False), member_token(actor), target.id).status_code

@@ -400,6 +400,11 @@
       },
       "DeployRequestOut": {
         "properties": {
+          "approver_shortage": {
+            "default": false,
+            "title": "Approver Shortage",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2387,6 +2392,11 @@
           "brand_name": {
             "title": "Brand Name",
             "type": "string"
+          },
+          "deploy_approver_shortage": {
+            "default": false,
+            "title": "Deploy Approver Shortage",
+            "type": "boolean"
           },
           "deploy_requires_approval": {
             "default": false,

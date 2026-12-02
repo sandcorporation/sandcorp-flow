@@ -638,7 +638,11 @@ def submit_deploy(
     _refuse_try_deploy(tenant_id)  # 배포 요청(승인 대기)도 만들지 않는다
     flow = get_flow(tenant_id, flow_id)
     if not deploy_requires_approval(flow):
-        return DeployOutcome(_apply_deploy(tenant_id, flow_id, number))
+        with transaction.atomic():
+            deployed = _apply_deploy(tenant_id, flow_id, number)
+            # 승인 필요를 끈 뒤 곧바로 배포하면 남은 대기 요청은 대체된다 — 「승인 대기」가 영영 남지 않게(#627).
+            DeployRequest.objects.filter(flow=deployed, status=DeployRequest.PENDING).update(status=DeployRequest.SUPERSEDED)
+        return DeployOutcome(deployed)
     version = get_version(tenant_id, flow_id, number)
     errors = unsupported_node_errors(version.graph)
     if errors:
@@ -648,6 +652,11 @@ def submit_deploy(
         DeployRequest.objects.filter(flow=flow, status=DeployRequest.PENDING).update(status=DeployRequest.SUPERSEDED)
         request = DeployRequest.objects.create(flow=flow, version=version, requested_by_id=requested_by_id)
     return DeployOutcome(flow, request)
+
+
+def approver_shortage(request: DeployRequest, admin_user_ids: frozenset[uuid.UUID]) -> bool:
+    """대기 요청을 승인할 사람이 없다 — 활성 관리자에서 요청자를 빼면 아무도 남지 않는다(#627, ``self_approval``)."""
+    return request.status == DeployRequest.PENDING and not admin_user_ids - {request.requested_by_id}
 
 
 def list_deploy_requests(tenant_id: uuid.UUID, status: str | None = None) -> list[DeployRequest]:

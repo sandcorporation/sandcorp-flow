@@ -29,7 +29,7 @@ from apps.flows.models import DeployRequest, Flow, FlowVersion
 from apps.flows.schema import JSON, NODE_CONFIG_MODELS
 from apps.flows.services import PatchOp
 from apps.tenants.auth import active_membership_for_token, member_or_tenant_key_auth
-from apps.tenants.members import member_label
+from apps.tenants.members import active_admin_user_ids, member_label
 from apps.tenants.models import Membership, Tenant
 from apps.tenants.permissions import FLOW_APPROVE, FLOW_DEPLOY, FLOW_EDIT, has_permission, require_permission
 
@@ -141,6 +141,8 @@ class DeployRequestOut(Schema):
     decided_at: datetime | None = None
     decision_note: str
     created_at: datetime
+    approver_shortage: bool = False
+    """대기 중인데 승인할 다른 관리자가 없다(#627) — 설정에서 「승인 필요」를 끄고 다시 배포한다."""
 
 
 class FlowDetailOut(Schema):
@@ -242,7 +244,12 @@ def _version_out(version: FlowVersion, deployed_id: uuid.UUID | None, viewer: Me
     }
 
 
-def _request_out(req: DeployRequest, viewer: Membership | Tenant | None) -> dict[str, object]:
+def _request_out(
+    req: DeployRequest, viewer: Membership | Tenant | None, admin_user_ids: frozenset[uuid.UUID] | None = None
+) -> dict[str, object]:
+    """``admin_user_ids`` 는 여러 줄을 낼 때 한 번만 읽어 넘긴다."""
+    if admin_user_ids is None:
+        admin_user_ids = active_admin_user_ids(req.flow.tenant_id)
     return {
         "id": str(req.id),
         "flow_id": str(req.flow_id),
@@ -255,6 +262,7 @@ def _request_out(req: DeployRequest, viewer: Membership | Tenant | None) -> dict
         "decided_at": req.decided_at,
         "decision_note": req.decision_note,
         "created_at": req.created_at,
+        "approver_shortage": services.approver_shortage(req, admin_user_ids),
     }
 
 
@@ -454,7 +462,8 @@ def deploy_request_rows(tenant_id: uuid.UUID, viewer: Membership | Tenant, statu
     """테넌트의 배포 요청(최신순). 배포 요청 화면 API와 MCP `list_deploy_requests`가 같이 쓴다."""
     ids = [r.pk for r in services.list_deploy_requests(tenant_id, status=status)]
     reqs = DeployRequest.objects.select_related("flow", "version", "requested_by", "decided_by").filter(pk__in=ids)
-    return [_request_out(r, viewer) for r in reqs.order_by("-created_at")]
+    admins = active_admin_user_ids(tenant_id)
+    return [_request_out(r, viewer, admins) for r in reqs.order_by("-created_at")]
 
 
 def _decide(request, request_id: str, body: DecisionIn, *, approve: bool) -> dict[str, object]:
