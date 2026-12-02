@@ -109,8 +109,7 @@ html, body { margin: 0; background: var(--color-canvas); }
 /* 기능: 카드 대신 hairline 격자 */
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 24px; border-top: 1px solid var(--color-line); border-left: 1px solid var(--color-line); }
 .cell { padding: 20px; border-right: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line); }
-.cell .code { font-family: var(--flow-font-mono); font-size: 12px; color: var(--color-muted); }
-.cell h3 { margin: 6px 0 8px; color: var(--color-ink); font-size: 17px; }
+.cell h3 { margin: 0 0 8px; color: var(--color-ink); font-size: 17px; }
 .cell p { margin: 0; font-size: 14.5px; }
 
 /* 링크 줄 */
@@ -162,3 +161,6 @@ html, body { margin: 0; background: var(--color-canvas); }
 }
 .footer-madeby { margin-top: 6px; font-size: 12px; }
 .footer-madeby a { color: var(--color-muted); }
+
+/* 손님이 보는 챗봇 그림 — 좁은 화면에서도 가로로 넘치지 않는다(#510). */
+.widget-shot { display: block; width: 100%; max-width: 320px; height: auto; }
