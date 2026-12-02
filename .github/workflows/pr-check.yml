@@ -25,6 +25,9 @@ jobs:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
     steps:
       - name: exp/ 갈래 PR 차단
         if: github.event_name == 'pull_request'
@@ -38,6 +41,9 @@ jobs:
         with:
           persist-credentials: false
       - run: CHECK_ONLY=lint bash scripts/ci/check.sh
+        env:
+          GH_TOKEN: ${{ github.token }}  # 이 저장소 이슈를 읽기만 한다 — 저장소 secret 이 아니다
+          WAIVER_ISSUES: require
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck

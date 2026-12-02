@@ -35,7 +35,9 @@ trap 'exit 130' INT TERM
 # admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령
 node_run() {
   # macos(bsdtar)는 확장 속성을 ._<파일> 로 끼워 넣어 vitest 가 그것까지 시험 파일로 읽는다 — COPYFILE_DISABLE·._* 제외.
-  COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json \
+  # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도 넣는다.
+  extra=(); [ "$1" = admin ] && extra=(widget/src)
+  COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
     | docker run -i --rm node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
         && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --no-audit --no-fund --loglevel=error && $2"
 }
@@ -55,6 +57,8 @@ if want lint; then
   bash scripts/test-compose-project.sh
   bash scripts/ci/promote_test.sh
   bash scripts/ci/test-migrate-guard-copy.sh
+  bash scripts/ci/test-check-waiver-issues.sh
+  bash scripts/ci/check-waiver-issues.sh  # 미뤄 둔 면제가 기대는 이슈가 닫혔으면 실패(#515) — Actions 에서는 WAIVER_ISSUES=require
   bash scripts/ci/test-actions-only-pipeline.sh
   lap ①
 fi
