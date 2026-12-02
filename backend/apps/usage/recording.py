@@ -3,10 +3,22 @@
 record_usage가 TokenUsage 일 버킷 행을 원자적 upsert로 증분한다(ON CONFLICT, GraphStore 패턴).
 동시 호출에도 손실 없이 누적된다. 호출 상세는 Langfuse가, 이 집계는 인앱 뷰가 쓴다.
 """
+import datetime as dt
+from zoneinfo import ZoneInfo
+
 from django.db import connection
+from django.utils import timezone
 
 from .context import LLMCall, note_call
 from .pricing import cost_usd
+
+# 사용량의 하루는 서비스 표준 시간대(한국)의 하루다 — UTC 날짜로 자르면 한국 오전 9시 전 대화가 어제로 나온다(#596).
+USAGE_TIMEZONE = ZoneInfo("Asia/Seoul")
+
+
+def usage_today(now: dt.datetime | None = None) -> dt.date:
+    """사용량 일 버킷의 오늘 — `USAGE_TIMEZONE` 의 날짜."""
+    return (now or timezone.now()).astimezone(USAGE_TIMEZONE).date()
 
 
 def record_usage(tenant_id, call_type: str, model: str,
@@ -23,7 +35,7 @@ def record_usage(tenant_id, call_type: str, model: str,
             INSERT INTO token_usage
                 (tenant_id, call_type, model, date,
                  input_tokens, output_tokens, total_tokens, request_count, cost_usd, unpriced_requests)
-            VALUES (%s, %s, %s, CURRENT_DATE, %s, %s, %s, 1, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s)
             ON CONFLICT (tenant_id, call_type, model, date) DO UPDATE SET
                 input_tokens  = token_usage.input_tokens  + EXCLUDED.input_tokens,
                 output_tokens = token_usage.output_tokens + EXCLUDED.output_tokens,
@@ -32,7 +44,7 @@ def record_usage(tenant_id, call_type: str, model: str,
                 cost_usd      = token_usage.cost_usd      + EXCLUDED.cost_usd,
                 unpriced_requests = token_usage.unpriced_requests + EXCLUDED.unpriced_requests
             """,
-            [str(tenant_id), call_type, model, input_tokens, output_tokens, total, cost, unpriced],
+            [str(tenant_id), call_type, model, usage_today(), input_tokens, output_tokens, total, cost, unpriced],
         )
 
 

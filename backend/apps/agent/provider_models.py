@@ -128,7 +128,7 @@ def validate_provider(kind: str, type: str, base_url: str, api_key: str, model: 
                 )
                 r.raise_for_status()
         except HttpClientError as e:
-            raise _failure("임베딩 Provider 검증 실패", e) from e
+            raise _failure("임베딩 공급자 검증 실패", e) from e
         if tenant_id:
             try:
                 body = r.json()

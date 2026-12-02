@@ -88,6 +88,16 @@ def admit_turn(config: TenantConfig) -> bool:
     return updated == 1
 
 
+def refund_turn(config: TenantConfig) -> None:
+    """``admit_turn`` 이 차감한 한 턴을 돌려준다 — 답이 하나도 나가지 않고 오류로 멈춘 시험 대화는 무료 몫에서 빼지 않는다(#599).
+
+    차감한 턴만 돌려준다: 같은 조건(플랫폼 키 경로)일 때만이다. 한 턴에 한 번만 부르는 것은 부르는 쪽 몫이다.
+    """
+    if not uses_platform_key(config) or not platform_key_ready():
+        return
+    Tenant.objects.filter(pk=config.tenant_id).update(trial_turns_remaining=F("trial_turns_remaining") + 1)
+
+
 def platform_llm(model: str | None = None) -> LLMProvider:
     from apps.agent.providers import PROVIDER_OPENAI, LLMProvider
 

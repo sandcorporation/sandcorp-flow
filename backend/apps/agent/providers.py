@@ -84,7 +84,7 @@ def _provider_from_config(config, model: str) -> LLMProvider:
             type="", model=model,
             base_url=settings.OPEN_ROUTER_BASE_URL, api_key=settings.OPEN_ROUTER_API_KEY,
         )
-    raise ValueError("LLM Provider가 설정되지 않았습니다 (프로덕션은 Tenant 설정 필수)")
+    raise ValueError("AI 모델 공급자가 설정되지 않았습니다. 조직 설정에서 지정해 주세요.")
 
 
 def _platform_trial_llm(config, *, require_turns: bool) -> LLMProvider | None:
@@ -173,4 +173,4 @@ def embedding_provider(config) -> EmbeddingProvider:
             type="", base_url=f"{settings.OLLAMA_BASE_URL}/v1",
             model=settings.OLLAMA_EMBED_MODEL, dim=1024, api_key="ollama",
         )
-    raise ValueError("Embedding Provider가 설정되지 않았습니다 (프로덕션은 Tenant 설정 필수)")
+    raise ValueError("임베딩 공급자가 설정되지 않았습니다. 조직 설정에서 지정해 주세요.")

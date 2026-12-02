@@ -100,7 +100,7 @@ def _preview(token: str, arguments: dict[str, object], tool: str = TOOL) -> JSON
 
 def _error_code(body: dict) -> str:
     assert body["result"]["isError"] is True, body
-    return tool_text(body).split(":", 1)[0]
+    return body["result"]["structuredContent"]["error"]
 
 
 # ── 정상 흐름 ──────────────────────────────────────────────────────────────

@@ -323,7 +323,8 @@ class GraphStore:
             cur.execute(
                 "SELECT mention_id, name, entity_type, description, source_document_id FROM kg_mention "
                 "WHERE tenant_id=%s AND (position(lower(%s) in lower(name))>0 "
-                f"OR position(lower(%s) in lower(coalesce(description,'')))>0){doc_sql}",
+                f"OR position(lower(%s) in lower(coalesce(description,'')))>0){doc_sql} "
+                "ORDER BY name, mention_id",  # 순서를 정해 둔다 — 판단 기록 순위·가짜 LLM 의 조각 순서가 힙 순서에 기대지 않게(#595)
                 [self.tenant_id, term, term, *doc_args],
             )
             for r in cur.fetchall():

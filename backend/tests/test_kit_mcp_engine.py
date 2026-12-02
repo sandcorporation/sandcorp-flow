@@ -26,6 +26,7 @@ from apps.mcp.kit_bridge import FlowCallAudit, resolve_principal
 from apps.tenants.models import Membership, User
 from authkit_fakes import MEMBER_SUB, FixedClock, Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·툴 픽스처
+    error_code,
     MCP_METADATA,
     admin_read_tool,
     boom_tool,
@@ -213,7 +214,7 @@ def test_unknown_sub(signer: Signer) -> None:  # noqa: F811
     assert json.loads(tool_text(call(token, "list_tenants"))) == {"tenants": []}
     refused = call(token, "list_flows")
     assert refused["result"]["isError"] is True
-    assert tool_text(refused).startswith("no_membership:")
+    assert error_code(refused) == "no_membership"
     assert User.objects.count() == 0
 
 
@@ -384,7 +385,7 @@ def test_token_is_validated_once_per_request(signer: Signer, clock: FixedClock, 
         response = post(rpc("ping"), bad)
         assert response.status_code == 401
         assert response.headers["WWW-Authenticate"] == f'{MCP_METADATA}, error="invalid_token"'
-        assert response.json() == {"error": "unauthorized"}
+        assert response.json()["error"]["data"] == {"error": "unauthorized"}
 
 
 # ── 동시성·연결(ASGI 직접 구동 — 요청마다 자기 스레드 문맥) ───────────────────────────────

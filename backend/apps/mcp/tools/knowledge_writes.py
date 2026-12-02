@@ -96,7 +96,7 @@ async def _preview_add_url(ctx: ToolContext, args: AddUrlArgs) -> JSONObject:
         return {
             "url": url,
             "already_registered": Document.objects.filter(tenant_id=tenant_id, source_url=url).exists(),
-            "cost": "가져오기·임베딩 비용 발생",
+            "cost": "가져오기·색인 비용 발생",
             "note": "미리보기에서는 주소를 가져오지 않았습니다. 확정하면 문서로 등록하고 가져오기를 큐에 넣습니다.",
         }
 
@@ -105,8 +105,8 @@ async def _preview_add_url(ctx: ToolContext, args: AddUrlArgs) -> JSONObject:
 
 @register(
     "add_document_url",
-    "웹 주소 한 개를 지식 문서로 등록하고 가져오기·임베딩을 시작한다(재귀 크롤 아님; 권한 비트 없음, Member도). "
-    "미리보기는 주소와 「가져오기·임베딩 비용 발생」(이미 같은 주소가 있으면 already_registered). 미리보기에서는 주소를 가져오지 않는다. "
+    "웹 주소 한 개를 지식 문서로 등록하고 가져오기·색인을 시작한다(재귀 크롤 아님; 팀원도 쓸 수 있다). "
+    "미리보기는 주소와 「가져오기·색인 비용 발생」(이미 같은 주소가 있으면 already_registered). 미리보기에서는 주소를 가져오지 않는다. "
     "응답은 접수된 문서 {id,name,status}와 확인 방법. 인자: url. 실패: url_not_allowed(스킴·사설 IP 등)·try_restricted.",
     AddUrlArgs,
     scope="flow.write",
@@ -139,7 +139,7 @@ async def _preview_refetch(ctx: ToolContext, args: DocumentArgs) -> JSONObject:
             "source_url": doc.source_url,
             "last_collected_at": doc.updated_at.isoformat(),
             "status": doc.status,
-            "effect": "기존 그래프 기여분을 지우고 같은 주소를 다시 가져와 교체한다(임베딩 비용 발생)",
+            "effect": "기존 그래프 기여분을 지우고 같은 주소를 다시 가져와 교체한다(색인 비용 발생)",
         }
 
     return await sync_to_async(load)()
@@ -147,7 +147,7 @@ async def _preview_refetch(ctx: ToolContext, args: DocumentArgs) -> JSONObject:
 
 @register(
     "refetch_document",
-    "URL 문서를 다시 가져온다: 기존 그래프 기여분을 지우고 다시 인제스션(교체). 권한 비트 없음(Member도). "
+    "URL 문서를 다시 가져온다: 기존 그래프 기여분을 지우고 다시 색인(교체). 팀원도 쓸 수 있다. "
     "미리보기는 문서 이름·출처 URL·마지막 수집 시각(updated_at). 인자: document_id. 실패: document_not_found·not_url_document.",
     DocumentArgs,
     scope="flow.write",

@@ -228,7 +228,13 @@ def forget_user(iss: str, sub: str) -> bool:
     대표(`acct="owner"`)는 지우지 않는다(Operator가 함께 사라진다). 지운 게 있으면 True.
     마지막 Admin이 떠난 Tenant는 TENANT_KEY로 Admin 초대 링크를 다시 발급해 복구한다(ADR-0025 D).
     """
-    deleted, _ = User.objects.filter(iss=iss, sub=sub, acct=User.Acct.MEMBER).delete()
+    from apps.tenants.trial_history import remember_withdrawal
+
+    with transaction.atomic():
+        users = list(User.objects.filter(iss=iss, sub=sub, acct=User.Acct.MEMBER))
+        for user in users:
+            remember_withdrawal(user)  # 무료 대화를 받은 계정이면 이메일 해시를 이력으로 남긴다(#600)
+        deleted, _ = User.objects.filter(pk__in=[u.pk for u in users]).delete()
     return deleted > 0
 
 

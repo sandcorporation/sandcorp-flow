@@ -15,6 +15,7 @@ from apps.mcp import registry
 from apps.mcp.registry import JSONObject, ToolContext
 from apps.tenants.models import Membership
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write_tool은 픽스처
+    error_code,
     API,
     MCP,
     MCP_METADATA,
@@ -277,7 +278,7 @@ def test_no_membership_is_a_tool_error(signer: Signer, write_tool: str) -> None:
     body = call(mcp_token(signer), write_tool)
 
     assert body["result"]["isError"] is True
-    assert "no_membership" in tool_text(body)
+    assert error_code(body) == "no_membership"
 
 
 @pytest.mark.django_db
@@ -298,7 +299,7 @@ def test_two_memberships_require_tenant(signer: Signer, write_tool: str) -> None
     chosen = call(mcp_token(signer), write_tool, {"tenant": "BETA"})
 
     assert missing["result"]["isError"] is True
-    assert "tenant_required" in tool_text(missing) and "acme" in tool_text(missing)
+    assert error_code(missing) == "tenant_required" and "acme" in tool_text(missing)
     assert chosen["result"]["structuredContent"]["tenant"] == "beta"
 
 
@@ -310,7 +311,7 @@ def test_someone_elses_tenant_is_not_found(signer: Signer, write_tool: str) -> N
     body = call(mcp_token(signer), write_tool, {"tenant": "other"})
 
     assert body["result"]["isError"] is True
-    assert "tenant_not_found" in tool_text(body)
+    assert error_code(body) == "tenant_not_found"
 
 
 @pytest.mark.django_db
@@ -327,7 +328,7 @@ def test_slugless_tenant_can_be_chosen_by_id(signer: Signer, write_tool: str) ->
     assert by_id["result"]["isError"] is False
     assert by_id["result"]["structuredContent"] == {"tenant": None, "text": "hi"}
     assert by_slug["result"]["structuredContent"]["tenant"] == "acme"
-    assert "tenant_required" in tool_text(missing) and str(noslug.id) in tool_text(missing)
+    assert error_code(missing) == "tenant_required" and str(noslug.id) in tool_text(missing)
 
 
 @pytest.mark.django_db
@@ -339,7 +340,7 @@ def test_someone_elses_tenant_id_is_not_found(signer: Signer, write_tool: str) -
     body = call(mcp_token(signer), write_tool, {"tenant": str(other.id)})
 
     assert body["result"]["isError"] is True
-    assert "tenant_not_found" in tool_text(body)
+    assert error_code(body) == "tenant_not_found"
 
 
 @pytest.mark.django_db
@@ -350,7 +351,7 @@ def test_inactive_membership_and_tenant_are_not_usable(signer: Signer, write_too
     for slug in ("gone", "paused"):
         body = call(mcp_token(signer), write_tool, {"tenant": slug})
         assert body["result"]["isError"] is True
-        assert "no_membership" in tool_text(body)
+        assert error_code(body) == "no_membership"
 
 
 @pytest.mark.django_db
@@ -380,7 +381,7 @@ def test_owner_without_membership_has_none(signer: Signer, write_tool: str) -> N
     body = call(owner_token(signer), write_tool, {"tenant": "acme"})
 
     assert body["result"]["isError"] is True
-    assert "no_membership" in tool_text(body)
+    assert error_code(body) == "no_membership"
 
 
 # ── 역할 판정 ──────────────────────────────────────────────────────────────
@@ -393,7 +394,7 @@ def test_member_role_cannot_use_write_tool_even_with_flow_write(signer: Signer, 
     body = call(mcp_token(signer, scope="flow.read flow.write"), write_tool)
 
     assert body["result"]["isError"] is True
-    assert "admin_required" in tool_text(body)
+    assert error_code(body) == "admin_required"
 
 
 @pytest.mark.django_db

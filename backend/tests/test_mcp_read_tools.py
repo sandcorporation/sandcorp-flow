@@ -18,6 +18,7 @@ from apps.rag.graph_store import GraphStore
 from apps.rag.models import Document
 from apps.tenants.models import Membership
 from mcp_helpers import (
+    error_code,
     invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
@@ -351,10 +352,10 @@ def test_get_session_refuses_other_tenant_and_test_sessions(signer: Signer) -> N
     tester = session(mine, is_test=True)
     token = readonly_token(signer)
 
-    assert "session_not_found" in err(call(token, "get_session", {"session_id": str(stranger.id)}))
-    assert "session_not_found" in err(call(token, "get_session", {"session_id": str(tester.id)}))
-    assert "session_not_found" in err(call(token, "get_session", {"session_id": str(uuid.uuid4())}))
-    assert "session_not_found" in err(call(token, "get_session", {"session_id": "not-a-uuid"}))
+    assert error_code(call(token, "get_session", {"session_id": str(stranger.id)})) == "session_not_found"
+    assert error_code(call(token, "get_session", {"session_id": str(tester.id)})) == "session_not_found"
+    assert error_code(call(token, "get_session", {"session_id": str(uuid.uuid4())})) == "session_not_found"
+    assert error_code(call(token, "get_session", {"session_id": "not-a-uuid"})) == "session_not_found"
 
 
 # ── 공통: flow.read만으로 동작, 테넌트 인자 ───────────────────────────────────

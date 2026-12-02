@@ -24,8 +24,8 @@ class OCRNotConfiguredError(ValueError):
 
 
 OCR_NOT_CONFIGURED_MESSAGE = (
-    "OCR Provider가 설정되지 않았습니다. 이미지·스캔 PDF를 올리려면 "
-    "테넌트 설정에서 OCR(Vision) Provider를 지정하세요."
+    "이미지 읽기 공급자가 설정되지 않았습니다. 이미지·스캔 PDF를 올리려면 "
+    "조직 설정에서 이미지 읽기 공급자를 지정해 주세요."
 )
 
 

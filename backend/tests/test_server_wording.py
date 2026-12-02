@@ -74,3 +74,37 @@ def test_new_tenant_default_instruction_is_korean():
 
     assert HANGUL.search(config.system_prompt)
     assert "You are" not in config.system_prompt
+
+
+# ── #594: 관리자에게 보이는 서버 문구 ─────────────────────────────────────────────────
+
+
+def test_admin_visible_server_messages_do_not_say_provider():
+    from apps.rag.ocr import OCR_NOT_CONFIGURED_MESSAGE
+
+    assert "Provider" not in OCR_NOT_CONFIGURED_MESSAGE
+    assert "이미지 읽기 공급자" in OCR_NOT_CONFIGURED_MESSAGE
+
+
+def test_unset_ai_model_supplier_is_reported_in_korean_without_provider(settings):
+    from types import SimpleNamespace
+
+    from apps.agent.providers import _provider_from_config
+
+    settings.PLATFORM_DEFAULT_PROVIDERS_ENABLED = False
+    with pytest.raises(ValueError) as caught:
+        _provider_from_config(SimpleNamespace(llm_provider_type=""), "model-x")
+
+    assert "Provider" not in str(caught.value) and "AI 모델 공급자" in str(caught.value)
+
+
+def test_allowed_domain_and_slug_messages_share_one_polite_register():
+    from apps.core.safe_http import normalize_allow_pattern
+    from apps.tenants.onboarding import REJECT_MESSAGES
+
+    with pytest.raises(ValueError) as caught:
+        normalize_allow_pattern("https://not a host")
+    assert str(caught.value).startswith("허용 도메인 형식이 아닙니다")
+    assert REJECT_MESSAGES["slug_taken"] == "이미 사용 중인 주소입니다."
+    for message in REJECT_MESSAGES.values():
+        assert not message.rstrip(".").endswith(("예요", "어요", "아요", "해요")), message

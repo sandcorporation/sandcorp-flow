@@ -106,7 +106,7 @@ def _run_bridged(tool: Tool):
             output = await (run_two_step(tool, flow_ctx, args, context.confirm_token) if tool.confirm else tool.handler(flow_ctx, args))
         except ToolError as exc:
             outcome.code = exc.code
-            raise KitError(f"{exc.code}: {exc.message}", code=exc.code) from exc
+            raise KitError(exc.message, code=exc.code) from exc  # 사람 글에는 코드 접두를 붙이지 않는다 — 코드는 structuredContent.error(#594)
         except Exception:
             outcome.code = McpAuditEvent.INTERNAL  # 키트가 로그를 남기고 internal_error 로 답한다(D15)
             raise

@@ -14,6 +14,7 @@ from apps.flows import services
 from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership
 from mcp_helpers import (
+    error_code,
     invalid_fields,  # noqa: F401 — 픽스처
     call,
     clock,
@@ -205,12 +206,12 @@ def test_restore_flow_is_two_step_and_brings_the_flow_back(signer: Signer) -> No
 def test_restore_flow_unknown_flow_and_name_clash_and_member(signer: Signer) -> None:
     tenant = tenant_as(Membership.ROLE_ADMIN)
     token = mcp_token(signer)
-    assert "flow_not_found" in err(call(token, "restore_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"}))
+    assert error_code(call(token, "restore_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"})) == "flow_not_found"
 
     flow = archived_flow(tenant, "중복")
     services.create_flow(tenant.id, "중복")
     preview = ok(call(token, "restore_flow", {"flow_id": str(flow.id)}))
-    assert "duplicate_name" in err(call(token, "restore_flow", {"flow_id": str(flow.id), "confirm_token": preview["confirm_token"]}))
+    assert error_code(call(token, "restore_flow", {"flow_id": str(flow.id), "confirm_token": preview["confirm_token"]})) == "duplicate_name"
 
 
 @pytest.mark.django_db
@@ -218,7 +219,7 @@ def test_member_cannot_restore(signer: Signer) -> None:
     tenant = tenant_as(Membership.ROLE_MEMBER)
     flow = archived_flow(tenant)
 
-    assert "admin_required" in err(call(mcp_token(signer), "restore_flow", {"flow_id": str(flow.id)}))
+    assert error_code(call(mcp_token(signer), "restore_flow", {"flow_id": str(flow.id)})) == "admin_required"
     assert services.Flow.objects.get(pk=flow.pk).archived_at is not None
 
 
@@ -287,7 +288,7 @@ def test_preview_effect_lines_name_the_consequence(signer: Signer) -> None:
 def test_member_cannot_toggle(signer: Signer, tool: str, field: str) -> None:
     tenant = tenant_as(Membership.ROLE_MEMBER)
 
-    assert "admin_required" in err(call(mcp_token(signer, scope=ADMIN_SCOPES), tool, {"enabled": True}))
+    assert error_code(call(mcp_token(signer, scope=ADMIN_SCOPES), tool, {"enabled": True})) == "admin_required"
     assert getattr(config_of(tenant), field) is False
 
 

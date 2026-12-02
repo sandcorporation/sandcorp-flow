@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import pytest
-from mcp_helpers import call, clock, flow_validator, mcp_token, member_of, make_tenant, signer, tool_text  # noqa: F401
+from mcp_helpers import call, clock, flow_validator, mcp_token, member_of, make_tenant, signer, tool_text, error_code  # noqa: F401
 from authkit_fakes import Signer
 
 from apps.flows import services
@@ -209,7 +209,7 @@ def test_deploy_request_list_is_judged_the_same_over_http_and_mcp(client, signer
         assert [r["id"] for r in ok(mcp)["deploy_requests"]] == [r["id"] for r in http.json()]
     else:
         assert http.status_code == 403
-        assert mcp["result"]["isError"] and "admin_required" in tool_text(mcp)
+        assert mcp["result"]["isError"] and error_code(mcp) == "admin_required"
 
 
 # ── 본인 판정은 사람 id 로(#421) ─────────────────────────────────────────────

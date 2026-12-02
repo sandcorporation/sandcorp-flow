@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets as pysecrets
 import uuid
 from datetime import date
@@ -25,6 +26,7 @@ from apps.tenants.models import Membership, Tenant
 from apps.usage.models import TokenUsage
 from authkit_fakes import Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     call,
     clock,
     flow_validator,
@@ -157,8 +159,11 @@ def assert_tool_error(body: dict, what: str) -> str:
     """도구 오류 — `content`의 `코드: 문구`와 `structuredContent`(키트 `tool_result`)가 같은 코드를 말한다. 코드를 돌려준다."""
     result = body["result"]
     assert result["isError"] is True, what
-    code, _, _ = result["content"][0]["text"].partition(":")
-    assert result["structuredContent"] == {"error": code, "message": result["content"][0]["text"], "fields": {}}, what
+    text = result["content"][0]["text"]
+    code = result["structuredContent"]["error"]
+    # 사람이 읽는 글에는 코드 접두가 없다 — 코드는 structuredContent.error 에만(#594)
+    assert result["structuredContent"] == {"error": code, "message": text, "fields": {}}, what
+    assert not text.startswith(f"{code}:") and re.search(r"[가-힣]", text), what
     return code
 
 
@@ -192,9 +197,9 @@ def test_tenant_arg_resolution(world: World) -> None:
     make_tenant("stranger")  # 멤버십 없음
     token = world.read_token
 
-    assert tool_text(call(token, "list_flows")).startswith("tenant_required")
-    assert tool_text(call(token, "list_flows", {"tenant": "stranger"})).startswith("tenant_not_found")
-    assert tool_text(call(token, "list_flows", {"tenant": "nope"})).startswith("tenant_not_found")
+    assert error_code(call(token, "list_flows")) == "tenant_required"
+    assert error_code(call(token, "list_flows", {"tenant": "stranger"})) == "tenant_not_found"
+    assert error_code(call(token, "list_flows", {"tenant": "nope"})) == "tenant_not_found"
     assert world.ok(call(token, "list_flows", {"tenant": "beta"}))["flows"] == []
     assert [f["name"] for f in world.ok(call(token, "list_flows", {"tenant": "acme"}))["flows"]] == ["상담"]
     assert world.ok(call(token, "list_documents", {"tenant": "acme"}))

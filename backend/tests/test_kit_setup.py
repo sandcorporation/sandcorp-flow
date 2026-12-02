@@ -173,5 +173,6 @@ def test_kit_core_migration_creates_global_ops_row() -> None:
         rows = list(OpsSettings.objects.values_list("scope_key", "values", "version"))
         assert rows == [("*", {}, 0)]
     finally:
-        MigrationExecutor(connection).loader.build_graph()
-        call_command("migrate", verbosity=0)
+        # 이 앱만 끝까지 되돌린다 — 전체 migrate 는 모든 앱의 계획·post_migrate 를 다시 돌려 마이그레이션이 늘수록 시험이 느려진다
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes("kit_core"))
