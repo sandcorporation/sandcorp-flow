@@ -14,5 +14,5 @@ INSTRUCTIONS = (
     "사이트에 붙이기: 흐름마다 키 주소 /chatbot/<slug>/<embed_key>/가 있고(list_flows·get_flow의 embed_path), 기본 흐름은 /chatbot/<slug>/가 돈다. "
     "set_flow_embed(켬/끔·흐름 허용 사이트)·set_default_flow·set_embed_origins(조직 허용 사이트)는 관리자·flow.deploy·2단계다. "
     "허용 사이트는 붙이기 통제이지 접근 통제가 아니다(주소를 직접 열거나 API를 부르는 것은 막지 않는다).\n"
-    "비밀 값·API 키·Provider·알림 주소·초대 링크는 다루지 않는다. 쓰기 호출은 모두 감사 로그에 남는다."
+    "비밀 값·API 키·AI 모델 공급자·알림 주소·초대 링크는 다루지 않는다. 쓰기 호출은 모두 감사 로그에 남는다."
 )

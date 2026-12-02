@@ -421,3 +421,44 @@ async def test_failed_classify_without_handoff_still_says_the_classify_failed(te
     result = await services.run_test_turn(tenant.id, flow.id, "안녕하세요")
 
     assert not result.handoff and result.note == CLASSIFY_FAILED_NOTE
+
+
+def _failed_classify_then_message_only_handoff_graph() -> JSON:
+    """실패한 분류 → 방문자 말만 보는 조건 → 사람 넘김. 분류가 성공했어도 같은 갈래라 실패는 넘김의 원인이 아니다."""
+    graph = _failed_classify_then_ai_handoff_graph()
+    route = next(n for n in graph["nodes"] if n["id"] == "route")
+    route["config"] = {"branches": [{"name": "사람", "when": "'환불' in user_message"}]}
+    return graph
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_handoff_chosen_by_the_visitors_words_is_not_blamed_on_the_failed_classify(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "말로 넘김", _failed_classify_then_message_only_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "환불해 주세요")
+
+    assert [t["node_id"] for t in result.trace] == ["s", "classify", "route", "direct"]
+    assert result.note.endswith(CLASSIFY_FAILED_NOTE) and CLASSIFY_FAILED_HANDOFF_NOTE not in result.note
+
+
+@pytest.mark.parametrize("when, expected", [
+    ("label == '사람요청'", None),
+    ("confidence < 0.5", None),
+    ("fields.order_no == None", None),
+    ("'환불' in user_message", True),
+    ("'환불' in user_message or confidence < 0.5", True),   # 말만으로 이미 참
+    ("'환불' in user_message and confidence < 0.5", None),  # 확신도에 달렸다
+    ("'배송' in user_message and label == 'x'", False),
+    ("not (label == 'x')", None),
+    ("not ('배송' in user_message)", True),
+])
+def test_evaluating_without_the_classify_result_says_undecided_only_when_it_matters(when, expected):
+    from apps.flows.expr import compile_when
+
+    scope = {"label": None, "confidence": 0.0, "fields": {}, "user_message": "환불해 주세요"}
+    assert compile_when(when).evaluate_without(frozenset({"label", "confidence", "fields"}), scope) is expected

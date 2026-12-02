@@ -4,8 +4,14 @@
 HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 않는다.
 
 판정 규칙:
-- 마지막 사용자(role=user) 메시지에 인간 상담원 키워드('상담원')가 있으면 needs_hitl=true.
-- system 프롬프트는 판정에서 제외(상담원 안내문이 포함될 수 있으므로).
+- **방문자가 한 말**에 사람 연결 낱말(``상담원``·``사람``·``직원``, ``FAKE_LLM_HITL_KEYWORD`` 에 쉼표로 덮는다)이 있으면 needs_hitl=true.
+  스키마에 ``needs_hitl`` 칸이 없으면(사람 넘김을 쓸 수 없는 단계) 넘기지 않고 평소처럼 답한다.
+- 방문자가 한 말 = 마지막 user 메시지에서 서버가 앞에 붙인 것(운영 안내·비신뢰 데이터 구역)을 뺀 글. system 프롬프트와 지식 조각은
+  판정에서 제외한다(상담원 안내문·「직원」이 든 문서가 포함될 수 있으므로).
+- 답: 프롬프트에 ``### Knowledge Base`` 구역이 있으면 첫 지식 조각의 첫 문장(앞 ``SNIPPET_CHARS``자)을 넣어 답한다. 문서 이름만 든
+  대표 조각(``Source document:``)과 관계 줄(``A —설명→ B``)은 건너뛴다. 구역이 없으면 고정 답(위젯 환영 인사와 다른 문장).
+- 지식 그래프 추출(``GraphExtraction``): 고정 Entity 둘에 더해 문서 글의 문장(앞 ``FACT_LIMIT``개)을 그대로 Entity 이름으로 낸다 —
+  지식 검색이 올린 문서의 문장을 조각으로 돌려주게 된다(#565).
 
 시험용 마커(마지막 사용자 메시지 안, #239):
 - ``[[delay:N]]`` — 응답 전에 N초(최대 10) 기다린다. 시험 대화 노드 이벤트가 턴 도중에 실시간으로 나가는지
@@ -15,12 +21,12 @@ HITL/chat 단언을 결정적으로 만든다. 절대 외부 호출을 하지 �
 의도 분류(``ClassifyResult``, #513): 요청 system 의 「## 분류 라벨」·「## 추출 필드」를 읽어 결정적으로 고른다. 분류 대상은 user 메시지의
 「## 분류·추출할 마지막 방문자 메시지」 블록이다(앞선 대화는 보지 않는다). 확신도는 0.9.
 - ``[[label:이름]]`` 마커가 있고 그 이름이 라벨 목록에 있으면 그 라벨.
-- 말에 「상담원」이 있으면 「사람」이 든 라벨(``FAKE_LLM_HITL_KEYWORD`` 로 바꾼다).
+- 말에 사람 연결 낱말(위 목록)이 있으면 「사람」이 든 라벨.
 - 말에 라벨 이름 낱말 규칙(``_LABEL_WORDS``: 「문의 방법」→문의방법, 「레벨테스트」→레벨테스트)이 있으면 그 이름이 든 라벨.
 - 말에 4~12자리 숫자가 있으면 「주문」이 든 라벨.
 - 그 밖에는 「기타」가 든 라벨 → 없으면 사람·주문이 든 라벨이 아닌 마지막 라벨 → 없으면 첫 라벨. 해당 라벨이 없으면 다음 규칙으로 넘어간다.
 - 「## 추출 필드」: number 필드는 말 속 첫 숫자(없으면 null). string 필드는 말 속 4~12자리 숫자를 문자열로 채운다 — 이름·설명에
-  「번호」·「no」·「number」가 든 필드가 먼저고, 그런 필드가 없으면 첫 string 필드 하나만. 숫자가 없으면 null. 나머지는 null.
+  「번호」·「no」·「number」가 든 필드가 먼저고, 그런 필드가 없으면 첫 string 필드 하나만. 숫자가 없으면 null. boolean 등 나머지는 null.
 
 임베딩(#260): ``POST /v1/embeddings``(OpenAI 호환)와 ``GET /api/tags``(ollama 모델 목록 흉내)도 준다.
 - 벡터는 입력 글에서만 정해진다(같은 글 → 같은 1024차원 L2 정규화 벡터). 낱말·글자 2-gram을 해시해 주머니 모양으로 더하므로
@@ -40,15 +46,59 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HUMAN_AGENT_KEYWORD = os.environ.get("FAKE_LLM_HITL_KEYWORD", "상담원")
-NORMAL_REPLY = os.environ.get(
-    "FAKE_LLM_NORMAL_REPLY", "안녕하세요! 무엇을 도와드릴까요?"
+HUMAN_AGENT_KEYWORDS = tuple(
+    k.strip() for k in os.environ.get("FAKE_LLM_HITL_KEYWORD", "상담원,사람,직원").split(",") if k.strip()
 )
+NORMAL_REPLY = os.environ.get("FAKE_LLM_NORMAL_REPLY", "네, 말씀 확인했어요. 궁금한 점을 조금 더 알려 주세요.")
+KNOWLEDGE_REPLY = "안내드립니다. {snippet}"
+SNIPPET_CHARS = 200
+FACT_LIMIT = 12
+FACT_CHARS = 200
+_UNTRUSTED_END = "UNTRUSTED_DATA>>>"
+_OPERATIONAL_NOTICE = re.compile(r"\A\[운영 안내\][^\n]*\n\n")
+_KNOWLEDGE_SECTION = re.compile(r"^### Knowledge Base\n(.*?)(?=^UNTRUSTED_DATA>>>|^### |\Z)", re.DOTALL | re.MULTILINE)
+_SENTENCE_END = re.compile(r"(?<=[.!?。])\s+|\n+")
+_DOCUMENT_TEXT = "Document text:\n"
 
 
 def _last_user_message(messages):
     texts = [m.get("content", "") for m in messages if m.get("role") == "user"]
     return texts[-1] if texts else ""
+
+
+def _asks_for_human(text: str) -> bool:
+    return any(k in text for k in HUMAN_AGENT_KEYWORDS)
+
+
+def _visitor_text(content: str) -> str:
+    """마지막 user 메시지에서 방문자가 한 말만 — 서버가 앞에 붙인 운영 안내·비신뢰 데이터 구역을 뺀다."""
+    if _UNTRUSTED_END in content:
+        return content.rsplit(_UNTRUSTED_END, 1)[1].strip()
+    return _OPERATIONAL_NOTICE.sub("", content)
+
+
+def _knowledge_snippet(messages: list) -> str:
+    """system·마지막 user 의 「### Knowledge Base」 구역에서 첫 지식 조각의 첫 문장. 없으면 ""."""
+    system = [m.get("content", "") for m in messages if m.get("role") == "system"]
+    for content in [*system, _last_user_message(messages)]:
+        section = _KNOWLEDGE_SECTION.search(content) if isinstance(content, str) else None
+        if not section:
+            continue
+        for chunk in section.group(1).split("\n\n"):
+            chunk = chunk.strip()
+            if not chunk or "Source document:" in chunk or ("—" in chunk and "→" in chunk):
+                continue
+            return _SENTENCE_END.split(chunk)[0][:SNIPPET_CHARS]
+    return ""
+
+
+def _document_facts(messages: list) -> list[str]:
+    """추출 프롬프트의 문서 글 → 문장 목록(중복 없이 앞 ``FACT_LIMIT``개, 너무 짧은 줄은 뺀다)."""
+    prompt = _last_user_message(messages)
+    if not isinstance(prompt, str) or _DOCUMENT_TEXT not in prompt:
+        return []
+    sentences = (s.strip()[:FACT_CHARS] for s in _SENTENCE_END.split(prompt.split(_DOCUMENT_TEXT, 1)[1]))
+    return list(dict.fromkeys(s for s in sentences if len(s) >= 5))[:FACT_LIMIT]
 
 
 DELAY_MARKER = re.compile(r"\[\[delay:(\d+(?:\.\d+)?)\]\]")
@@ -88,15 +138,17 @@ def _default_label(labels: list[str]) -> str:
 def _extract_fields(fields: list[tuple[str, str, str]], text: str) -> dict:
     digits = re.search(r"\d+", text)
     order_no = _ORDER_NO.search(text)
-    strings = [f for f in fields if f[1] != "number"]
+    strings = [f for f in fields if f[1] == "string"]
     # 번호 힌트가 있는 string 필드가 먼저, 없으면 첫 string 필드 하나가 말 속 번호를 받는다.
     target = next((f[0] for f in strings if _NUMBER_HINT.search(f"{f[0]} {f[2]}")), strings[0][0] if strings else None)
     out: dict = {}
     for name, kind, _ in fields:
         if kind == "number":
             out[name] = int(digits.group()) if digits else None
-        else:
+        elif kind == "string":
             out[name] = order_no.group() if name == target and order_no else None
+        else:
+            out[name] = None
     return out
 
 
@@ -131,7 +183,7 @@ def classify_result(messages: list) -> dict:
         label = None
         if marker and marker.group(1).strip() in labels:
             label = marker.group(1).strip()
-        elif HUMAN_AGENT_KEYWORD in text:
+        elif _asks_for_human(text):
             label = next((x for x in labels if "사람" in x), None)
         if label is None:
             for name, phrases in _LABEL_WORDS:
@@ -166,6 +218,7 @@ def build_completion(body: dict) -> dict:
                 "entities": [
                     {"name": "FOOTSWITCH", "type": "feature", "description": "a footswitch"},
                     {"name": "EXPRESSION_PEDAL", "type": "feature", "description": "a pedal"},
+                    *({"name": fact, "type": "fact", "description": ""} for fact in _document_facts(messages)),
                 ],
                 "relations": [
                     {"source": "FOOTSWITCH", "target": "EXPRESSION_PEDAL", "description": "paired with"},
@@ -179,10 +232,15 @@ def build_completion(body: dict) -> dict:
     elif schema_name == CLASSIFY_SCHEMA:
         content = json.dumps(classify_result(messages), ensure_ascii=False)
     elif is_structured:
-        needs_hitl = HUMAN_AGENT_KEYWORD in (last_user or "")
+        properties = ((response_format.get("json_schema") or {}).get("schema") or {}).get("properties")
+        can_hand_off = properties is None or "needs_hitl" in properties
+        visitor = _visitor_text(last_user) if isinstance(last_user, str) else ""
+        needs_hitl = can_hand_off and _asks_for_human(visitor)
+        snippet = _knowledge_snippet(messages)
+        reply = KNOWLEDGE_REPLY.format(snippet=snippet) if snippet else NORMAL_REPLY
         content = json.dumps(
             {
-                "response": "" if needs_hitl else NORMAL_REPLY,
+                "response": "" if needs_hitl else reply,
                 "needs_hitl": needs_hitl,
                 "hitl_reason": "상담원 요청" if needs_hitl else "",
             },

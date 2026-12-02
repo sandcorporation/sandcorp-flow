@@ -40,6 +40,10 @@ class EntityHit:
     description: str | None
     source_document_id: str | None
     relations: list[dict[str, str | None]] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
+    """어떻게 찾았는지(``"graph"`` 이름·설명 일치, ``"vector"`` 의미 검색) — ``GraphStore.search_entities``."""
+    vector_rank: int | None = None
+    similarity: float | None = None
 
 
 def local_search(tenant_id: uuid.UUID | str, query: str, *, top_k: int = 5, store: GraphStore | None = None,
@@ -60,7 +64,8 @@ def local_search(tenant_id: uuid.UUID | str, query: str, *, top_k: int = 5, stor
         if name in seen_entities:
             continue
         seen_entities.add(name)
-        hit = EntityHit(name, ent.get("entity_type"), ent.get("description"), ent.get("source_document_id"))
+        hit = EntityHit(name, ent.get("entity_type"), ent.get("description"), ent.get("source_document_id"),
+                        sources=ent.get("sources", []), vector_rank=ent.get("vector_rank"), similarity=ent.get("similarity"))
         for edge in gs.neighbors(name)["edges"]:
             key = (edge["source"], edge["target"], edge.get("description"))
             if key in seen_edges:
@@ -87,8 +92,10 @@ EVIDENCE_TEXT_CHARS = 40
 def hits_as_evidence(hits: list[EntityHit], *, limit: int = EVIDENCE_LIMIT) -> dict:
     """판단 기록용 근거 요약(#533) — 찾은 지식 건수(엔티티)와 거기 딸린 관계 수를 나눠 세고, 어느 문서의 무엇을 찾았는지 싣는다.
 
-    ``found[i]`` = ``{document(이름, 모르면 None), text(앞 40자), entity_type}``. 점수는 엔티티 검색에 없어(어휘·의미 합집합)
-    싣지 않는다. 문서 이름은 그래프가 돌려준 문서 id 로만 한 번에 찾는다(자기 테넌트 검색 결과에 든 id 뿐).
+    ``found[i]`` = ``{document(이름, 모르면 None), text(앞 40자), entity_type, rank, sources, vector_rank, similarity}``(#567).
+    ``rank`` 는 모델에 건넨 순서(1부터)다. 검색이 그래프 일치와 의미 검색의 합집합이라 둘을 합친 단일 점수는 없다 —
+    ``sources``(``"graph"``·``"vector"``)로 출처를, 의미 검색으로 찾은 것만 ``vector_rank``·``similarity`` 를 싣고 나머지는 None.
+    문서 이름은 그래프가 돌려준 문서 id 로만 한 번에 찾는다(자기 테넌트 검색 결과에 든 id 뿐).
     """
     ids = {h.source_document_id for h in hits[:limit] if h.source_document_id}
     names: dict[str, str] = {}
@@ -98,9 +105,10 @@ def hits_as_evidence(hits: list[EntityHit], *, limit: int = EVIDENCE_LIMIT) -> d
         except (ValueError, DjangoValidationError):  # 문서 id 가 UUID 가 아닌 옛 행
             names = {}
     found = []
-    for hit in hits[:limit]:
+    for rank, hit in enumerate(hits[:limit], start=1):
         text = f"{hit.name}: {hit.description}".strip(": ") if hit.description else hit.name
         found.append({
+            "rank": rank, "sources": hit.sources, "vector_rank": hit.vector_rank, "similarity": hit.similarity,
             "document": names.get(str(hit.source_document_id)) if hit.source_document_id else None,
             "text": text[:EVIDENCE_TEXT_CHARS], "entity_type": hit.entity_type,
         })

@@ -1,0 +1,89 @@
+"""같은 refresh 토큰의 겹친 회전·폐기는 행 잠금으로 직렬화된다(#569). 진짜 스레드·DB 로 겹친다."""
+from __future__ import annotations
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from tests.race_helpers import Checkpoint, Rendezvous, Worker, run_together, wait_blocked_or_done
+
+
+def _session() -> tuple:
+    from apps.tenants.models import Operator
+    from apps.tenants.refresh_tokens import issue_session
+
+    op = Operator.objects.create(username="race-op")
+    return op, issue_session(op)
+
+
+def _alive(operator) -> int:
+    from apps.tenants.models import RefreshToken
+
+    return RefreshToken.objects.filter(operator=operator, revoked=False, used=False).count()
+
+
+@pytest.mark.django_db
+def test_rotate_locks_the_row_before_it_consumes_it():
+    from apps.tenants.refresh_tokens import rotate
+
+    _, raw = _session()
+    with CaptureQueriesContext(connection) as queries:
+        rotate(raw)
+
+    sql = [q["sql"] for q in queries.captured_queries]
+    locked = next(i for i, s in enumerate(sql) if "FOR UPDATE" in s)
+    consumed = next(i for i, s in enumerate(sql) if s.startswith('UPDATE "refresh_tokens'))
+    issued = next(i for i, s in enumerate(sql) if s.startswith("INSERT INTO"))
+    assert locked < consumed and locked < issued
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_rotations_of_the_same_token_at_once_issue_only_one_and_count_as_reuse():
+    from apps.tenants.refresh_tokens import RefreshRejected, rotate
+
+    op, raw = _session()
+    both = Rendezvous(2)  # 검사와 소비 사이에서 만난다 — 잠금이 없으면 둘 다 안 쓴 토큰을 본다
+
+    def attempt():
+        return rotate(raw, check=lambda subject: both.arrive())
+
+    workers = run_together(attempt, attempt)
+
+    assert sorted(type(w.error).__name__ for w in workers) == ["NoneType", RefreshRejected.__name__]
+    winner = next(w.result for w in workers if w.error is None)
+    assert _alive(op) == 0  # 두 번째는 재사용 — 계보를 통째로 폐기한다
+    with pytest.raises(RefreshRejected):
+        rotate(winner[1])
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("revoker", ["logout", "reuse_of_an_older_token", "revoke_all"])
+def test_a_revocation_during_a_rotation_also_revokes_the_new_token(revoker):
+    """회전이 새 토큰을 쓰는 중에 폐기가 들어오면 폐기는 회전이 끝나길 기다려 새 토큰까지 지운다."""
+    from apps.tenants import refresh_tokens
+
+    op, first = _session()
+    _, current = refresh_tokens.rotate(first)
+    revoke = {
+        "logout": lambda: refresh_tokens.revoke_session(current),
+        "reuse_of_an_older_token": lambda: _rejected(first),
+        "revoke_all": lambda: refresh_tokens.revoke_all(op),
+    }[revoker]
+    paused = Checkpoint()
+
+    rotating = Worker(lambda: refresh_tokens.rotate(current, check=lambda subject: paused.reach())).start()
+    paused.wait_reached()
+    revoking = Worker(revoke).start()
+    wait_blocked_or_done(revoking)
+    paused.release()
+    rotating.join()
+    revoking.join()
+
+    assert _alive(op) == 0
+
+
+def _rejected(raw: str) -> None:
+    from apps.tenants.refresh_tokens import RefreshRejected, rotate
+
+    with pytest.raises(RefreshRejected):
+        rotate(raw)
