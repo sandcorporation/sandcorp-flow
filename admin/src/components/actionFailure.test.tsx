@@ -51,7 +51,8 @@ describe('로그아웃 — 서버가 거절해도 이 기기 로그인을 지운
   it('「모든 기기에서 로그아웃」이 만료(401)로 실패하면 화면에 남아 다시 로그인하라고 알린다', async () => {
     serve(tenantServer(json({ detail: 'expired' }, 401)))
     render(<MemoryRouter initialEntries={['/tenant/documents']}><App /></MemoryRouter>)
-    await userEvent.click(await screen.findByRole('button', { name: '모든 기기에서 로그아웃' }))
+    await userEvent.click(await screen.findByRole('button', { name: '계정' }))
+    await userEvent.click(screen.getByRole('button', { name: '모든 기기에서 로그아웃' }))
     const alert = await screen.findByText(/모든 기기에서 로그아웃하지 못했습니다/)
     expect(alert).toHaveTextContent('로그인이 만료되었습니다. 다시 로그인하세요.')
     expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()

@@ -59,6 +59,13 @@ describe('같은 이름 조직 구분(#478)', () => {
     expect(screen.getByText('모래상회')).toBeInTheDocument()
     expect(screen.getByText('#abcdef01')).toBeInTheDocument()
   })
+
+  it('표식에 짧은 툴팁과 낭독 이름이 있다(설명 문장은 화면에 더하지 않는다)', () => {
+    render(<MemoryRouter><DashboardLayout brand="모래상회" brandMark={tenantMark('abcdef0123456789')} navItems={[]} onLogout={() => {}} onLogoutAll={() => {}} /></MemoryRouter>)
+    const mark = screen.getByTitle('같은 이름 조직 구분 표시')
+    expect(mark).toHaveTextContent('#abcdef01')
+    expect(mark).toHaveTextContent('같은 이름 조직 구분 표시 #abcdef01')
+  })
 })
 
 describe('운영자 사용량 표(#478)', () => {
@@ -96,24 +103,54 @@ describe('폰 머리띠는 한 줄(#478)', () => {
   )
   beforeEach(() => setWidth(1280))
 
-  it('넓은 폭: 머리띠에 내 계정·조직 바꾸기·로그아웃·모든 기기에서 로그아웃이 다 있다', () => {
-    renderLayout()
-    const header = screen.getByRole('banner')
-    for (const n of ['내 계정', '조직 바꾸기', '로그아웃', '모든 기기에서 로그아웃']) expect(within(header).getAllByRole(n === '내 계정' ? 'link' : 'button', { name: n }).length).toBeGreaterThan(0)
-  })
-
-  it('폰 폭: 머리띠는 이름·테마·로그아웃만, 나머지 계정 단추는 메뉴 안에 한 번씩만 있다', () => {
-    setWidth(390)
+  it('넓은 폭: 머리띠에는 이름·계정 메뉴·테마·로그아웃, 내 계정·조직 바꾸기·모든 기기에서 로그아웃은 계정 메뉴 안의 항목이다', async () => {
     renderLayout()
     const header = screen.getByRole('banner')
     expect(within(header).getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
-    expect(within(header).queryByRole('button', { name: '모든 기기에서 로그아웃' })).toBeNull()
-    expect(within(header).queryByRole('link', { name: '내 계정' })).toBeNull()
-    expect(within(header).queryByRole('button', { name: '조직 바꾸기' })).toBeNull()
-    const group = within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('group', { name: '계정' })
+    expect(screen.queryByRole('button', { name: '모든 기기에서 로그아웃' })).toBeNull() // 닫혀 있으면 큰 단추로 늘 떠 있지 않다
+    const menu = within(header).getByRole('button', { name: '계정' })
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(menu)
+    const group = within(header).getByRole('group', { name: '계정' })
     expect(within(group).getByRole('link', { name: '내 계정' })).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: '조직 바꾸기' })).toBeInTheDocument()
     expect(within(group).getByRole('button', { name: '모든 기기에서 로그아웃' })).toBeInTheDocument()
+  })
+
+  it('넓은 폭: 계정 메뉴는 Tab 으로 항목에 닿고, Esc 로 닫으며 초점이 「계정」 단추로 돌아온다', async () => {
+    renderLayout()
+    const menu = screen.getByRole('button', { name: '계정' })
+    await userEvent.click(menu)
+    await userEvent.tab()
+    expect(screen.getByRole('link', { name: '내 계정' })).toHaveFocus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '조직 바꾸기' })).toHaveFocus()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: '모든 기기에서 로그아웃' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: '계정' })).toBeNull()
+    expect(menu).toHaveFocus()
+  })
+
+  it('폰 폭: 머리띠(banner)가 없고 조직 이름·☰ 한 줄 — 이름·테마·로그아웃·계정 단추는 메뉴 안에 한 번씩만 있다', () => {
+    setWidth(390)
+    renderLayout()
+    expect(screen.queryByRole('banner')).toBeNull()
+    expect(screen.getByRole('button', { name: '메뉴' })).toBeInTheDocument()
+    const group = within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('group', { name: '계정' })
+    expect(within(group).getByText('홍길동')).toBeInTheDocument()
+    expect(within(group).getByRole('link', { name: '내 계정' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '조직 바꾸기' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '모든 기기에서 로그아웃' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '테마 전환' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '로그아웃' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: '모든 기기에서 로그아웃' })).toHaveLength(1)
+  })
+
+  it('이름 앞의 「회원 」 머리말은 보이지 않는다', () => {
+    render(<MemoryRouter><DashboardLayout brand="모래상회" user="회원 홍길동" navItems={[]} onLogout={() => {}} onLogoutAll={() => {}} /></MemoryRouter>)
+    expect(screen.getByText('홍길동')).toBeInTheDocument()
+    expect(screen.queryByText(/회원/)).toBeNull()
   })
 })

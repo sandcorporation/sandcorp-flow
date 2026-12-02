@@ -390,7 +390,7 @@ export default function ConfigTab() {
           <div className="space-y-4 border-t border-border pt-6">
             <div>
               <h3 className="text-sm font-semibold">Embedding Provider</h3>
-              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 "숫자 지문"으로 바꾸는 엔진이에요. 보통 LLM과 같은 회사 걸 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'LLM 키 없이 체험 중일 때만 플랫폼 키로 돌고, LLM 키를 넣으면 이것도 설정해야 합니다.'}</p>
+              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 "숫자 지문"으로 바꾸는 엔진이에요. 보통 LLM과 같은 회사 걸 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</p>
             </div>
             <div className="space-y-2">
               <Label>Embedding Provider 타입</Label>

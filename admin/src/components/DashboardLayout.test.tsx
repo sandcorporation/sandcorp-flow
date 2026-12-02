@@ -64,6 +64,7 @@ describe('DashboardLayout — 셸 + 중첩 라우트', () => {
     )
     expect(screen.getByText('Alpha')).toBeInTheDocument()
     expect(screen.getByText('김고객')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '계정' }))
     expect(screen.getByRole('link', { name: '내 계정' })).toHaveAttribute('href', 'https://auth.sandcorp.co.kr/account')
     await userEvent.click(screen.getByRole('button', { name: '조직 바꾸기' }))
     expect(onSwitch).toHaveBeenCalled()

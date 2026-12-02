@@ -1,5 +1,5 @@
 import FlowMark from './FlowMark'
-import { ReactNode, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -41,16 +41,31 @@ export default function DashboardLayout({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)  // 좁은 폭에서만 쓰는 메뉴 접힘(햄버거, #90)
   const narrow = useIsNarrow()
-  // 머리띠 단추는 폰 폭에서 두 줄로 접혔다(#478) — 자주 안 쓰는 계정 단추는 폰에서 메뉴 안으로 옮긴다(한 곳에만 그린다).
-  const accountButtons = (variant: 'head' | 'outline') => (
+  // 인증 서비스가 이름 앞에 붙여 보내는 「회원 」 머리말은 가게 주인에게도 어색하다 — 이름만 보인다(#497).
+  const who = user?.replace(/^회원\s+/, '')
+  const [accountOpen, setAccountOpen] = useState(false)  // 넓은 폭의 계정 메뉴(내 계정·조직 바꾸기·모든 기기에서 로그아웃)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const accountBtnRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!accountOpen) return
+    const away = (e: PointerEvent) => { if (!accountRef.current?.contains(e.target as Node)) setAccountOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setAccountOpen(false); accountBtnRef.current?.focus() } }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [accountOpen])
+  // 눌린 항목이 사라지면 초점이 body 로 빠진다 — 메뉴를 닫을 때 초점을 「계정」 단추로 돌린다(#475).
+  const closeAccount = () => { setAccountOpen(false); accountBtnRef.current?.focus() }
+  // 계정 단추는 폭마다 한 곳에만 그린다 — 폰에서는 ☰ 메뉴 안, 넓은 폭에서는 머리띠의 「계정」 메뉴 안.
+  const accountItems = (after?: () => void) => (
     <>
       {accountHref && (
-        <Button asChild variant={variant} size="sm">
-          <a href={accountHref} target="_blank" rel="noreferrer">내 계정</a>
+        <Button asChild variant="outline" size="sm">
+          <a href={accountHref} target="_blank" rel="noreferrer" onClick={after}>내 계정</a>
         </Button>
       )}
-      {onSwitch && <Button variant={variant} size="sm" onClick={onSwitch}>조직 바꾸기</Button>}
-      <Button variant={variant} size="sm" onClick={onLogoutAll}>모든 기기에서 로그아웃</Button>
+      {onSwitch && <Button variant="outline" size="sm" onClick={() => { after?.(); onSwitch() }}>조직 바꾸기</Button>}
+      <Button variant="ghost" size="sm" className="justify-start text-muted-foreground" onClick={() => { after?.(); onLogoutAll() }}>모든 기기에서 로그아웃</Button>
     </>
   )
   return (
@@ -59,7 +74,11 @@ export default function DashboardLayout({
         <div className="flex min-h-12 items-center gap-2 border-b-2 border-ink bg-head px-5 font-cond text-base font-semibold tracking-[0.02em] text-head-foreground">
           <FlowMark />
           <span className="min-w-0 flex-1 break-words leading-tight [overflow-wrap:anywhere]">{brand}</span>
-          {brandMark && <span className="shrink-0 font-mono text-xs font-normal opacity-70">{brandMark}</span>}
+          {brandMark && (
+            <span title="같은 이름 조직 구분 표시" className="shrink-0 font-mono text-xs font-normal opacity-70">
+              <span className="sr-only">같은 이름 조직 구분 표시 </span>{brandMark}
+            </span>
+          )}
           <button type="button" aria-label="메뉴" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}
             className="flex h-8 w-8 flex-none items-center justify-center border border-head-foreground/40 md:hidden">
             {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -89,19 +108,40 @@ export default function DashboardLayout({
               )}
             </NavLink>
           ))}
-          {narrow && <div role="group" aria-label="계정" className="mt-1 flex flex-col items-stretch gap-1 border-t border-border pt-2">{accountButtons('outline')}</div>}
+          {narrow && (
+            <div role="group" aria-label="계정" className="mt-1 flex flex-col items-stretch gap-1 border-t border-border pt-2">
+              {who && <span className="truncate font-mono text-xs text-muted-foreground">{who}</span>}
+              {accountItems()}
+              <div className="flex items-center gap-2">
+                <ThemeToggle variant="outline" />
+                <Button variant="outline" size="sm" className="flex-1" onClick={onLogout}>로그아웃</Button>
+              </div>
+            </div>
+          )}
         </nav>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-        <header className={cn('flex min-h-12 items-center gap-2 border-b-2 border-ink bg-head px-4 py-2 text-head-foreground md:px-6', narrow ? 'flex-nowrap justify-between' : 'flex-wrap justify-end')}>
-          {user && <span className={cn('truncate font-mono text-xs text-head-foreground/70', narrow ? 'min-w-0 flex-1' : 'mr-2')}>{user}</span>}
-          {!narrow && accountButtons('head')}
-          <ThemeToggle />
-          <Button variant="head" size="sm" className="shrink-0" onClick={onLogout}>
-            로그아웃
-          </Button>
-        </header>
+        {/* 폰 폭에서는 머리띠가 조직 이름 한 줄뿐이다 — 사람·테마·로그아웃은 ☰ 메뉴 안(#497). */}
+        {!narrow && (
+          <header className="flex min-h-12 flex-wrap items-center justify-end gap-2 border-b-2 border-ink bg-head px-4 py-2 text-head-foreground md:px-6">
+            {who && <span className="mr-2 truncate font-mono text-xs text-head-foreground/70">{who}</span>}
+            <div ref={accountRef} className="relative">
+              <Button ref={accountBtnRef} variant="head" size="sm" aria-expanded={accountOpen} aria-controls="account-menu" onClick={() => setAccountOpen(o => !o)}>
+                계정
+              </Button>
+              {accountOpen && (
+                <div id="account-menu" role="group" aria-label="계정" className="absolute right-0 top-full z-20 mt-1 flex min-w-48 flex-col items-stretch gap-1 border border-border bg-surface p-2 text-foreground shadow-md">
+                  {accountItems(closeAccount)}
+                </div>
+              )}
+            </div>
+            <ThemeToggle />
+            <Button variant="head" size="sm" className="shrink-0" onClick={onLogout}>
+              로그아웃
+            </Button>
+          </header>
+        )}
         <main className="flex min-h-0 flex-1 flex-col overflow-auto p-4 md:p-6">
           {alert && <p role="alert" className="mb-3 border-l-2 border-destructive pl-2 text-sm text-destructive">{alert}</p>}
           {banner}
