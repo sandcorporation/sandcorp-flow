@@ -287,9 +287,104 @@ def _takeover(client, token, session):
     return client.post(f"/api/tenant/sessions/{session.id}/takeover", HTTP_AUTHORIZATION=f"Bearer {token}")
 
 
+def _overlapping(monkeypatch, *calls):
+    """각 호출이 전이 판정(``decide``)을 마친 **뒤에** 모두 모였다가 함께 쓰기로 간다 — 잠금이 없으면 모두 같은 옛 상태를
+    보고 쓰고, 잠금이 있으면 뒤 호출은 앞 호출이 끝나길 기다린 채(DB 락 대기도 「모임」으로 센다) 다시 읽은 상태로 판정한다.
+    순차 호출은 잠금을 없애도 통과하므로(#401) 이렇게 실제로 겹친다."""
+    from apps.escalation import transitions
+    from tests.race_helpers import Rendezvous, run_together
+
+    meet = Rendezvous(len(calls))
+    real = transitions.decide
+
+    def decide_then_meet(*args, **kwargs):
+        verdict = real(*args, **kwargs)
+        meet.arrive()
+        return verdict
+
+    monkeypatch.setattr("apps.escalation.transitions.decide", decide_then_meet)  # takeover·AI 넘김은 함수 안에서 가져다 쓴다
+    monkeypatch.setattr("apps.escalation.api.decide", decide_then_meet)  # 수락 등은 모듈 첫머리에서 가져온다
+    workers = run_together(*calls)
+    for w in workers:
+        assert w.error is None, w.error
+    return [w.result for w in workers]
+
+
+def _http(method, path, token):
+    from django.test import Client
+
+    return lambda: getattr(Client(raise_request_exception=False), method)(path, HTTP_AUTHORIZATION=f"Bearer {token}")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_takeover_and_claim_at_once_one_wins_the_other_is_409(tenant_with_key, monkeypatch):
+    """수락과 takeover 가 겹치면 한쪽만 맡고(200) 다른 쪽은 409 — 맡은 사람(claim)은 하나."""
+    from apps.escalation.models import Escalation, EscalationClaim
+
+    tenant, _ = tenant_with_key
+    (_, a_tok), (_, b_tok), _ = _members(tenant)
+    esc = _escalation(tenant, "pending")
+
+    claim, takeover = _overlapping(
+        monkeypatch,
+        _http("post", f"/api/tenant/escalations/{esc.id}/claim", a_tok),
+        _http("post", f"/api/tenant/sessions/{esc.session_id}/takeover", b_tok),
+    )
+
+    assert sorted([claim.status_code, takeover.status_code]) == [200, 409]
+    loser = claim if claim.status_code == 409 else takeover
+    assert loser.json()["detail"] in {"Already claimed", "Already claimed by another agent"}
+    assert EscalationClaim.objects.filter(escalation__session=esc.session).count() == 1
+    assert Escalation.objects.filter(session=esc.session).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_takeovers_at_once_one_wins_the_other_is_409(tenant_with_key, monkeypatch):
+    """활성 넘김이 없는 세션을 두 상담원이 동시에 넘겨받으면 한쪽만 되고(200) 넘김·claim 은 하나다."""
+    from apps.chat.models import ChatSession
+    from apps.escalation.models import Escalation, EscalationClaim
+
+    tenant, _ = tenant_with_key
+    (_, a_tok), (_, b_tok), _ = _members(tenant)
+    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-401-takeovers")
+    path = f"/api/tenant/sessions/{session.id}/takeover"
+
+    first, second = _overlapping(monkeypatch, _http("post", path, a_tok), _http("post", path, b_tok))
+
+    assert sorted([first.status_code, second.status_code]) == [200, 409]
+    assert Escalation.objects.filter(session=session).count() == 1
+    assert EscalationClaim.objects.filter(escalation__session=session).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_takeover_and_ai_handoff_at_once_keep_one_active_escalation(tenant_with_key, monkeypatch):
+    """takeover 와 AI 넘김이 동시에 닿아도 활성 넘김은 하나다(AI 가 먼저면 pending 을 이어받고, 나중이면 건너뛴다)."""
+    from apps.agent.nodes import _create_escalation_sync
+    from apps.chat.models import ChatSession
+    from apps.escalation.models import Escalation
+
+    tenant, _ = tenant_with_key
+    (_, a_tok), _, _ = _members(tenant)
+    session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id="v-401-ai")
+    state = {
+        "session_id": str(session.id), "tenant_id": str(tenant.id), "user_message": "상담원 연결해 주세요",
+        "assistant_response": "상담원에게 연결해 드릴게요.", "hitl_reason": "요청",
+    }
+
+    takeover, _ai = _overlapping(
+        monkeypatch,
+        _http("post", f"/api/tenant/sessions/{session.id}/takeover", a_tok),
+        lambda: _create_escalation_sync(state),
+    )
+
+    assert takeover.status_code == 200
+    assert Escalation.objects.filter(session=session).count() == 1
+    assert Escalation.objects.filter(session=session, status__in=["pending", "claimed"]).count() == 1
+
+
 @pytest.mark.django_db
 def test_takeover_after_other_claim_is_409_not_500(client, tenant_with_key):
-    """수락이 먼저 저장된 뒤 takeover 가 오면 409(다시 읽은 상태 — 남이 맡음), 500·두 번째 claim 없음."""
+    """(순차) 수락이 먼저 저장된 뒤 takeover 가 오면 409 — 다시 읽은 상태가 「남이 맡음」. 겹침은 위 시험들이 본다."""
     from apps.escalation.models import Escalation, EscalationClaim
 
     tenant, _ = tenant_with_key
@@ -307,6 +402,7 @@ def test_takeover_after_other_claim_is_409_not_500(client, tenant_with_key):
 
 @pytest.mark.django_db
 def test_claim_after_other_takeover_is_409(client, tenant_with_key):
+    """(순차) takeover 가 먼저 저장된 뒤 수락이 오면 409 「Already claimed」."""
     from apps.escalation.models import EscalationClaim
 
     tenant, _ = tenant_with_key

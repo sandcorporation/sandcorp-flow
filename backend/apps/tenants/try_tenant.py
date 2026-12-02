@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -47,6 +47,7 @@ RESTRICTED = "try_restricted"
 """체험 테넌트라 막혔다는 이유 코드 하나(HTTP 도구 ``record.error``, 흐름 서비스 오류 ``code``, API 403 본문)."""
 
 LIBRARY_NAME = "Sandcorp 체험 도서관"
+LIBRARY_LOCK_KEY = 461_035_001  # ensure_library 를 한 줄로 세우는 어드바이저리 락 키
 
 TryAction = Literal["deploy", "upload"]
 
@@ -173,6 +174,9 @@ def delete_try_tenant(tenant_id: uuid.UUID) -> None:
 def ensure_library() -> uuid.UUID:
     """공유 「체험 도서관」 테넌트(하나)를 만들거나 찾아 id를 돌려준다."""
     with transaction.atomic():
+        # 도서관이 아직 하나도 없을 때는 잠글 행이 없다 — 동시에 처음 부른 둘이 둘 다 만들지 않게 트랜잭션 어드바이저리 락으로 세운다(#461).
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", [LIBRARY_LOCK_KEY])
         found = (Tenant.objects.select_for_update().filter(kind=KIND_TRY_LIBRARY)
                  .order_by("created_at").values_list("id", flat=True).first())
         if found is not None:

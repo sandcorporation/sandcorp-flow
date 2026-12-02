@@ -35,6 +35,7 @@ class Command(BaseCommand):
         parser.add_argument("--name", default="E2E 관리자")
         parser.add_argument("--email", default="e2e-admin@example.com")
         parser.add_argument("--tenant-name", default="E2E 고객사")
+        parser.add_argument("--tenant-slug", default="e2e-customer", help="조직을 찾는 기준(이름은 더는 유일하지 않다 — #402)")
         parser.add_argument("--role", default=Membership.ROLE_ADMIN)
         parser.add_argument("--token-file", required=True)
         parser.add_argument("--accept-invite-from", default="")
@@ -65,11 +66,14 @@ class Command(BaseCommand):
             )
             return
         else:
-            tenant = Tenant.objects.filter(name=str(options["tenant_name"])).first() or (
-                Tenant.objects.create_with_key(
+            tenant_slug = str(options["tenant_slug"])
+            tenant = Tenant.objects.filter(slug=tenant_slug).first()
+            if tenant is None:
+                tenant = Tenant.objects.create_with_key(
                     name=str(options["tenant_name"]), raw_key=secrets.token_urlsafe(32)
                 )
-            )
+                tenant.slug = tenant_slug
+                tenant.save(update_fields=["slug"])
             membership, _ = Membership.objects.get_or_create(
                 user=user, tenant=tenant, defaults={"role": str(options["role"])}
             )
