@@ -183,3 +183,26 @@ def test_operator_cannot_suspend_delete_or_invite_into_hidden_try_tenants(client
         tenant = Tenant.objects.get(pk=tenant_id)
         assert tenant.is_active
         assert not TenantInvite.objects.filter(tenant=tenant).exists()
+
+
+@pytest.mark.django_db
+def test_operator_created_tenant_has_brand_name_and_welcome_message(client, operator_token):
+    """운영자 화면에서 만든 조직도 위젯 첫 화면이 비지 않는다 — 브랜드 텍스트=조직 이름, 환영 문구 기본값(#534)."""
+    from apps.tenants.models import TenantConfig
+
+    made = _create_tenant(client, operator_token, "운영자가 만든 가게")
+
+    assert made.status_code == 201, made.content
+    config = TenantConfig.objects.get(tenant_id=made.json()["id"])
+    assert config.brand_name == "운영자가 만든 가게"
+    assert config.welcome_message == "안녕하세요. 무엇을 도와드릴까요?"
+
+
+@pytest.mark.django_db
+def test_long_operator_tenant_name_is_cut_to_the_brand_name_limit(client, operator_token):
+    from apps.tenants.models import TenantConfig
+
+    made = _create_tenant(client, operator_token, "가" * 200)
+
+    assert made.status_code == 201, made.content
+    assert TenantConfig.objects.get(tenant_id=made.json()["id"]).brand_name == "가" * 100

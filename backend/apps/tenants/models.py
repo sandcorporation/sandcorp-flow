@@ -62,10 +62,11 @@ def default_trial_turns() -> int:
 
 
 class TenantManager(models.Manager):
-    def create_with_key(self, name: str, raw_key: str) -> "Tenant":
+    def create_with_key(self, name: str, raw_key: str, **config: str) -> "Tenant":
+        """조직 + 설정 행. ``config`` 는 설정 행의 처음 값(브랜드 텍스트·환영 문구 등)이다."""
         key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
         tenant = self.create(name=name, tenant_key_hash=key_hash)
-        TenantConfig.objects.create(tenant=tenant)
+        TenantConfig.objects.create(tenant=tenant, **config)
         return tenant
 
 

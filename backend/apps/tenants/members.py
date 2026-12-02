@@ -101,10 +101,12 @@ def owner_operator(iss: str, sub: str, identity: IdentityClaims | None = None) -
         operator = Operator.objects.filter(user=user).first()
         if operator is None:
             operator, op_created = Operator.objects.get_or_create(username=sub)
+            fields = ["user"]  # 행 전체를 덮어쓰지 않는다(#534) — 바꾼 열만 저장한다.
             if op_created:
                 operator.set_unusable_password()
+                fields.append("password")
             operator.user = user
-            operator.save()
+            operator.save(update_fields=fields)
     return operator
 
 

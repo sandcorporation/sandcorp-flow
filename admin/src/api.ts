@@ -179,17 +179,12 @@ export class OnboardingError extends Error {
     this.name = 'OnboardingError'
   }
 }
-/** 서버 `TenantConfig.brand_name` 최대 길이. */
-const BRAND_NAME_MAX = 100
 export async function createOrganization(name: string, slug: string) {
   try {
     const data = (await appsTenantsApiMemberCreateTenant({ name, slug })).data as {
       tenant_id: string; tenant_name: string; access_token: string
     }
     setAccess('agent', data.access_token)
-    // 손님 위젯 머리말은 조직이 고른 브랜드 텍스트만 보인다(#468) — 비어 있으면 「AI 상담」뿐이라, 만든 순간 고른 조직 이름으로 미리 채운다(#503).
-    // 서버 쪽 조직 이름을 공개 노출하는 것이 아니라 이 사람이 방금 정한 값을 브랜드 텍스트로 저장하는 것이다. 설정에서 지울 수 있다.
-    try { await appsTenantsApiUpdateConfig({ brand_name: name.slice(0, BRAND_NAME_MAX) }) } catch { /* failure-ok: 조직은 이미 만들어졌다 — 브랜드 텍스트는 설정에서 채울 수 있다 */ }
     return data
   } catch (e) {
     if (e instanceof HttpError) {

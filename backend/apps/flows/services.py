@@ -311,6 +311,24 @@ def set_default_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     return flow
 
 
+def adopt_first_flow_as_default(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
+    """그 조직의 첫 흐름이면 배포 전이어도 기본 흐름(``is_public``)으로 삼는다(#534). 이미 기본 흐름이 있으면 바꾸지 않는다.
+
+    ``set_default_flow`` 와 같이 테넌트 행을 잠그고 임베드 정책 캐시를 비운다 — 직접 update 로 우회하지 않는다.
+    배포 전이면 공개 주소는 「아직 준비 중」으로 닫힌다(#463).
+    """
+    with transaction.atomic():
+        pk = get_flow(tenant_id, flow_id).pk
+        Tenant.objects.select_for_update().get(pk=tenant_id)
+        flow = Flow.objects.select_for_update().get(pk=pk)
+        others = Flow.objects.for_tenant(tenant_id).filter(archived_at__isnull=True).exclude(pk=pk)
+        if flow.archived_at is None and not flow.is_public and not others.exists():
+            flow.is_public = True
+            flow.save(update_fields=["is_public", "updated_at"])
+    _forget_embed_policy(tenant_id)
+    return flow
+
+
 def get_archived_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     """보관된 흐름 하나. 없거나 보관 상태가 아니면 ``FlowNotFound``."""
     try:
