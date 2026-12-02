@@ -110,7 +110,7 @@ const REQ = (o: Partial<FakeRequest> = {}): FakeRequest => ({ id: 'r1', flow_id:
 describe('FlowsTab — 배포 요청', () => {
   const me = { name: '나', email: 'me@x.kr' }
   it('승인 대기 요청이 있으면 흐름 이름·버전·요청자와 함께 목록으로 보이고, 승인하면 사라진다', async () => {
-    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ()], me })
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '박둘째', created_at: '2026-10-02T09:00:00Z' }], requests: [REQ()], me })
     renderList()
     const region = within(await screen.findByRole('region', { name: '배포 요청' }))
     expect(await region.findByText(/기본 흐름 v2 승인 대기/)).toBeInTheDocument()
@@ -129,7 +129,7 @@ describe('FlowsTab — 배포 요청', () => {
   })
 
   it('표시 이름이 같은 다른 관리자의 요청은 승인할 수 있다(#421)', async () => {
-    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ({ requested_by_name: '나' })], me })
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '박둘째', created_at: '2026-10-02T09:00:00Z' }], requests: [REQ({ requested_by_name: '나' })], me })
     renderList()
     const region = within(await screen.findByRole('region', { name: '배포 요청' }))
     const approve = await region.findByRole('button', { name: '승인' })
@@ -140,7 +140,7 @@ describe('FlowsTab — 배포 요청', () => {
   })
 
   it('배포 요청 목록을 못 받으면 「없음」처럼 숨기지 않고 알린다(#424)', async () => {
-    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, requests: [REQ()], me })
+    const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '박둘째', created_at: '2026-10-02T09:00:00Z' }], requests: [REQ()], me })
     vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) =>
       String(url).includes('/deploy-requests/') ? Promise.resolve(new Response('{}', { status: 500 })) : fake.fetch(url, init))
     renderList()
