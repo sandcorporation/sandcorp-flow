@@ -41,7 +41,8 @@ export default function TrialBanner() {
   }, [])
 
   const msg = trial && trialMessage(trial)
-  if (!msg) return null
+  // 키는 관리자가 넣는다 — 팀원에게는 할 일이 아닌 띠를 보이지 않는다(#546, ADR-0025 권한은 그대로).
+  if (!msg || !isAdmin) return null
   return (
     <div
       role={msg.tone === 'warn' ? 'alert' : 'status'}
@@ -54,13 +55,9 @@ export default function TrialBanner() {
       )}
     >
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{msg.text}</span>
-      {isAdmin ? (
-        <Link to="/tenant/config?section=ai" className="shrink-0 font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4">
-          AI 모델 키 넣기
-        </Link>
-      ) : (
-        <span className="min-w-0 text-xs">AI 모델 키가 아직 없어요. 관리자에게 설정 &gt; AI 모델에 키를 넣어 달라고 알려 주세요.</span>
-      )}
+      <Link to="/tenant/config?section=ai" className="shrink-0 font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4">
+        AI 모델 키 넣기
+      </Link>
     </div>
   )
 }

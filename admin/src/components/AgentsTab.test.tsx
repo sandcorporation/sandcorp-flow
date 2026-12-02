@@ -153,6 +153,15 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
   })
 })
 
+describe('AgentsTab — 역할 차이 안내(#546)', () => {
+  it('역할 고르기 곁 ⓘ 단추가 팀원·관리자의 차이를 설명으로 읽어 준다', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    const tip = await screen.findByRole('button', { name: '역할 차이' })
+    expect(tip).toHaveAccessibleDescription(/팀원: 상담·문서·인사말·지시문.*관리자: .*팀·키·배포·주소/)
+  })
+})
+
 describe('AgentsTab — 초대 목록 낙관 갱신(#542)', () => {
   it('초대를 만든 직후 재조회가 끝나기 전에도 「대기 중인 초대가 없습니다」가 비치지 않고 새 초대가 목록에 있다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
