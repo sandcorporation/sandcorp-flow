@@ -194,7 +194,7 @@ export default function AgentsTab() {
                       <Badge variant={i.role === 'admin' ? 'default' : 'secondary'}>{ROLE_LABEL[i.role] ?? i.role}</Badge>
                       <span className="ml-2 text-xs text-muted-foreground">{formatExpiry(i.expires_at)}까지</span>
                     </span>
-                    <Button size="sm" variant="outline" disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
+                    <Button size="sm" variant="outline" aria-label={`${ROLE_LABEL[i.role] ?? i.role} 초대 취소`} disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
                   </li>
                 ))}
               </ul>
@@ -227,10 +227,10 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
+                        <Button size="sm" variant="destructive" aria-label={`${memberLabel(m)} 내보내기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
                           // 확인은 행 잠금(runRow) 밖에서 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542)
                           if (await confirm(e.currentTarget, { title: `${memberLabel(m)}님 내보내기`, message: `${memberLabel(m)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void runRow(m.id, () => handleRemove(m))
                         }}>내보내기</Button>

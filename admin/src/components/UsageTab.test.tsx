@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 vi.mock('../generated/endpoints/tenant/tenant', () => ({
   appsTenantsApiGetTrial: vi.fn().mockResolvedValue({ data: { state: 'trial', remaining: 180, limit: 200 } }),
@@ -54,6 +55,27 @@ describe('TenantUsageTab', () => {
     expect(screen.getAllByTitle('AI가 읽고 쓴 글의 양을 세는 단위').length).toBeGreaterThan(0)
   })
 
+  it('기간 단추는 눌림 상태를 알리고 Space 로 바꾸면 따라간다(#573)', async () => {
+    render(<TenantUsageTab />)
+    await screen.findByTestId('usage-total')
+    const group = screen.getByRole('group', { name: '기간' })
+    expect(within(group).getByRole('button', { name: '30일', pressed: true })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '7일', pressed: false })).toBeInTheDocument()
+    within(group).getByRole('button', { name: '7일' }).focus()
+    await userEvent.keyboard(' ')
+    expect(await within(group).findByRole('button', { name: '7일', pressed: true })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: '30일', pressed: false })).toBeInTheDocument()
+  })
+
+  it('그래프는 낭독에서 빼고(표가 같은 값을 준다) 호출 수는 「번」으로 쓴다(#573)', async () => {
+    const { container } = render(<TenantUsageTab />)
+    await screen.findByTestId('usage-total')
+    expect(container.querySelectorAll('.recharts-responsive-container').length).toBeGreaterThan(0)
+    container.querySelectorAll('.recharts-responsive-container').forEach(c => expect(c.closest('[aria-hidden="true"]')).not.toBeNull())
+    expect(screen.getByTestId('usage-cost-unknown')).toHaveTextContent('호출 2번')
+    expect(document.body.textContent).not.toMatch(/호출 \d+건/)
+  })
+
   it('호출 유형 이름과 합계 이름은 풀어 쓴다 — embedding·extraction·총 사용 토큰이 보이지 않는다(#500)', async () => {
     const { container } = render(<TenantUsageTab />)
     await screen.findByTestId('usage-total')
@@ -92,5 +114,17 @@ describe('OperatorUsageTab', () => {
     expect(screen.queryByTestId('usage-cost-unknown')).toBeNull()
     expect(screen.getByTestId('tenant-row')).toHaveTextContent('$1.5000')
     expect(screen.getByTestId('daily-cost-row')).toHaveTextContent('$1.5000')
+  })
+
+  it('기간 단추는 눌림 상태를 알리고, 조직 이름 뒤 구분 표시(#id)는 낭독에서 뺀다(#573)', async () => {
+    render(<OperatorUsageTab />)
+    const row = (await screen.findByTestId('tenant-row'))
+    const mark = row.querySelector('[aria-hidden="true"]')
+    expect(mark).not.toBeNull()
+    expect(mark!.textContent).toMatch(/^#/)
+    const group = screen.getByRole('group', { name: '기간' })
+    expect(within(group).getByRole('button', { name: '30일', pressed: true })).toBeInTheDocument()
+    await userEvent.click(within(group).getByRole('button', { name: '90일' }))
+    expect(await within(group).findByRole('button', { name: '90일', pressed: true })).toBeInTheDocument()
   })
 })

@@ -24,7 +24,7 @@ export function CostTotal({ cost, unpriced, requests, label }: { cost: string; u
         <div data-testid="usage-cost" className="text-3xl font-bold">{fmtUsd(cost)}</div>
         {unpriced.length > 0 && (
           <p data-testid="usage-cost-unknown" className="mt-1 break-words text-xs text-muted-foreground" title={unpricedNote(unpriced) ?? undefined}>
-            일부 미포함{requests > 0 ? ` · 호출 ${requests.toLocaleString()}건` : ''}
+            일부 미포함{requests > 0 ? ` · 호출 ${requests.toLocaleString()}번` : ''}
           </p>
         )}
       </CardContent>
