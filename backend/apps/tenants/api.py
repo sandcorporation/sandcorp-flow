@@ -16,7 +16,7 @@ from apps.tenants.auth_cookies import (
 )
 from apps.tenants.members import (
     InviteRejected, accept_invite, active_memberships, create_invite, issue_member_ticket,
-    pending_invites, read_member_ticket,
+    member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
 from apps.tenants.config_rules import hours_changes_error, topic_scope_error
@@ -354,12 +354,12 @@ def _login_redirect(reason: str | None = None) -> HttpResponseRedirect:
     return _redirect(settings.AUTH_LOGIN_REDIRECT)
 
 
-def _set_member_ticket(response: HttpResponse, user) -> None:
+def _set_member_ticket(response: HttpResponse, user, *, claim: bool = False) -> None:
     from apps.tenants.members import TICKET_MAX_AGE_SECONDS
 
     response.set_cookie(
         MEMBER_TICKET_COOKIE,
-        issue_member_ticket(user),
+        issue_member_ticket(user, claim=claim),
         max_age=TICKET_MAX_AGE_SECONDS,
         httponly=True,
         secure=not settings.DEBUG,
@@ -376,7 +376,7 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         # 「이 흐름으로 가입」(#42): 테넌트 수와 무관하게 표만 주고 옮기기 화면으로 — 거기서 새 테넌트를 만들거나
         # Admin인 테넌트를 고른 뒤(기존 온보딩·선택 엔드포인트) 그 세션으로 /api/try/claim/ 을 부른다.
         response = _redirect(settings.AUTH_TRY_CLAIM_REDIRECT)
-        _set_member_ticket(response, login.user)
+        _set_member_ticket(response, login.user, claim=True)
         return response
     if login.invite:
         try:
@@ -570,7 +570,11 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
     try:
-        membership = onboarding.create_tenant_for(user, body.name, body.slug)
+        # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
+        membership = onboarding.create_tenant_for(
+            user, body.name, body.slug,
+            seed_default_flow=not member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+        )
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
         return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
