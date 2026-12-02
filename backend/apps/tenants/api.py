@@ -654,7 +654,7 @@ def _operator_tenant_or_404(tenant_id: str) -> Tenant:
 def suspend_tenant(request, tenant_id: str):
     tenant = _operator_tenant_or_404(tenant_id)
     tenant.is_active = False
-    tenant.save()
+    tenant.save(update_fields=["is_active"])  # 그 사이 바뀐 체험 턴·slug·키 해시 칸을 덮지 않는다(#456)
     admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
     return _tenant_out(tenant, admins)
 
@@ -865,6 +865,9 @@ def update_config(request, body: TenantConfigIn):
     # 허용 사이트는 CSP 헤더에 그대로 들어간다 — 검증·정규화해 저장하고 정책 캐시를 지운다(#248).
     from apps.flows.embed_policy import EmbedOriginsInvalid, forget_tenant, normalize_embed_origins
 
+    # 이 요청이 바꾼 칸만 쓴다 — 위 Provider 검증(몇 초) 사이 MCP·다른 요청이 바꾼 칸(배포 승인·공개 보기·
+    # 임베드 출처)을 통째 save 가 옛 값으로 되돌리지 않게(#456).
+    touched: list[str] = []
     embed_origins = None
     if body.embed_origins is not None:
         try:
@@ -872,21 +875,26 @@ def update_config(request, body: TenantConfigIn):
         except EmbedOriginsInvalid as e:
             return 400, {"detail": e.message}
         config.embed_origins = embed_origins
+        touched.append("embed_origins")
 
     for field in ("model_id", "system_prompt", "agent_display_name", "webhook_url", "webhook_type", "welcome_message", "brand_name", "hitl_enabled", "hitl_timezone", "hitl_schedule", "hitl_holidays", "require_identity_verification", "deploy_requires_approval", "public_flow_view", "topic_scope_enabled", "scope_description", "scope_refusal_message", "llm_provider_type", "llm_base_url", "extraction_model", "embed_provider_type", "embed_base_url", "embed_model", "embed_dim", "ocr_provider_type", "ocr_base_url", "ocr_model"):
         value = getattr(body, field)
         if value is not None:
             setattr(config, field, value)
+            touched.append(field)
     # API 키는 평문으로 받아 암호화 저장한다(write-only). 단, GET이 돌려준 마스크 값을
     # 그대로 되돌려 보낸 경우(어드민 round-trip)는 무시해 실제 키를 보존한다.
     from apps.tenants.crypto import encrypt_secret
     if body.llm_api_key is not None and body.llm_api_key != _KEY_MASK:
         config.llm_api_key = encrypt_secret(body.llm_api_key)
+        touched.append("llm_api_key")
     if body.embed_api_key is not None and body.embed_api_key != _KEY_MASK:
         config.embed_api_key = encrypt_secret(body.embed_api_key)
+        touched.append("embed_api_key")
     if body.ocr_api_key is not None and body.ocr_api_key != _KEY_MASK:
         config.ocr_api_key = encrypt_secret(body.ocr_api_key)
-    config.save()
+        touched.append("ocr_api_key")
+    config.save(update_fields=[*touched, "updated_at"])
     if embed_origins is not None:
         forget_tenant(config.tenant_id)
 
