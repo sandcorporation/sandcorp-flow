@@ -1,6 +1,6 @@
 """노드 종류별 핸들러(#23). 기존 챗 노드 함수(apps/agent/nodes.py)를 불러 재사용한다 — 옮기지 않는다.
 
-- 지식 검색: ``local_search_node``.
+- 지식 검색: ``local_search_with_evidence``(``local_search_node`` + 판단 기록용 근거 요약, #533).
 - AI 답변: ``call_llm_structured``(넘김 갈래에 선이 있고 이 턴에 넘김이 가능할 때) 또는 ``call_llm_plain``. 검색한 턴에
   근거가 모자라면 ``source_search_node``로 원문을 보태 한 번 더 묻는다(옛 build_graph의 원문 폴백과 같다). LLM 클라이언트는
   만들지 않는다 — 기존 함수가 ContextVar의 ``chat_provider``를 꺼내 쓴다.
@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import cast
 
@@ -24,7 +25,7 @@ from apps.agent.nodes import (
     call_llm_plain,
     call_llm_structured,
     create_escalation_node,
-    local_search_node,
+    local_search_with_evidence,
     source_search_node,
 )
 from apps.flows import guardrail as checks
@@ -56,12 +57,17 @@ async def start(state: FlowState, ctx: NodeContext) -> NodeOutcome:
 @register(NodeKind.KNOWLEDGE_SEARCH)
 async def knowledge_search(state: FlowState, ctx: NodeContext) -> NodeOutcome:
     config = cast(KnowledgeSearchConfig, ctx.node.config)
-    update = await local_search_node({**state, "search_top_k": config.top_k})
+    update, evidence = await local_search_with_evidence({**state, "search_top_k": config.top_k})
     chunks = update.get("rag_chunks") or []
+    entities, relations = int(evidence["entities"]), int(evidence["relations"])
+    # 「상위 N건」은 엔티티 수이고, 근거 조각(chunks)에는 엔티티마다 딸린 관계가 더해진다 — 나눠 센다(#533).
+    reason = "찾은 지식이 없음" if not chunks else (
+        f"찾은 지식 {entities}건" + (f"(이어진 관계 {relations}건 포함)" if relations else ""))
     return NodeOutcome(
         update={**update, "rag_searched": True},
-        record={"input": state.get("user_message", ""), "output": {"chunks": len(chunks)}, "top_k": config.top_k,
-                "reason": f"지식 {len(chunks)}건을 찾음" if chunks else "찾은 지식이 없음"},
+        record={"input": state.get("user_message", ""),
+                "output": {"chunks": len(chunks), "entities": entities, "relations": relations, "found": evidence["found"]},
+                "top_k": config.top_k, "reason": reason},
     )
 
 
@@ -118,7 +124,7 @@ async def ai_classify(state: FlowState, ctx: NodeContext) -> NodeOutcome:
                     "missing": [f.name for f in config.fields],
                     # 모델이 빈 라벨을 준 정상 결과와 가르는 표지 — 요약·시험 대화 안내가 「분류 실패」로 읽는다(#493)
                     "failed": True, "error": type(exc).__name__,
-                    "reason": f"분류 호출 실패({type(exc).__name__}) — 확신도 0으로 이어 감"},
+                    "reason": "분류 호출 실패 — 확신도 0으로 이어 감"},  # 예외 이름은 record.error 에만(화면 문구에 영어 이름을 내지 않는다)
         )
     out: dict[str, object] = {"confidence": result.confidence}
     if config.labels:
@@ -136,6 +142,17 @@ async def ai_classify(state: FlowState, ctx: NodeContext) -> NodeOutcome:
     )
 
 
+_LABEL_EQ = re.compile(r"""^\s*label\s*==\s*(?:'([^']*)'|"([^"]*)")\s*$""")
+
+
+def _branch_reason(when: str, name: str) -> str:
+    """조건 판단 이유 — 「‘주문조회’로 분류돼 ‘주문’ 갈래로」. 라벨 비교가 아닌 식은 식 원문 없이 「조건이 맞아」로 쓴다."""
+    found = _LABEL_EQ.match(when)
+    if found:
+        return f"‘{found.group(1) if found.group(1) is not None else found.group(2)}’로 분류돼 ‘{name}’ 갈래로"
+    return f"조건이 맞아 ‘{name}’ 갈래로"
+
+
 @register(NodeKind.CONDITION)
 async def condition(state: FlowState, ctx: NodeContext) -> NodeOutcome:
     config = cast(ConditionConfig, ctx.node.config)
@@ -151,11 +168,11 @@ async def condition(state: FlowState, ctx: NodeContext) -> NodeOutcome:
         checked.append({"name": branch.name, "when": branch.when, "matched": matched})
         if matched:
             return NodeOutcome(update={}, handle=branch.name, record={
-                "input": scope, "branch": branch.name, "checked": checked,
-                "reason": f"'{branch.when}'이(가) 참이라 '{branch.name}' 갈래로"})
+                "input": scope, "branch": branch.name, "checked": checked, "when": branch.when,  # 식 원문은 따로 둔다(화면이 접어서 보인다)
+                "reason": _branch_reason(branch.when, branch.name)})
     return NodeOutcome(update={}, handle=ELSE_HANDLE, record={
         "input": scope, "branch": ELSE_HANDLE, "checked": checked,
-        "reason": "참인 갈래가 없어 기본(else) 갈래로"})
+        "reason": "맞는 갈래가 없어 ‘그 밖’ 갈래로"})
 
 
 @register(NodeKind.HTTP_TOOL)

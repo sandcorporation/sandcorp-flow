@@ -22,6 +22,14 @@ class RefreshRejected(Exception):
     """refresh 토큰이 미존재·만료·폐기·재사용되어 거부됨."""
 
 
+class SubjectRefused(Exception):
+    """토큰은 멀쩡하나 주체(조직·멤버십)가 막혀 있어 회전하지 않는다. 토큰은 소비되지 않는다(#527)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
 def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -53,8 +61,13 @@ def issue_session(subject) -> str:
     )
 
 
-def rotate(raw: str):
-    row = RefreshToken.objects.filter(token_hash=_hash(raw)).first()
+def rotate(raw: str, *, check=None):
+    """회전. `check(subject) -> 거절 code | None` 을 주면 토큰을 소비하기 **전에** 주체 상태를 본다.
+
+    거절이면 토큰을 `used` 로 만들지 않고 SubjectRefused(code) 를 던진다 — 정지 조직에서 새로고침을
+    되풀이해도 「재사용(도난 정황)」으로 family 가 폐기되지 않고 같은 사유가 계속 나온다.
+    """
+    row = RefreshToken.objects.select_related("operator", "membership__tenant").filter(token_hash=_hash(raw)).first()
     if row is None or row.revoked:
         raise RefreshRejected()
     if row.used:
@@ -64,9 +77,11 @@ def rotate(raw: str):
     if timezone.now() > row.family_expires_at:
         # 절대 14일 캡 경과 — 회전이 이 시계를 밀지 않으므로 탈취자도 여기서 멈춘다
         raise RefreshRejected()
+    subject = row.operator or row.membership
+    if check is not None and (code := check(subject)):
+        raise SubjectRefused(code)
     row.used = True
     row.save(update_fields=["used"])
-    subject = row.operator or row.membership
     subject_kwargs = {"operator": row.operator} if row.operator_id else {"membership": row.membership}
     new_raw = _issue_in_family(subject_kwargs, row.family_id, row.family_expires_at)
     return subject, new_raw

@@ -18,8 +18,8 @@ class ListAuditEventsArgs(TenantArgs):
 
 @register(
     "list_audit_events",
-    "이 테넌트에서 MCP로 부른 쓰기 도구 기록(최신 순): 시각·도구·부른 사람(user_sub)·커넥터(client_id)·토큰(jti)·인자(길면 잘림)·"
-    "결과(ok / 오류 코드 / internal / started=결과 모름). Admin만. 인자: limit?, cursor?(next_cursor). 실패: invalid_cursor.",
+    "이 조직에서 MCP로 부른 쓰기 도구 기록(최신 순): 시각·도구·부른 사람(user_sub)·커넥터(client_id)·토큰(jti)·인자(길면 잘림)·"
+    "결과(ok / 오류 코드 / internal / started=결과 모름). 인자: limit?, cursor?(next_cursor). 실패: invalid_cursor.",
     ListAuditEventsArgs,
     scope="flow.read",
     permission=AUDIT_READ,

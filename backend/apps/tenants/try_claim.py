@@ -44,7 +44,26 @@ class Claimed:
 
 
 def claim(raw_token: str | None, membership: Membership | None) -> Claimed:
-    """체험 세션(쿠키 원문)의 사본을 ``membership``의 테넌트에 새 초안 흐름으로 옮기고 체험 테넌트를 지운다."""
+    """체험 세션(쿠키 원문)의 사본을 ``membership``의 테넌트에 새 초안 흐름으로 옮기고 체험 테넌트를 지운다.
+
+    거절돼 그 조직에 활성 흐름이 하나도 없으면(시드 없이 만든 옮기기 조직, #494) 기본 흐름을 만든다 —
+    흐름 0개 조직은 공개 주소가 404 로 남는다(#534).
+    """
+    try:
+        return _claim(raw_token, membership)
+    except TryRefused:
+        if (
+            membership is not None
+            and has_permission(membership, FLOW_EDIT)
+            and not try_tenant.is_hidden(membership.tenant_id)
+        ):
+            from apps.flows.defaults import ensure_default_flow
+
+            ensure_default_flow(membership.tenant_id)
+        raise
+
+
+def _claim(raw_token: str | None, membership: Membership | None) -> Claimed:
     if membership is None:
         raise TryRefused("가입·로그인한 뒤 옮길 수 있어요.", code=LOGIN_REQUIRED)
     if not has_permission(membership, FLOW_EDIT) or try_tenant.is_hidden(membership.tenant_id):
@@ -66,8 +85,7 @@ def claim(raw_token: str | None, membership: Membership | None) -> Claimed:
         is_first_flow = not Flow.objects.filter(tenant_id=membership.tenant_id, archived_at__isnull=True).exists()
         flow = services.create_flow(membership.tenant_id, _free_name(membership.tenant_id, source.name), graph)
         if is_first_flow:
-            Flow.objects.filter(pk=flow.pk).update(is_public=True)
-            flow.is_public = True
+            flow = services.adopt_first_flow_as_default(membership.tenant_id, flow.id)
         try_tenant.delete_try_tenant(session.tenant_id)
     return Claimed(membership.tenant_id, flow.id, flow.name)
 

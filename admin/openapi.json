@@ -1764,6 +1764,17 @@
         "title": "QuickSetupIn",
         "type": "object"
       },
+      "ReactivateIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReactivateIn",
+        "type": "object"
+      },
       "RebuildOut": {
         "properties": {
           "status": {
@@ -3925,6 +3936,66 @@
           }
         ],
         "summary": "Operator Admin Invite",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/operator/tenants/{tenant_id}/reactivate": {
+      "patch": {
+        "description": "정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.\n되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409.",
+        "operationId": "apps_tenants_api_reactivate_tenant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactivateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "OperatorAuth": []
+          }
+        ],
+        "summary": "Reactivate Tenant",
         "tags": [
           "operator"
         ]

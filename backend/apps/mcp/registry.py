@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field, create_model
 
 from apps.flows.schema import JSON
 from apps.tenants.models import Membership
+from apps.tenants.permissions import ADMIN_ONLY
 from sandcorp_authkit.tokens import AccessToken
 
 type JSONObject = dict[str, JSON]
@@ -51,6 +52,7 @@ MCP_SCOPES: list[str] = ["flow.read", "flow.write", "flow.deploy", "flow.admin"]
 
 
 CONFIRM_FIELD = "confirm_token"
+ROLE_LABEL = "필요 역할: 관리자."  # 멤버에게 거부되는 도구(권한 비트가 ADMIN_ONLY)에만 붙는다(#531)
 SCOPE_LABEL = "필요 스코프:"  # tools/list 설명에 자동으로 붙는다(#491, 2단계 안내 앞) — 손으로 쓴 설명에 스코프를 또 쓰지 않는다.
 DESCRIPTION_SUFFIX = "(2단계) 먼저 미리보기를 사용자에게 보이고 확인을 받은 뒤 confirm_token으로 다시 부른다."
 
@@ -129,6 +131,8 @@ def register[A: BaseModel](
         raise ValueError(f"read-only MCP tool {name} cannot be destructive")
     model: type[BaseModel] = args_model
     scope_note = f"{SCOPE_LABEL} {scope}."
+    if permission in ADMIN_ONLY:  # 멤버에게는 거부될 도구 — 모델이 시도 전에 알 수 있게 필요 역할도 알린다(#531)
+        scope_note += f" {ROLE_LABEL}"
     description = f"{description.rstrip()} {scope_note}"  # 2단계 안내(DESCRIPTION_SUFFIX)는 이 뒤에 붙는다
     if preview is not None:
         if not writes:

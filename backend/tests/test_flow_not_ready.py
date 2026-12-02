@@ -1,7 +1,7 @@
 """배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다(#463).
 
 - resolve 의 200 몸통에 ``ready``: 기본 흐름에 배포 버전이 없으면 false.
-- message: 배포 버전이 없는 흐름의 세션은 403 ``Flow not ready``(저장·답 없음). 키 주소의 미배포는 기존대로 404(resolve·stream).
+- message: 배포 버전이 없는 흐름의 세션은 403 ``flow_not_ready`` 코드의 한국어 403(저장·답 없음). 키 주소의 미배포는 기존대로 404(resolve·stream).
 - 흐름이 아예 없는 옛 조직·이미 버전에 고정된 대화는 막지 않는다.
 """
 import pytest
@@ -64,7 +64,7 @@ def test_message_to_undeployed_default_flow_is_403_not_ready_and_saves_nothing(c
     resp = _post(client, sid)
 
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "Flow not ready", "code": "flow_not_ready"}
+    assert resp.json() == {"detail": "아직 준비 중인 상담입니다.", "code": "flow_not_ready"}
     assert not ChatMessage.objects.filter(session_id=sid).exists()
 
 

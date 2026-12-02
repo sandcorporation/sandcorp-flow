@@ -183,3 +183,166 @@ def test_operator_cannot_suspend_delete_or_invite_into_hidden_try_tenants(client
         tenant = Tenant.objects.get(pk=tenant_id)
         assert tenant.is_active
         assert not TenantInvite.objects.filter(tenant=tenant).exists()
+
+
+@pytest.mark.django_db
+def test_operator_created_tenant_has_brand_name_and_welcome_message(client, operator_token):
+    """운영자 화면에서 만든 조직도 위젯 첫 화면이 비지 않는다 — 브랜드 텍스트=조직 이름, 환영 문구 기본값(#534)."""
+    from apps.tenants.models import TenantConfig
+
+    made = _create_tenant(client, operator_token, "운영자가 만든 가게")
+
+    assert made.status_code == 201, made.content
+    config = TenantConfig.objects.get(tenant_id=made.json()["id"])
+    assert config.brand_name == "운영자가 만든 가게"
+    assert config.welcome_message == "안녕하세요. 무엇을 도와드릴까요?"
+
+
+@pytest.mark.django_db
+def test_long_operator_tenant_name_is_cut_to_the_brand_name_limit(client, operator_token):
+    from apps.tenants.models import TenantConfig
+
+    made = _create_tenant(client, operator_token, "가" * 200)
+
+    assert made.status_code == 201, made.content
+    assert TenantConfig.objects.get(tenant_id=made.json()["id"]).brand_name == "가" * 100
+
+
+# ── 정지 조직 되살리기(#554) ────────────────────────────────────────────────
+
+def _suspend(client, operator_token, tenant_id):
+    return client.patch(f"/api/operator/tenants/{tenant_id}/suspend", **_auth(operator_token))
+
+
+def _reactivate(client, operator_token, tenant_id, body=None):
+    return client.patch(f"/api/operator/tenants/{tenant_id}/reactivate", body or {}, content_type="application/json",
+                        **_auth(operator_token))
+
+
+@pytest.mark.django_db
+def test_reactivating_restores_login_widget_address_and_refresh(client, operator_token, tenant_with_key):
+    """정지 → 되살리기 → 정지 때 막힌 로그인(조직 고르기)·위젯 주소·키·refresh 가 다시 된다."""
+    from apps.tenants.members import active_memberships
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership
+    from tests.test_admin_auth import _member_login
+
+    tenant, raw_key = tenant_with_key
+    Tenant.objects.filter(pk=tenant.pk).update(slug="revive-co")
+    membership = make_membership(tenant)
+    _member_login(client, membership)
+    assert _suspend(client, operator_token, tenant.id).status_code == 200
+    assert client.post("/api/tenant/members/auth/refresh").json()["code"] == "tenant_suspended"
+    assert client.get("/api/chat/resolve", {"slug": "revive-co"}).status_code == 404
+    assert active_memberships(membership.user) == []
+    assert Tenant.verify_key(raw_key) is None
+
+    revived = _reactivate(client, operator_token, tenant.id, {"reason": "결제 확인됨"})
+
+    assert revived.status_code == 200 and revived.json()["is_active"] is True
+    assert "access_token" in client.post("/api/tenant/members/auth/refresh").json()
+    assert client.get("/api/chat/resolve", {"slug": "revive-co"}).status_code == 200
+    assert [m.tenant_id for m in active_memberships(membership.user)] == [tenant.id]
+    assert Tenant.verify_key(raw_key) is not None
+
+
+@pytest.mark.django_db
+def test_reactivating_leaves_who_when_and_why_in_the_audit_record(client, operator_token, tenant_with_key):
+    from apps.events.models import EventStore
+    from apps.tenants.models import Operator
+
+    tenant, _ = tenant_with_key
+    _suspend(client, operator_token, tenant.id)
+
+    _reactivate(client, operator_token, tenant.id, {"reason": "  오해로 정지  "})
+
+    event = EventStore.objects.get(type="tenant.reactivated", aggregate_id=str(tenant.id))
+    assert event.tenant_id == str(tenant.id) and event.occurred_at is not None
+    assert event.payload["reason"] == "오해로 정지"  # 앞뒤 공백은 뗀다
+    assert event.payload["by"] in Operator.objects.values_list("username", flat=True)
+    assert event.payload["at"] == event.occurred_at.isoformat()
+
+
+@pytest.mark.django_db
+def test_reactivating_without_a_reason_works_with_an_empty_one(client, operator_token, tenant_with_key):
+    from apps.events.models import EventStore
+
+    tenant, _ = tenant_with_key
+    _suspend(client, operator_token, tenant.id)
+
+    assert _reactivate(client, operator_token, tenant.id).status_code == 200
+    assert EventStore.objects.get(type="tenant.reactivated", tenant_id=str(tenant.id)).payload["reason"] == ""
+
+
+@pytest.mark.django_db
+def test_reactivating_an_active_tenant_is_a_409_and_records_nothing(client, operator_token, tenant_with_key):
+    from apps.events.models import EventStore
+
+    tenant, _ = tenant_with_key
+
+    r = _reactivate(client, operator_token, tenant.id, {"reason": "x"})
+
+    assert r.status_code == 409 and r.json()["code"] == "tenant_not_suspended"
+    assert not EventStore.objects.filter(type="tenant.reactivated").exists()
+
+
+@pytest.mark.django_db
+def test_only_the_owner_can_reactivate(client, tenant_with_key):
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership, member_token
+
+    tenant, _ = tenant_with_key
+    admin_token = member_token(make_membership(tenant, "admin"))
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=False)
+    url = f"/api/operator/tenants/{tenant.id}/reactivate"
+
+    anonymous = client.patch(url)
+    as_admin = client.patch(url, HTTP_AUTHORIZATION=f"Bearer {admin_token}")
+
+    assert anonymous.status_code == 401 and as_admin.status_code in (401, 403)
+    tenant.refresh_from_db()
+    assert tenant.is_active is False  # 대표가 아니면 되살리지 못한다
+
+
+@pytest.mark.django_db
+def test_hidden_try_tenants_cannot_be_reactivated(client, operator_token):
+    from apps.tenants import try_tenant
+    from apps.tenants.models import Tenant
+
+    lib_id = try_tenant.ensure_library()
+    Tenant.objects.filter(pk=lib_id).update(is_active=False)
+
+    assert _reactivate(client, operator_token, lib_id).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_concurrent_reactivations_record_once(client, operator_token, tenant_with_key):
+    """같은 조직을 동시에 되살려도 하나만 통과하고 감사 기록은 한 줄이다(진짜 동시 요청)."""
+    import threading
+
+    from django.db import connection
+    from django.test import Client
+
+    from apps.events.models import EventStore
+
+    tenant, _ = tenant_with_key
+    _suspend(client, operator_token, tenant.id)
+    codes: list[int] = []
+    lock = threading.Lock()
+
+    def worker():
+        try:
+            code = _reactivate(Client(), operator_token, tenant.id, {"reason": "동시"}).status_code
+            with lock:
+                codes.append(code)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(codes) == [200, 409]
+    assert EventStore.objects.filter(type="tenant.reactivated", tenant_id=str(tenant.id)).count() == 1
