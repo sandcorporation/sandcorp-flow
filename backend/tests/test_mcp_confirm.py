@@ -38,6 +38,9 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
 )
 from authkit_fakes import FixedClock, Signer
 
+# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
+pytestmark = pytest.mark.usefixtures("legacy_engine")
+
 OTHER_SUB = "m_01JB2Z3Y4X5W6V7T8S9R0Q1P2M"
 TOOL = "test_confirm_write"
 

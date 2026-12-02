@@ -14,6 +14,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 
+from apps.mcp import auth_log
 from apps.tenants import authkit
 from sandcorp_authkit.django import AuthNotConfigured, MissingToken, bearer_token, deny
 from sandcorp_authkit.resource import metadata_url
@@ -72,7 +73,10 @@ async def authenticate_kit(request: HttpRequest) -> AccessToken | HttpResponse:
         if BASE_SCOPE not in token.scopes:
             raise InsufficientScope(BASE_SCOPE)
     except kit_tokens.TokenRejected as exc:
+        auth_log.log_rejection(request, exc.reason)
         return deny(request, TokenRejected(exc.reason), resource_metadata_url=metadata)
     except (MissingToken, InsufficientScope) as exc:
+        if isinstance(exc, InsufficientScope):
+            auth_log.log_rejection(request, "scope")
         return deny(request, exc, resource_metadata_url=metadata)
     return token

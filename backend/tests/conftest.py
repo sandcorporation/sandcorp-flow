@@ -63,6 +63,25 @@ def reset_usage_context():
     yield
 
 
+@pytest.fixture
+def legacy_engine(settings) -> str:
+    """`FLOW_MCP_ENGINE=legacy` 고정 — legacy 응답 모양(D3–D16 이전)을 못박은 옛 MCP 시험용. 기본 엔진이 kit이 된 뒤에도 롤백 경로를 지킨다(F09)."""
+    settings.FLOW_MCP_ENGINE = "legacy"
+    return "legacy"
+
+
+@pytest.fixture(autouse=True)
+def _forget_kit_security_log():
+    """키트 보안 기록(SECURITY)은 업무 트랜잭션과 별도 연결로 커밋돼 시험 롤백에 안 쓸려 간다 — 이 시험이 그렇게 남겼으면 치운다."""
+    from sandcorp_kit.audit.security import separate_writes
+    from sandcorp_kit.audit.testing import forget_committed_security_log
+
+    before = separate_writes()
+    yield
+    if separate_writes() != before:
+        forget_committed_security_log()
+
+
 # ── Event pipeline test helpers (issues 142-151) ─────────────────────────────
 
 @pytest.fixture(autouse=True)

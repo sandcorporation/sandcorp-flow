@@ -39,7 +39,7 @@ def cap_arguments(arguments: JSON) -> JSON:
     return {"_truncated": True, "preview": text[:ARGUMENTS_CAP]}
 
 
-def _begin(tool: str, token: AccessToken, issuer: str, arguments: JSON) -> int:
+def write_begin(tool: str, token: AccessToken, issuer: str, arguments: JSON) -> int:
     with transaction.atomic():  # 실패가 바깥 트랜잭션을 망가뜨리지 않게(세이브포인트)
         user = User.objects.filter(iss=issuer, sub=token.sub).first()
         event = McpAuditEvent.objects.create(
@@ -53,7 +53,7 @@ def _begin(tool: str, token: AccessToken, issuer: str, arguments: JSON) -> int:
     return event.pk
 
 
-def _finish(event_id: int, result_code: str, tenant_id: uuid.UUID | None, stage: str | None) -> None:
+def write_finish(event_id: int, result_code: str, tenant_id: uuid.UUID | None, stage: str | None) -> None:
     with transaction.atomic():
         McpAuditEvent.objects.filter(pk=event_id).update(
             result_code=result_code[:64], tenant_id=tenant_id, confirm_stage=stage
@@ -61,14 +61,14 @@ def _finish(event_id: int, result_code: str, tenant_id: uuid.UUID | None, stage:
 
 
 async def begin(tool: str, token: AccessToken, issuer: str, arguments: JSON) -> int:
-    return await sync_to_async(_begin)(tool, token, issuer, arguments)
+    return await sync_to_async(write_begin)(tool, token, issuer, arguments)
 
 
 async def finish(
     event_id: int, result_code: str, membership: Membership | None, stage: str | None = None
 ) -> None:
     """`stage`는 2단계 도구의 단계(`preview`/`confirm`, #209). 보통 쓰기 도구는 None."""
-    await sync_to_async(_finish)(event_id, result_code, membership.tenant_id if membership else None, stage)
+    await sync_to_async(write_finish)(event_id, result_code, membership.tenant_id if membership else None, stage)
 
 
 # ── 읽기 ─────────────────────────────────────────────────────────────────────
