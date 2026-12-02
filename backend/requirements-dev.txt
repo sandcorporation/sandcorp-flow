@@ -1,5 +1,5 @@
 -r requirements.txt
 pytest>=8.0,<9.0
 pytest-django>=4.8,<5.0
-pytest-asyncio>=0.23,<1.0
+pytest-asyncio>=1.4,<2.0  # loop_factories 훅(#452) — 0.x 는 이벤트 루프 정책(DefaultEventLoopPolicy, 3.16 제거 예정)을 써야 했다
 factory-boy>=3.3,<4.0
