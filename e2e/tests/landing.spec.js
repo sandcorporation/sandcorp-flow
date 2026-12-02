@@ -22,7 +22,7 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
 
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
   await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
-  await expect(page.getByRole('link', { name: /^테넌트 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
+  await expect(page.getByRole('link', { name: /^내 조직 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
   await expect(page.getByRole('link', { name: /도입이 궁금하면 문의/ })).toHaveAttribute('href', 'https://sandcorp.co.kr/#home-inquiry')
   // Made by Sandcorp(#288): 서버 HTML 사전 삽입분은 마운트 때 걷히고 React 푸터의 링크 하나만 남는다.
   const madeBy = page.getByRole('link', { name: 'Made by Sandcorp' })
@@ -55,9 +55,9 @@ test('랜딩: 운영자 로그인 링크가 admin 의 Operator 로그인 화면�
   await expect(page.getByRole('heading', { name: 'Operator 로그인' })).toBeVisible()
 })
 
-test('랜딩: 테넌트 로그인 링크가 admin 의 테넌트 로그인 경로로 이어진다', async ({ page }) => {
+test('랜딩: 내 조직 로그인 링크가 admin 의 조직 로그인 경로로 이어진다', async ({ page }) => {
   await page.goto(LANDING)
-  const tenant = await page.getByRole('link', { name: /^테넌트 로그인/ }).getAttribute('href')
+  const tenant = await page.getByRole('link', { name: /^내 조직 로그인/ }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${tenant}`)
   await expect(page).toHaveURL(/\/admin-ui\/tenant/)
   await expect(page.locator('body')).not.toContainText('Not Found')
