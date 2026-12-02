@@ -227,7 +227,7 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | 프론트 | React 18 + Vite. 그래프 시각화: `react-force-graph-2d` |
 | 인증 | Operator: sandcorp-auth Resource Token(EdDSA, PyJWT — ADR-0028) + 옛 Operator JWT(python-jose, #21에서 걷어냄). 고객(멤버): 같은 sandcorp-auth 로그인 → Membership으로 Flow 테넌트 세션(JWT, python-jose — #40). Visitor는 공개 slug URL + opt-in HMAC 신원검증. TENANT_KEY는 HMAC API·break-glass Admin 초대용 |
 
-> **GPU**: 필요 없다. dev·시험의 기본 임베딩은 `fake_llm`의 결정적 가짜라 GPU·모델 내려받기 없이 mac·리눅스 어디서나 뜬다. 실제 bge-m3가 필요하면 `bash scripts/dc.sh dev --profile ollama up -d`와 `OLLAMA_BASE_URL=http://ollama:11434`(CPU로 돈다). GPU 호스트에서 쓰려면 `ollama` 서비스에 `runtime: nvidia`·`NVIDIA_VISIBLE_DEVICES=all`을 직접 겹치고, bge-m3가 GPU flash-attention에서 NaN을 내는 이슈로 `OLLAMA_FLASH_ATTENTION=0`을 그대로 둔다.
+> **GPU**: 필요 없다. dev·시험의 기본 임베딩은 `fake_llm`의 결정적 가짜라 GPU·모델 내려받기 없이 macOS·리눅스 어디서나 뜬다. 실제 bge-m3가 필요하면 `bash scripts/dc.sh dev --profile ollama up -d`와 `OLLAMA_BASE_URL=http://ollama:11434`(CPU로 돈다). GPU 호스트에서 쓰려면 `ollama` 서비스에 `runtime: nvidia`·`NVIDIA_VISIBLE_DEVICES=all`을 직접 겹치고, bge-m3가 GPU flash-attention에서 NaN을 내는 이슈로 `OLLAMA_FLASH_ATTENTION=0`을 그대로 둔다.
 
 ---
 
@@ -298,12 +298,12 @@ Operator 비밀번호 로그인은 없다(#21). 관리 화면 Operator 로그인
 
 ## 프로덕션 배포
 
-실서버(**oracle A1**, arm64·CPU 전용)는 **무중단 롤링**으로 배포한다 — main 병합을 GitHub Actions `release.yml`이 받아
+실서버(**운영 서버(A1)**, arm64·CPU 전용)는 **무중단 롤링**으로 배포한다 — main 병합을 GitHub Actions `release.yml`이 받아
 PR 검사를 다시 돌리면서 나란히 arm64 이미지 3개를 GitHub 호스팅 arm64 실행기에서 구워 GHCR에 올리고, 둘 다 통과하면 `production` 브랜치를 그 커밋으로 승격하면,
-Jenkins 잡 `flow-deploy`(Jenkinsfile)가 production push를 받아 oracle에서 `docker rollout`으로 교체한다(#340, ADR-0037). Jenkins 파이프라인은 공용 라이브러리 `deployFromBranch`(`deployFrom: 'production'`, 헬스 실패 시 직전 이미지로 자동 롤백)이고,
+배포 잡(Jenkinsfile)가 production push를 받아 운영 서버에서 `docker rollout`으로 교체한다(#340, ADR-0037). Jenkins 파이프라인은 공용 라이브러리 `deployFromBranch`(`deployFrom: 'production'`, 헬스 실패 시 직전 이미지로 자동 롤백)이고,
 되돌리기는 main에 revert PR(급하면 Jenkins `ROLLBACK_SHA`)이다.
 PR은 GitHub Actions `.github/workflows/pr-check.yml`이 `scripts/ci/check.sh`의 단계(로컬 Docker 시험 전부)·파괴적 migrate 검사·vite build를 잡마다 돌린다 — 전 잡 초록일 때 병합한다(`gh pr checks <PR> --watch`). `staging` 대상 PR에는 PR 검사가 돌지 않는다(#367) — 회귀는 staging→main PR의 전체 검사가 맡는다. NPM(Nginx Proxy Manager)이 공개 TLS를 종단한다. 운영 주소는 `https://flow.sandcorp.co.kr`,
-배포 경로는 Jenkins 잡 `flow-deploy`의 워크스페이스(호스트 `/var/jenkins_home/workspace/sandcorp-flow`), compose 프로젝트는 `sandcorp-flow-prod`다. 이 스택은 공유 박스에서
+배포 경로는 배포 잡의 워크스페이스(호스트 `/var/jenkins_home/workspace/<배포 잡>`), compose 프로젝트는 `sandcorp-flow-prod`다. 이 스택은 공유 박스에서
 도므로 서비스마다 메모리 상한을 둔다(합계 약 3.2G, 표는 deployment.md). 서버 쪽 설정(DNS·NPM·Jenkins
 잡·운영 `.env`)은 deployment.md의 「서버 쪽 할 일」 체크리스트를 따른다.
 Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다. CI·PR 검사는 GitHub Actions 전용이다 — 자세히는 docs/deployment.md 「PR 검사」.
@@ -474,7 +474,7 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
   - **migrate-guard 사본 전용 치환(#514)**: 사본은 공개 저장소에 내부 CI 저장소 이름을 두지 않으려고 받을 때 `sync-migrate-guard.sh` 의 `scrub()` 가 그 이름을 일반 낱말로 바꿉니다(머리말 해시는 치환 뒤 본문). `--rescrub` 로 지금 사본에 다시 적용하고, `--check` 는 남은 이름도 실패로 봅니다. 대기 검사기는 응답 약속을 동작 전에 걸고 `await` 해야 통과로 보고, e2e 의 `console.log` 도 막습니다.
   - **소스 검사(#515)**: 옛 낱말 검사(`admin/src/koreanLabelsSource.test.ts`)는 admin 에 더해 `widget/src`(랜딩·방침·위젯)를 읽고 면제 파일이 없습니다(dev compose 는 `./widget/src` 를 읽기 전용으로 마운트, PR 검사는 admin 실행의 tar 에 같이 넣습니다). `// failure-ok:` 면제는 영구 면제(이유만 — 「표시만 빠진다」)와 미뤄 둔 면제(`#번호` 필수, `DEFERRED_WAIVERS` 에 있어야 하고 `scripts/ci/check-waiver-issues.sh` 가 PR 검사 ① 에서 열린 이슈인지 Actions 기본 토큰으로 확인)로 나뉘며, 잠깐·나중·임시·TODO 가 든 면제는 번호가 없으면 실패합니다.
   - **소스 검사 빈틈(#526)**: 면제 이유에 보류·hold·다음에·FIXME·XXX 도 미루는 말로 보고(번호 없으면 인정 안 함), `/* failure-ok: … */` 블록 주석과 빈 `catch { /* … */ }` 안의 주석도 `//` 면제와 같은 판정을 받으며 `check-waiver-issues.sh` 가 블록 주석의 이슈 번호도 읽습니다. 낱말 검사는 한글 글 속이나 JSX 글에 섞인 Provider·Embedding·slug·hash 도 막습니다(`id`·쿼리 인자는 한글이 없어 넘김). 사람 넘김 안내 문구는 위젯·상담 콘솔·시험 대화 세 곳에 따로 있어 `scripts/test-shared-constants.sh` 가 같은 문자열인지 두 쌍을 봅니다.
-  - **공개 저장소 이름 검사(#524)**: `scripts/ci/check-public-names.sh` 가 내부 CI 저장소·다른 사내 저장소 이름·자격 ID·운영 포트·기계 사양·대표 계정 식별자가 추적 파일 어디에도 없는지 `git grep` 으로 봅니다(PR 검사 ①, 시험은 `test-check-public-names.sh`). 낱말은 스크립트에도 통째로 두지 않고 조각으로 이어 붙입니다. 걸리면 목록을 고치지 말고 그 파일의 문구를 「다른 사내 저장소」·「공용 배포 라이브러리(비공개)」 같은 일반 명사로 바꿉니다. 배포 잡 설정(XML)은 공개 저장소에 두지 않습니다. 시험·예시의 대표 식별자는 `owner-sub` 자리값입니다. 배포에 쓰이는 이름도 일반 이름입니다(#525): 운영 파일 `docker-compose.prod.yml`·`backend/nginx/nginx.prod.conf`, Jenkins 공용 라이브러리 `deploy-lib`(스텝 `deployFromBranch`), 배포 잡 `flow-deploy` — 저장소 밖 배포 설정(잡·라이브러리)을 이 이름에 맞춰 둔 뒤에 병합합니다.
+  - **공개 저장소 이름 검사(#524)**: `scripts/ci/check-public-names.sh` 가 내부 CI 저장소·다른 사내 저장소 이름·자격 ID·운영 포트·기계 사양·대표 계정 식별자가 추적 파일 어디에도 없는지 `git grep` 으로 봅니다(PR 검사 ①, 시험은 `test-check-public-names.sh`). 낱말은 스크립트에도 통째로 두지 않고 조각으로 이어 붙입니다. 걸리면 목록을 고치지 말고 그 파일의 문구를 「다른 사내 저장소」·「공용 배포 라이브러리(비공개)」 같은 일반 명사로 바꿉니다. 배포 잡 설정(XML)은 공개 저장소에 두지 않습니다. 시험·예시의 대표 식별자는 `owner-sub` 자리값입니다. 배포에 쓰이는 이름도 일반 이름입니다(#525): 운영 파일 `docker-compose.prod.yml`·`backend/nginx/nginx.prod.conf`, Jenkins 공용 라이브러리 `deploy-lib`(스텝 `deployFromBranch`), 배포 잡 — 저장소 밖 배포 설정(잡·라이브러리)을 이 이름에 맞춰 둔 뒤에 병합합니다.
   - **e2e 이미지의 Playwright 판(#521)**: `e2e/Dockerfile` 기본 이미지 판은 `e2e/package-lock.json` 의 `@playwright/test` 판과 같아야 합니다. 같으면 브라우저가 이미지에 들어 있어 `playwright install` 이 필요 없고, 어긋나면 브라우저가 수백 MB 새 층으로 쌓여 PR 검사 e2e 가 gha 캐시에서 그 층을 내려받느라 느려집니다. `scripts/ci/check-playwright-version.sh` 가 lint 에서 맞춰 봅니다. Playwright 를 올릴 때는 lock 과 이미지 태그를 함께 올립니다.
   - **백엔드 시험 병렬(#521)**: 전체 시험(`scripts/test.sh` 대상 없이, PR 검사 ②)은 한 job 안에서 pytest-xdist 일꾼(기본 4, `PYTEST_XDIST_AUTO_NUM_WORKERS` 로 덮음)으로 나눠 돕니다 — job 을 쪼개지 않습니다. 일꾼마다 시험 DB(`test_…_gwN`)와 Redis 논리 DB(`/N`, `config/settings/dev.py`)가 갈리고, 무거운 모듈은 세션 픽스처(`_preload_heavy_modules`, 본문 CPU 한도 밖)에서 일꾼마다 한 번 미리 불러 옵니다. 수집 결과가 일꾼마다 같아야 하므로 `parametrize` 값에 무작위를 넣지 않습니다. 파일·시험 하나를 고른 실행과 `tests/ -n 0` 은 직렬입니다.
   - **부하 재현(#177)**: `bash scripts/e2e-soak/soak.sh [판 수] [출력 폴더]` — 전체 e2e 판을 여러 번 돌리며 판마다 api 요청별 응답 시간·동시 처리 수, **이벤트 루프 지연과 막힌 순간의 스택**, 컨테이너 CPU, DB 대기를 따로 남기고 표로 요약합니다(`scripts/e2e-soak/README.md`).
@@ -523,6 +523,6 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 - **`0012` Tenant 부담 멀티 Provider(LLM·Embedding) + per-Tenant 가변차원 인덱스 + 재임베딩 재구축**
 - **`0013` 어드민 인증 access/refresh 토큰**
 - **`0014` 어드민 HTTP 클라이언트 OpenAPI(orval) 코드젠 + 전체 TS 전환**
-- **`0015` oracle 무중단(rolling) 배포 — docker-rollout + expand/contract + GHCR(arm64)** (제안)
+- **`0015` 운영 서버 무중단(rolling) 배포 — docker-rollout + expand/contract + GHCR(arm64)** (제안)
 - **`0016` Global Search 제거(Community 요약 폐기) — Local + 원문 폴백으로 대체, 엔티티 해소는 잔존**
 - **`0017` 어드민 리디자인 — React 유지(Next.js 기각) + Tailwind/shadcn + 중첩 URL 라우트 + 사이드바 셸**

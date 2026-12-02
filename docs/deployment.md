@@ -1,7 +1,7 @@
-# 배포 (oracle A1 무중단 롤링) — flow.sandcorp.co.kr
+# 배포 (운영 서버(A1) 무중단 롤링) — flow.sandcorp.co.kr
 
-실서버 **oracle**(Ampere A1, arm64, GPU 없음)에 무중단으로 배포하는 런북. main 병합을 GitHub Actions `release.yml`이 검사하고 **이미지를 굽고(arm64 실행기)
-`production` 브랜치로 승격**하면, Jenkins 잡 `flow-deploy`([Jenkinsfile](../Jenkinsfile))가 production push를 받아 **oracle에서 pull·교체만**
+실서버 **운영 서버**(Ampere A1, arm64, GPU 없음)에 무중단으로 배포하는 런북. main 병합을 GitHub Actions `release.yml`이 검사하고 **이미지를 굽고(arm64 실행기)
+`production` 브랜치로 승격**하면, 배포 잡([Jenkinsfile](../Jenkinsfile))가 production push를 받아 **운영 서버에서 pull·교체만**
 한다(#340, [ADR-0037](./adr/0037-actions-image-build-production-promote.md)). 파이프라인은 공용 Jenkins 라이브러리 `deploy-lib`(다른 사내 저장소, 비공개)의 `deployFromBranch`이고 이 저장소
 Jenkinsfile은 값만 넘긴다. PR은 GitHub Actions([.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml))가 검사한다(아래 「PR 검사」). 설계 근거는 [ADR-0015](./adr/0015-zero-downtime-rolling-deploy.md)(무중단 롤링)와
 [ADR-0037](./adr/0037-actions-image-build-production-promote.md)(Actions 이미지 빌드·production 승격, #340)이다. [ADR-0036](./adr/0036-image-build-on-jenkins.md)은 Jenkins 이미지 빌드의 이전 설계 기록이다.
@@ -21,25 +21,25 @@ PR → Actions PR 검사(pr-check.yml) 전 잡 초록 → main 병합
 [promote]  needs check·image. scripts/ci/promote.sh ff <sha> — production fast-forward만(강제 없음).
            production이 이미 더 새 판이면(늦게 끝난 옛 실행) 건너뜀
    │
-   ▼  production push 웹훅 → Jenkins 잡 flow-deploy (Jenkinsfile → 라이브러리 deployFromBranch deployFrom: 'production')
+   ▼  production push 웹훅 → 배포 잡 (Jenkinsfile → 라이브러리 deployFromBranch deployFrom: 'production')
 [이미지 확인]  굽지도 검사하지도 않는다. 세 이미지 <sha>가 GHCR에 보이는지 짧게 확인(waitForGhcrImage)
-[배포 on oracle]  같은 잡 워크스페이스에서 scripts/deploy.sh(SANDCORP_IMAGE_SHA=<sha>)
+[배포 on 운영 서버]  같은 잡 워크스페이스에서 scripts/deploy.sh(SANDCORP_IMAGE_SHA=<sha>)
                   실패하면 직전 성공 sha로 같은 스크립트를 SANDCORP_ROLLBACK=1(migrate 건너뜀)로 한 번 더 — 자동 롤백
    │
    ▼  pull → migrate → 정적 init swap → docker rollout(api·worker·worker-chat)
 [NPM] 공개 443/TLS → <A1 호스트>:${NGINX_PORT} → 우리 nginx → api / SPA
 ```
 
-- **CI·검사·이미지 빌드는 GitHub Actions 전용**이다. Jenkins는 `production`에서 승격된 Actions 이미지 태그를 GHCR에서 확인하고 oracle에서 배포만 한다. Jenkins의 `BUILD_ON=jenkins` 선택은 실패 처리하며, Actions가 막히면 release 실행을 재시도한다.
+- **CI·검사·이미지 빌드는 GitHub Actions 전용**이다. Jenkins는 `production`에서 승격된 Actions 이미지 태그를 GHCR에서 확인하고 운영 서버에서 배포만 한다. Jenkins의 `BUILD_ON=jenkins` 선택은 실패 처리하며, Actions가 막히면 release 실행을 재시도한다.
 - release 권한: 워크플로 기본 없음, check `contents: read`, image `packages: write`(이 잡만, GITHUB_TOKEN), promote `contents: write`(이 잡만).
   `GITHUB_TOKEN`의 production push는 다른 워크플로를 깨우지 않고, 저장소 웹훅(Jenkins)만 깨운다. secrets는 쓰지 않는다.
 - main의 PR 검사 캐시(gha)는 release의 check(workflow_call, `github.event_name`은 부른 쪽의 `push`)가 저장한다 — PR은 복원만 한다.
 - 이미지 태그 = **git SHA**(불변 핀). `:latest`는 더 올리지 않는다 — 운영 compose는 `IMAGE_TAG`로 셋을 고정하니,
-  oracle에서 compose를 손으로 부를 때도 `IMAGE_TAG=<sha>`를 준다(안 주면 옛 `:latest`를 받는다).
+  운영 서버에서 compose를 손으로 부를 때도 `IMAGE_TAG=<sha>`를 준다(안 주면 옛 `:latest`를 받는다).
 - 자동 롤백: 배포 스크립트가 실패하면(롤링·스모크) 직전 성공 빌드의 sha 이미지로 되돌린다. migrate는 되돌리지 않는다 —
   파괴적 migrate(열·표 지우기·바꾸기, null 불가 새 열에 `db_default` 없음)는 PR 검사가 막는다(원본 README).
 - **작업 규칙**: PR은 `gh pr checks <PR> --watch`로 Actions 전 잡이 초록일 때만 병합한다. 병합 뒤 release가 검사·굽기·승격을 마치고(10분 남짓)
-  Jenkins가 배포하므로 `wait-deploy.py --job flow-deploy --pr <PR> --start-timeout 30`으로 기다린다(Jenkins는 병합 시각 뒤 첫 빌드 = production push 빌드,
+  Jenkins가 배포하므로 `wait-deploy.py --job <배포 잡> --pr <PR> --start-timeout 30`으로 기다린다(Jenkins는 병합 시각 뒤 첫 빌드 = production push 빌드,
   GitHub 길은 병합 커밋의 `deploy` 상태 — production 머리가 병합 sha와 같으니 둘 다 맞는다. 기본 10분이면 승격 전에 NO_BUILD로 끝날 수 있다).
   release가 깨졌으면 배포는 일어나지 않는다 — `gh run list --workflow release.yml -L 3`으로 본다.
 
@@ -57,7 +57,7 @@ backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=g
 트리거는 `pull_request`·`workflow_call`(release)뿐(`pull_request_target` 금지), 권한 `contents: read`, secrets 없음, 액션은 커밋 SHA 고정이다.
 `sandcorp-authkit`은 공개 sandcorp-auth에서 git+https로 받으므로 자격이 필요 없다. 병합 조건은 **전 잡 초록**(`gh pr checks <PR> --watch`).
 로컬에서 `bash scripts/ci/check.sh`, 일부만 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.
-- Jenkins 멀티브랜치 PR 검사 잡 `flow-pr`는 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡 `flow-deploy`도 검사하지 않는다(release의 check가 한다, #340).
+- Jenkins 멀티브랜치 PR 검사 잡은 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡도 검사하지 않는다(release의 check가 한다, #340).
 - A1은 **arm64·CPU 전용** — ollama·paddle 없음(임베딩·OCR은 per-Tenant Provider / Vision OCR).
 
 ### 잡 파라미터
@@ -96,7 +96,7 @@ gunicorn/gevent→uvicorn + Celery worker-chat→taskiq로 전환하는 **첫 �
 
 | 파일 | 역할 |
 |---|---|
-| [Jenkinsfile](../Jenkinsfile) | 잡 `flow-deploy`: 라이브러리 `deployFromBranch`에 넘기는 값(Actions 이미지 3개·배포 스크립트) |
+| [Jenkinsfile](../Jenkinsfile) | 배포 잡: 라이브러리 `deployFromBranch`에 넘기는 값(Actions 이미지 3개·배포 스크립트) |
 | [.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml) | PR 검사(GitHub Actions): `check.sh` 단계별 잡 + 파괴적 migrate + vite build |
 | [scripts/ci/check.sh](../scripts/ci/check.sh) | PR 검사·배포 전 검사(로컬 Docker 시험 전부) |
 | [scripts/test-deploy.sh](../scripts/test-deploy.sh) | `deploy.sh` 시험(가짜 docker — 이미지 태그·자동 롤백 때 migrate 건너뜀) |
@@ -107,9 +107,9 @@ gunicorn/gevent→uvicorn + Celery worker-chat→taskiq로 전환하는 **첫 �
 ## 1회 설정
 
 ### A1 호스트
-**배포 디렉터리 = Jenkins 잡 `flow-deploy`의 워크스페이스**다(따로 clone하지 않는다). Jenkins 에이전트
+**배포 디렉터리 = 배포 잡의 워크스페이스**다(따로 clone하지 않는다). Jenkins 에이전트
 컨테이너에 `/opt` 마운트가 없어서다.
-- 에이전트 안 경로: `/home/jenkins/agent/workspace/sandcorp-flow`(= `$WORKSPACE`). 호스트 실경로: `/var/jenkins_home/workspace/sandcorp-flow`.
+- 에이전트 안 경로: `/home/jenkins/agent/workspace/<배포 잡>`(= `$WORKSPACE`). 호스트 실경로: `/var/jenkins_home/workspace/<배포 잡>`.
 - **전제: 호스트에 심볼릭 링크 `/home/jenkins/agent/workspace → /var/jenkins_home/workspace`**. compose는 상대
   bind mount(`backend/nginx/nginx.prod.conf` 등)를 에이전트 안 절대경로로 풀어 호스트 docker 데몬에 넘기므로,
   호스트에도 같은 경로가 있어야 같은 파일이 붙는다. 링크가 없으면 nginx가 설정 없이 뜬다.
@@ -117,9 +117,9 @@ gunicorn/gevent→uvicorn + Celery worker-chat→taskiq로 전환하는 **첫 �
 
 ```bash
 # 1) .env 작성 — 워크스페이스(호스트 경로)에 템플릿 복사 후 채운다 (아래 "환경변수" 참조). 이미지·git에 절대 포함 금지
-cd /var/jenkins_home/workspace/sandcorp-flow
+cd /var/jenkins_home/workspace/<배포 잡>
 cp .env.prod.example .env && chmod 600 .env && vi .env
-#    NGINX_PORT를 비어 있는 호스트 포트로 정한다(운영 포트는 비공개 운영 문서). NPM이 이 포트로 붙는다. Oracle 보안목록엔 열지 말 것.
+#    NGINX_PORT를 비어 있는 호스트 포트로 정한다(운영 포트는 비공개 운영 문서). NPM이 이 포트로 붙는다. 운영 서버 보안목록엔 열지 말 것.
 
 # 2) GHCR pull 인증 (classic PAT, read:packages, org면 SSO authorize)
 echo "<PAT>" | docker login ghcr.io -u <github-user> --password-stdin
@@ -130,12 +130,12 @@ echo "<PAT>" | docker login ghcr.io -u <github-user> --password-stdin
 - **`docker rollout` 플러그인은 에이전트(빌드 실행 유저) 쪽에 설치**한다: 운영은 `/root/.docker/cli-plugins/docker-rollout`.
   확인은 `docker rollout --help | grep 'Rollout new Compose'` — 플러그인이 없으면 `docker rollout --help`가 docker 일반 도움말을 **exit 0**으로 내서
   「있음」으로 오판한다(첫 배포 build 2가 이걸로 롤링 단계에서 실패). `scripts/deploy.sh`도 시작할 때 같은 grep으로 확인하고 없으면 migrate 전에 멈춘다.
-- **Job `flow-deploy`(파이프라인)**: 잡 설정(XML)은 공개 저장소에 두지 않는다 — 비공개 운영 문서에 있다.
+- **배포 잡(파이프라인)**: 잡 설정(XML)은 공개 저장소에 두지 않는다 — 비공개 운영 문서에 있다.
   - Pipeline script from SCM: `git@github.com:sandcorporation/sandcorp-flow.git`(자격은 비공개 운영 문서), 브랜치 `*/production`(#340 전에는 `*/main`), Script Path `Jenkinsfile`.
   - 트리거(GitHub hook)·동시 실행 금지·파라미터는 라이브러리 `deployFromBranch`가 정한다.
   - **Manage Jenkins → Security → Git Host Key Verification → "Accept first connection"**.
-  - 배포 단계는 `oracle` 노드의 잡 워크스페이스에서 돈다. 파이프라인의 `checkout scm`은 추적 파일만 바꾸므로 `.env`·`media`는 그대로다.
-- **빌드 노드 자격은 필요 없다.** Jenkins는 이미지 빌드·GHCR 쓰기를 하지 않는다. oracle의 Docker 로그인은 GHCR **읽기** 권한만 쓴다. 알림 자격은 기존대로 사용한다(자격 ID는 비공개 운영 문서).
+  - 배포 단계는 운영 서버 노드의 잡 워크스페이스에서 돈다. 파이프라인의 `checkout scm`은 추적 파일만 바꾸므로 `.env`·`media`는 그대로다.
+- **빌드 노드 자격은 필요 없다.** Jenkins는 이미지 빌드·GHCR 쓰기를 하지 않는다. 운영 서버의 Docker 로그인은 GHCR **읽기** 권한만 쓴다. 알림 자격은 기존대로 사용한다(자격 ID는 비공개 운영 문서).
 - **GHCR login**: Jenkins 컨테이너 안(빌드 실행 유저)에서 1회. 컨테이너를 자주 재생성하면 Execute
   shell 맨 앞에서 Credential로 매번 login하는 게 견고: `echo "$GHCR_PAT" | docker login ghcr.io -u "$GHCR_USER" --password-stdin`.
 
@@ -226,7 +226,7 @@ relay·bridge 5개는 #290에서 `events` 하나로 합쳤다(그룹을 다시 �
   핸들러는 iframe 안 우리 window만 감싼다. 그래도 `allowUrls`로 우리 번들(`<출처>/embed/`·`/admin-ui/`)에서 난 오류만 받는다(확장 스크립트 제외).
 - 보내지 않는 것: 요청 본문·쿠키·자격증명 헤더·프레임 지역 변수·토큰 모양 문자열(JWT·`Bearer`·`sk-` 키·`token=` 쿼리), 의도한 4xx
   (ninja `HttpError` 4xx·검증 실패·인증 실패, `Http404`·`PermissionDenied`). 소스맵은 올리지 않는다.
-- **확인**(DSN을 넣고 재배포한 뒤, oracle 워크스페이스에서):
+- **확인**(DSN을 넣고 재배포한 뒤, 운영 서버 워크스페이스에서):
 
   ```bash
   docker compose -f docker-compose.prod.yml exec -T api python manage.py glitchtip_test
@@ -238,10 +238,10 @@ relay·bridge 5개는 #290에서 `events` 하나로 합쳤다(그룹을 다시 �
 
 ## 배포 / 롤백
 
-- **배포**: `main`에 병합 → release.yml이 검사·이미지·승격 → production push → Jenkins `flow-deploy`가 배포. 이미 배포한 sha는 다시 돌지 않는다(NOT_BUILT) — 같은 sha를 강제로 다시 배포하려면 `ROLLBACK_SHA=<그 sha>`. 배포까지 갔다 실패한 sha는 「Build Now」가 다시 시도한다.
+- **배포**: `main`에 병합 → release.yml이 검사·이미지·승격 → production push → 배포 잡이 배포. 이미 배포한 sha는 다시 돌지 않는다(NOT_BUILT) — 같은 sha를 강제로 다시 배포하려면 `ROLLBACK_SHA=<그 sha>`. 배포까지 갔다 실패한 sha는 「Build Now」가 다시 시도한다.
 - release가 실패하면(검사·굽기) production은 그대로고 배포도 없다. 고친 PR을 병합하면 그 sha로 승격된다. GitHub 장애 등으로 굽기만 막혔으면 실패한 잡만 다시(`gh run rerun <id> --failed`), Actions 자체를 쓸 수 없으면 배포하지 않는다. GitHub Actions를 복구한 뒤 실패한 release 실행을 다시 한다.
 - **되돌리기(정석)**: main에 **revert PR** → 병합하면 release가 그 커밋을 승격·배포한다. production은 앞으로만 간다 — 옛 sha로 강제로 옮기는 워크플로는 두지 않는다(ruleset이 강제 push를 막고, 조직 ruleset은 Actions를 bypass로 받지 않는다).
-- **되돌리기(급할 때)**: Jenkins `flow-deploy`를 「Build with Parameters」로 `ROLLBACK_SHA=<되돌릴 커밋 sha 40자>`. 빌드 없이 oracle이 그 sha 이미지를 pull해 같은 migrate·교체 절차를 밟는다(배포 스크립트·compose는 지금 production 것, 검사 없음). production은 그대로라 다음 승격이 다시 앞으로 간다 — 곧이어 revert PR로 main도 맞춘다. migrate는 앞으로만 가므로 되돌리는 코드가 새 스키마를 못 읽으면 DB를 따로 되돌려야 한다.
+- **되돌리기(급할 때)**: 배포 잡을 「Build with Parameters」로 `ROLLBACK_SHA=<되돌릴 커밋 sha 40자>`. 빌드 없이 운영 서버가 그 sha 이미지를 pull해 같은 migrate·교체 절차를 밟는다(배포 스크립트·compose는 지금 production 것, 검사 없음). production은 그대로라 다음 승격이 다시 앞으로 간다 — 곧이어 revert PR로 main도 맞춘다. migrate는 앞으로만 가므로 되돌리는 코드가 새 스키마를 못 읽으면 DB를 따로 되돌려야 한다.
   - ⚠️ expand/contract라 **마이그레이션 역방향이 불가**할 수 있음 — 파괴적 스키마 변경은 애초에 금지(롤백 가능성 보존).
 
 ## 트러블슈팅
@@ -282,7 +282,7 @@ curl -sN -X POST "https://flow.sandcorp.co.kr/api/tenant/flows/<flow-id>/test/" 
 
 ## 동시 위젯 턴의 지식 검색 대기 확인 (#262)
 
-운영 위젯 턴은 taskiq `worker-chat`(`--workers 2 --max-async-tasks 25`)에서 돈다. 한 워커 프로세스의 턴들은 DB 단계를 thread-sensitive 스레드 하나에서 돌리지만, 지식 검색의 임베딩 HTTP는 그 스레드 밖(풀 스레드)에서 기다린다(ADR-0035 #262 덧붙임). 그래서 한 대화의 임베딩이 느려도 다른 대화의 DB·검색 단계가 그 시간만큼 기다리지 않는다. DB 연결 수는 늘지 않는다. 그 풀은 파이썬 기본(`min(32, CPU+4)`, oracle 4코어면 8)이 아니라 `LOOP_THREAD_POOL_SIZE`(기본 32)로 건다(#322, `apps.core.loop_pool`) — 동시 턴이 8개를 넘어도 임베딩·http_tool이 줄을 서지 않는다.
+운영 위젯 턴은 taskiq `worker-chat`(`--workers 2 --max-async-tasks 25`)에서 돈다. 한 워커 프로세스의 턴들은 DB 단계를 thread-sensitive 스레드 하나에서 돌리지만, 지식 검색의 임베딩 HTTP는 그 스레드 밖(풀 스레드)에서 기다린다(ADR-0035 #262 덧붙임). 그래서 한 대화의 임베딩이 느려도 다른 대화의 DB·검색 단계가 그 시간만큼 기다리지 않는다. DB 연결 수는 늘지 않는다. 그 풀은 파이썬 기본(`min(32, CPU+4)`, 운영 서버 4코어면 8)이 아니라 `LOOP_THREAD_POOL_SIZE`(기본 32)로 건다(#322, `apps.core.loop_pool`) — 동시 턴이 8개를 넘어도 임베딩·http_tool이 줄을 서지 않는다.
 
 **운영 확인 절차**(배포 뒤 한 번): 지식 검색 노드가 있는 공개 흐름에서 서로 다른 방문자 대화 5개를 거의 동시에 보낸다(위젯 창 여러 개, 또는 `POST /api/chat/message`를 동시에). 각 세션 상세의 판단 기록(노드 배지 시간, 또는 `GET …/sessions/{id}/decision-traces`의 `duration_ms`)에서 지식 검색 노드 시간을 본다.
 - **정상**: 다섯 대화의 kb `duration_ms`가 혼자 보낸 대화의 kb 시간과 비슷하다.
@@ -309,14 +309,14 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
 
 1. **DNS**: `flow.sandcorp.co.kr` A 레코드 → NPM이 있는 A1 공인 IP(다른 sandcorp.co.kr 서브도메인과 같은 방식).
 2. **A1 호스트 준비(1회)**
-   - [x] 배포 디렉터리 = Jenkins 워크스페이스 `/var/jenkins_home/workspace/sandcorp-flow`, 호스트 심볼릭 링크 `/home/jenkins/agent/workspace → /var/jenkins_home/workspace`(위 「A1 호스트」).
+   - [x] 배포 디렉터리 = Jenkins 워크스페이스 `/var/jenkins_home/workspace/<배포 잡>`, 호스트 심볼릭 링크 `/home/jenkins/agent/workspace → /var/jenkins_home/workspace`(위 「A1 호스트」).
    - [x] 워크스페이스에 `cp .env.prod.example .env` 후 아래 필수 키를 채운다. 파일 권한 600.
    - [ ] `docker login ghcr.io`(Jenkins 실행 유저, `read:packages` PAT) 확인. 이미지 이름은 `sandcorp-flow-{api,admin,widget}`.
    - [x] `docker rollout` 플러그인을 에이전트 `/root/.docker/cli-plugins/docker-rollout`에 설치, 확인은 `docker rollout --help | grep 'Rollout new Compose'`(exit 0만 보면 오판).
 3. [x] **운영 `.env` 필수 키**(16개 투입)(이름만): `DJANGO_SETTINGS_MODULE=config.settings.prod`, `SECRET_KEY`(생성 후 **영구 고정**), `ALLOWED_HOSTS`(`flow.sandcorp.co.kr,127.0.0.1,localhost`), `CSRF_TRUSTED_ORIGINS`(`https://flow.sandcorp.co.kr`), `DB_HOST`·`DB_PORT`·`DB_NAME=sandcorp_flow`·`DB_USER`·`DB_PASSWORD`, `REDIS_URL`, `EVENTS_TOPIC`, `NGINX_PORT`. `AUTH_OWNER_SUB`(#20, 값은 대표 계정 username). `AUTH_CLIENT_ID`·`AUTH_CLIENT_SECRET`·`AUTH_REDIRECT_URI`·`AUTH_WEBHOOK_SECRET`(#21, 7번). 플랫폼 키·체험 한도 이름은 10번.
-4. [x] **NGINX_PORT 정하기**: 박스에서 비어 있는 호스트 포트(`ss -ltn`)를 골라 `.env`에 쓴다. Oracle 보안목록에는 열지 않는다.
+4. [x] **NGINX_PORT 정하기**: 박스에서 비어 있는 호스트 포트(`ss -ltn`)를 골라 `.env`에 쓴다. 운영 서버 보안목록에는 열지 않는다.
 5. [x] **NPM**(NPMplus 호스트 19·인증서 27, `flow.sandcorp.co.kr` → `<docker 호스트>:<NGINX_PORT>`): Proxy Host `flow.sandcorp.co.kr` → Forward `<A1 호스트>:<NGINX_PORT>`(http), Websockets 켬, SSL Let's Encrypt + Force SSL, Advanced 칸에 `proxy_buffering off; proxy_request_buffering off; proxy_read_timeout 3600s;`(SSE).
-6. [x] **Jenkins 잡** `flow-deploy`: 위 「Jenkins」 절의 파이프라인 잡(SCM `git@github.com:sandcorporation/sandcorp-flow.git`, 브랜치 `*/production`, Script Path `Jenkinsfile` — 잡 설정 XML은 비공개 운영 문서). 저장소 웹훅은 push 이벤트만 전달한다.
+6. [x] **배포 잡**: 위 「Jenkins」 절의 파이프라인 잡(SCM `git@github.com:sandcorporation/sandcorp-flow.git`, 브랜치 `*/production`, Script Path `Jenkinsfile` — 잡 설정 XML은 비공개 운영 문서). 저장소 웹훅은 push 이벤트만 전달한다.
 7. **sandcorp-auth 등록**(ADR-0028):
    - [x] **리소스**(auth 리소스 id 6): sandcorp-auth에 Flow 리소스 `https://flow.sandcorp.co.kr/api`(스코프 `admin`·`login`)가 등록돼 있는지 확인한다. 토큰의 `aud`가 이 값과 정확히 같아야 한다(끝 `/` 없음).
    - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB`(값은 대표 계정 username — 예시는 `owner-sub`). `AUTH_ISSUER`·`AUTH_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다). `AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)은 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
@@ -340,7 +340,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | `PLATFORM_LLM_MODEL` | `gpt-4o-mini` | 체험 테넌트의 챗·자료 정리 모델. |
     | `PLATFORM_EMBED_MODEL` | `text-embedding-3-small` | 체험 테넌트의 임베딩. 본래 1536차원이지만 OpenAI `dimensions` 인자로 테넌트 `embed_dim`(기본 1024)에 맞춰 보낸다 — 인덱스 차원·「Provider 바꾸면 재임베딩」 규칙이 그대로다. |
     | `TRIAL_TURNS` | `200` | 새 조직이 받는 체험 턴(1턴 = 방문자 메시지 하나). 0009 마이그레이션 때 기존 조직도 이 값을 받는다. |
-    | `FLOW_MCP_ALLOWED_ORIGINS` | (적지 않아도 된다) | sandcorp-kit 적용(#428) 설정. 값의 뜻은 README 「sandcorp-kit」. 키트는 `requirements.txt`가 커밋 SHA로 고정해 받는다(공개 저장소, 자격 불필요). `/mcp`는 키트 검증기·키트 엔진 하나뿐이다 — 이전의 롤백 스위치 `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE`은 **F10에서 없앴다**(운영 `.env`에 남아 있어도 읽지 않으니 지워도 된다). 병합 뒤 `wait-deploy.py --job flow-deploy --pr <PR> --start-timeout 30`으로 배포를 기다리고 `McpAuditEvent`의 `started` 잔류와 `/mcp` 5xx·401 비율을 본다. 이상하면 `check_mcp_jwks`(아래)와 `MCP token rejected` 경고 줄의 사유를 먼저 본다. 거절된 토큰마다 경고 한 줄이 남는다(`MCP token rejected: reason=… kid=… alg=… iss=… aud=…`, 토큰·서명·sub는 없음). |
+    | `FLOW_MCP_ALLOWED_ORIGINS` | (적지 않아도 된다) | sandcorp-kit 적용(#428) 설정. 값의 뜻은 README 「sandcorp-kit」. 키트는 `requirements.txt`가 커밋 SHA로 고정해 받는다(공개 저장소, 자격 불필요). `/mcp`는 키트 검증기·키트 엔진 하나뿐이다 — 이전의 롤백 스위치 `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE`은 **F10에서 없앴다**(운영 `.env`에 남아 있어도 읽지 않으니 지워도 된다). 병합 뒤 `wait-deploy.py --job <배포 잡> --pr <PR> --start-timeout 30`으로 배포를 기다리고 `McpAuditEvent`의 `started` 잔류와 `/mcp` 5xx·401 비율을 본다. 이상하면 `check_mcp_jwks`(아래)와 `MCP token rejected` 경고 줄의 사유를 먼저 본다. 거절된 토큰마다 경고 한 줄이 남는다(`MCP token rejected: reason=… kid=… alg=… iss=… aud=…`, 토큰·서명·sub는 없음). |
     | `TENANT_SECRET_KEYS` | (선택, 값은 대장 보관) | 테넌트 비밀(공급자 API 키·`TenantSecret`) 암호화 키(#439) — Fernet 키를 쉼표로, **첫 키가 쓰기 키**. `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`로 만든다. **영구 보존**(잃으면 저장된 키를 풀 수 없다). 비면 지금처럼 `SECRET_KEY` 파생 키로 쓰고 기동 검사 경고 `flow_crypto.W001`만 난다 — 옛 암호문은 키를 켠 뒤에도 늘 풀린다. 켠 뒤 기존 행을 옮기려면 DB 덤프 → `manage.py rotate_secret_keys --dry-run`(`복호화 실패 0건` 확인) → `manage.py rotate_secret_keys`. 키를 바꿀 때는 새 키를 앞에 두고 옛 키를 남긴 채 같은 순서로 돌린 뒤에만 옛 키를 뺀다. |
     | `MCP_AUDIT_RETENTION_DAYS` | `180` | MCP 쓰기 감사 로그 보존 일수(#208). 지나면 `prune_mcp_audit`(하루 한 번 cron)가 지운다. |
     | `TRY_TENANT_TTL_HOURS` | `24` | Try Session 체험 테넌트의 수명(ADR-0030). 첫 쓰기(세션 생성)부터 잰다(ADR-0032). 지나면 `prune_try_tenants`가 테넌트째 지운다. |

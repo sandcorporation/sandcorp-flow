@@ -4,8 +4,8 @@
 Accepted (2026-11-09, #340). [ADR-0036](0036-image-build-on-jenkins.md)(Jenkins에서 굽기)을 대체한다. 본보기는 다른 사내 저장소의 같은 흐름(비공개).
 
 ## Context
-ADR-0036 뒤 main push마다 Jenkins 잡 `flow-deploy`가 배포 전 검사(`scripts/ci/check.sh`)와 이미지 셋(api·admin·widget) 굽기를
-mac(못 잡으면 home, QEMU)에서 하고 oracle에 배포했다. 배포 경로에 mac 디스크·메모리 부족, 공유 노드의 e2e 3초 한도 흔들림이 섞여
+ADR-0036 뒤 main push마다 배포 잡이 배포 전 검사(`scripts/ci/check.sh`)와 이미지 셋(api·admin·widget) 굽기를
+빌드 서버(못 잡으면 대체 빌드 서버, QEMU)에서 하고 운영 서버에 배포했다. 배포 경로에 빌드 서버 디스크·메모리 부족, 공유 노드의 e2e 3초 한도 흔들림이 섞여
 배포가 검사 탓에 깨졌다(배포 #34). 한편 PR 검사는 이미 GitHub 호스팅 Actions로 옮겼고(#317·#320), sandcorp-authkit이
 공개 저장소에서 git+https로 받아져 이미지 빌드에 자격이 필요 없어졌다. 저장소가 공개라 GitHub 호스팅 arm64 실행기(`ubuntu-24.04-arm`)를 쓸 수 있다.
 

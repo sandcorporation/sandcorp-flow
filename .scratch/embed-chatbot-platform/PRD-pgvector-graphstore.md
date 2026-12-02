@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 ## Problem Statement
 
-prod(Oracle Ampere A1, 4코어/24GB, CPU 전용)에 backend·frontend·**Postgres**·Redis가 이미 떠 있는데,
+prod(운영 서버(Ampere A1), 4코어/24GB, CPU 전용)에 backend·frontend·**Postgres**·Redis가 이미 떠 있는데,
 여기에 **Neo4j(JVM)**까지 올리기엔 박스가 너무 북적인다. Neo4j는 고정 힙(우리가 4G로 묶은 그놈)을
 잡는 가장 무거운 입주자다. 게다가 향후 Postgres를 **OCI Database with PostgreSQL(관리형)**로 옮길
 계획이라, 그래프/벡터 저장이 Postgres로 통합돼 있으면 이전이 단순해진다.

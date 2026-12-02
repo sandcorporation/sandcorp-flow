@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# oracle(Ampere A1) 무중단 배포 — Jenkins 잡 flow-deploy(공용 라이브러리 deployFromBranch의 deployScript)가 oracle 노드의
+# 운영 서버(Ampere A1) 무중단 배포 — 배포 잡(공용 라이브러리 deployFromBranch의 deployScript)가 운영 서버 노드의
 # 잡 워크스페이스에서 부른다(ADR-0015·0036, 공용 배포 라이브러리).
 #
 # 사용법(원격 A1에서): bash scripts/deploy.sh <git-sha>

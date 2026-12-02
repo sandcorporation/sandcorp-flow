@@ -1,5 +1,5 @@
-# oracle(Ampere A1, arm64, GPU 없음) prod 배포 — GHCR 이미지를 pull만 한다(빌드 안 함).
-# GitHub Actions가 이미지를 빌드하고 Jenkins 잡 flow-deploy는 production 승격 이미지만 oracle에 배포한다(ADR-0037).
+# 운영 서버(Ampere A1, arm64, GPU 없음) prod 배포 — GHCR 이미지를 pull만 한다(빌드 안 함).
+# GitHub Actions가 이미지를 빌드하고 배포 잡은 production 승격 이미지만 운영 서버에 배포한다(ADR-0037).
 #
 # - 모든 backend 서비스(api·worker·worker-chat·events)는 같은 sandcorp-flow-api 이미지.
 #   events = relay + 소비자 그룹 4개를 한 프로세스로(#290). replica 1개 고정(relay 단일 인스턴스).
@@ -190,7 +190,7 @@ services:
   nginx:
     image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
     # 호스트 포트로 노출 → NPM이 <A1 호스트>:${NGINX_PORT}로 포워딩한다(공유 네트워크 불필요).
-    # 이 포트는 Oracle 보안목록에 열지 말 것 — 같은 호스트의 NPM만 접근한다.
+    # 이 포트는 운영 서버 보안목록에 열지 말 것 — 같은 호스트의 NPM만 접근한다.
     ports:
       - "172.17.0.1:${NGINX_PORT:-8080}:80"
     volumes:

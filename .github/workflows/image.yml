@@ -1,6 +1,6 @@
 # 배포 이미지(#340): main push마다 linux/arm64 이미지 셋(api·admin·widget)을 GitHub 호스팅 arm64 실행기에서 네이티브로 굽고 ghcr에 올린다.
 # main push에서는 release.yml이 검사와 나란히 workflow_call로 부른다(#347). 이미지가 모두 오르면 release.yml이 production을 승격하고,
-# Jenkins `flow-deploy`는 production 머리의 이 태그를 받아(공용 배포 라이브러리(비공개)의 deployFromBranch deployFrom) 운영 호스트에 배포한다.
+# 배포 잡은 production 머리의 이 태그를 받아(공용 배포 라이브러리(비공개)의 deployFromBranch deployFrom) 운영 호스트에 배포한다.
 #
 # 보안 규칙(공개 저장소):
 #   - main push의 release.yml(workflow_call)과 수동 실행만. pull_request·pull_request_target으로 이미지를 굽거나 올리지 않는다.

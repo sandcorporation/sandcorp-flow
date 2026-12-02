@@ -159,7 +159,7 @@ Tenant가 자기 키로 비용을 부담하는 챗·추출 LLM 제공자 설정.
 _Avoid_: model_id(이제 LLM Provider의 chat_model로 흡수); OpenRouter 전용(provider는 다중)
 
 **Embedding Provider**
-Tenant가 자기 키로 비용을 부담하는 임베딩 제공자 설정. 타입은 **OpenAI · Custom**만(Claude는 임베딩 API가 없어 제외). LLM Provider와 **독립**. 임베딩 모델이 벡터 공간을 정의하므로, Embedding Provider 변경은 저장된 벡터를 무효화 → **재임베딩 재구축**(그래프 구조 보존, 무중단 swap, `Graph Freshness=rebuilding`)을 유발한다. 프로덕션엔 플랫폼 기본 폴백이 없어(GPU 없는 Oracle A1) Tenant 설정이 필수. 벡터 인덱스는 가변 차원 때문에 per-Tenant로 격리된다.
+Tenant가 자기 키로 비용을 부담하는 임베딩 제공자 설정. 타입은 **OpenAI · Custom**만(Claude는 임베딩 API가 없어 제외). LLM Provider와 **독립**. 임베딩 모델이 벡터 공간을 정의하므로, Embedding Provider 변경은 저장된 벡터를 무효화 → **재임베딩 재구축**(그래프 구조 보존, 무중단 swap, `Graph Freshness=rebuilding`)을 유발한다. 프로덕션엔 플랫폼 기본 폴백이 없어(GPU 없는 운영 서버(A1)) Tenant 설정이 필수. 벡터 인덱스는 가변 차원 때문에 per-Tenant로 격리된다.
 _Avoid_: LLM Provider와 동일시(독립 설정); 차원만으로 호환 판단(모델 정체성이 공간을 정함)
 
 ## Human-in-the-Loop (HITL)
