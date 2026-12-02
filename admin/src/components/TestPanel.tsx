@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { appsMemoryApiGetSessionDecisionTraces } from '../generated/endpoints/sessions/sessions'
 import { appsTenantsApiGetTrial } from '../generated/endpoints/tenant/tenant'
 import { HttpError } from '../mutator'
-import type { FlowError, FlowGraph } from '@/lib/flowGraph'
+import { handleLabel, type FlowError, type FlowGraph } from '@/lib/flowGraph'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { tryRefusal, type TryRefusal } from '@/lib/tryRefusal'
 import {
-  entryLabel, entryPricing, formatCost, formatTokens, notRunMessage, restoredTurns, sessionTotals, turnTotals,
+  entryLabel, entryPricing, formatCost, formatTokens, notRunMessage, restoredTurns, sessionTotals, turnTotals, unpricedNote,
   type SseEvent, type TestTurn, type Totals, type TraceEntry,
 } from '@/lib/testTrace'
 import { applyLiveEvent, emptyLiveRun, liveRunFromEntries, type LiveRun } from '@/lib/liveRun'
@@ -136,8 +136,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   }
   return (
     <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">저장된 초안으로 돕니다. 배포하지 않아도 되고 실제 넘김·알림은 없습니다. 체험 대화 한 번을 씁니다.</p>
+      <div className="flex items-center justify-end">
         <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
@@ -151,12 +150,15 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
       <ol className="space-y-2" aria-live="polite">
         {turns.map((t) => (
           <li key={t.n} className="space-y-1.5 text-sm">
-            <p className="ml-6 whitespace-pre-wrap border border-line-soft bg-raised px-2 py-1">{t.message}</p>
-            {t.reply && <p data-reply className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1">{t.reply}</p>}
+            {/* 낭독으로 말한 사람을 가른다 — 손님 말·챗봇 말·안내 줄(위젯과 같은 꼴, #539) */}
+            <p className="ml-6 whitespace-pre-wrap border border-line-soft bg-raised px-2 py-1"><span className="sr-only">나: </span>{t.message}</p>
+            {t.reply && <p data-reply className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1"><span className="sr-only">챗봇: </span>{t.reply}</p>}
             {t.pending && !t.reply && <p className="text-xs text-muted-foreground" role="status">돌리는 중…</p>}
+            {/* 시작 단계만 있는 흐름처럼 답할 단계가 없으면 말풍선이 비는 이유를 한 줄로(#539) */}
+            {!t.pending && !t.reply && !t.handoff && !t.failure && t.errors.length === 0 && t.ran && <p data-empty-reply className="text-xs text-muted-foreground"><span className="sr-only">안내: </span>답할 단계가 없습니다</p>}
             {/* 사람 넘김에 닿으면 손님이 실제로 받는 안내를 챗봇 말풍선으로 보이고, 「시험이라 실제로 넘기지 않음」은 그 밑 회색 줄이다(#501) */}
-            {t.handoff && <p data-handoff-bubble className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1">{HANDOFF_VISITOR_NOTICE}</p>}
-            {t.handoff && <p className="text-xs text-muted-foreground">{t.note}</p>}
+            {t.handoff && <p data-handoff-bubble className="mr-6 whitespace-pre-wrap border border-ink bg-background px-2 py-1"><span className="sr-only">안내: </span>{HANDOFF_VISITOR_NOTICE}</p>}
+            {t.handoff && <p className="text-xs text-muted-foreground"><span className="sr-only">안내: </span>{t.note}</p>}
             {t.errors.map((e, i) => <p key={i} data-code={e.code} className="border-l-2 border-alarm pl-2 text-muted-foreground">{e.message}</p>)}
             {t.failure && <p role="alert" className="border-l-2 border-alarm pl-2 text-sm">{t.failure}</p>}
           </li>
@@ -178,6 +180,16 @@ const totalsLine = (t: Totals) => `${formatTokens(t.input, t.output)} 토큰 · 
 
 const short = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 160)
 
+/** 서버 문구 속 「확신도 0.90」은 소수가 아니라 「확신도 90%」로 읽힌다(#539). */
+const reasonText = (v: unknown) => short(v).replace(/확신도\s+(\d+(?:\.\d+)?)/g, (m, n: string) => (Number(n) <= 1 ? `확신도 ${Math.round(Number(n) * 100)}%` : m))
+
+type Found = { document?: string | null; text?: string | null; entity_type?: string | null }
+/** 지식 검색이 어느 문서의 어느 조각을 찾았는지(서버가 판단 기록에 싣는다, #533). 옛 기록에는 없다. */
+const foundOf = (output: unknown): Found[] => {
+  const f = output && typeof output === 'object' ? (output as { found?: unknown }).found : undefined
+  return Array.isArray(f) ? f.filter((x): x is Found => !!x && typeof x === 'object') : []
+}
+
 /** 판단 기록: 턴별 노드 항목. 항목을 누르면 캔버스에서 그 노드를, 턴 이름을 누르면 지나간 경로를 강조한다. */
 export function DecisionLog({ turns, graph, onFocus }: {
   turns: TestTurn[]; graph: FlowGraph; onFocus: (turn: TestTurn, nodeId: string | null) => void
@@ -191,8 +203,8 @@ export function DecisionLog({ turns, graph, onFocus }: {
         return (
           <div key={t.n} className="border border-line-soft">
             <button type="button" className="flex w-full items-center justify-between gap-2 bg-head px-2 py-1 text-left text-head-foreground" onClick={() => onFocus(t, null)} aria-label={`대화 ${t.n} 경로 강조`}>
-              <span className="font-semibold">대화 {t.n}</span>
-              <span className="text-[0.7rem] opacity-90">{`합계 ${totalsLine(total)}`}</span>
+              <span className="shrink-0 whitespace-nowrap font-semibold">대화 {t.n}</span>
+              <span className="min-w-0 text-right text-[0.7rem] opacity-90">{`합계 ${totalsLine(total)}`}</span>
             </button>
             <ul className="divide-y divide-line-soft">
               {t.entries.map((e, i) => {
@@ -200,20 +212,45 @@ export function DecisionLog({ turns, graph, onFocus }: {
                 const pricing = entryPricing(e)
                 const rec = e.record as { reason?: unknown; input?: unknown; output?: unknown }
                 const internal = !graph.nodes.some((n) => n.id === e.node_id)
+                const found = foundOf(rec.output)
+                const note = pricing.partial || pricing.known === null ? unpricedNote(pricing.unpriced) : null
                 return (
                   <li key={i}>
                     <button type="button" disabled={internal} className="block w-full px-2 py-1.5 text-left hover:bg-raised disabled:cursor-default disabled:hover:bg-transparent" onClick={() => onFocus(t, e.node_id)}>
                       <span className="flex flex-wrap items-baseline gap-x-3">
                         <span className="font-semibold text-ink">{entryLabel(e, graph)}</span>
-                        <span className="text-muted-foreground">{e.handle}</span>
+                        <span className="text-muted-foreground">{handleLabel(e.handle)}</span>
                         <span className="ml-auto text-muted-foreground">{hasUsage && <span>{formatTokens(e.input_tokens, e.output_tokens)}</span>}</span>
-                        {hasUsage && <span>{formatCost(pricing.known, hasUsage, pricing.unpriced, pricing.partial)}</span>}
+                        {hasUsage && <span title={note ?? undefined}>{formatCost(pricing.known, hasUsage, pricing.unpriced, pricing.partial)}</span>}
                         <span className="text-muted-foreground">{e.duration_ms}ms</span>
                       </span>
-                      {rec.reason !== undefined && <span className="mt-0.5 block break-words text-ink">{short(rec.reason)}</span>}
-                      {rec.input !== undefined && <span className="block break-words text-muted-foreground">입력 {short(rec.input)}</span>}
-                      {rec.output !== undefined && <span className="block break-words text-muted-foreground">출력 {short(rec.output)}</span>}
+                      {rec.reason !== undefined && <span className="mt-0.5 block break-words text-ink">{reasonText(rec.reason)}</span>}
                     </button>
+                    {/* 근거·입력·출력은 접어 둔다 — 단추 안에 단추류를 넣지 않으려고 항목 단추 밖에 둔다 */}
+                    {(found.length > 0 || rec.input !== undefined || rec.output !== undefined) && (
+                      <div className="space-y-1 px-2 pb-1.5 font-sans text-xs">
+                        {found.length > 0 && (
+                          <details data-evidence>
+                            <summary className="cursor-pointer text-ink">찾은 지식 {found.length}건 보기</summary>
+                            <ul className="mt-1 space-y-1">
+                              {found.map((f, j) => (
+                                <li key={j} className="break-words">
+                                  <span className="font-semibold">{f.document || '문서 정보 없음'}</span>
+                                  {f.text && <span className="block text-muted-foreground">{f.text}</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        {(rec.input !== undefined || rec.output !== undefined) && (
+                          <details>
+                            <summary className="cursor-pointer text-muted-foreground">입력·출력 보기</summary>
+                            {rec.input !== undefined && <span className="mt-1 block break-words font-mono text-muted-foreground">입력 {short(rec.input)}</span>}
+                            {rec.output !== undefined && <span className="block break-words font-mono text-muted-foreground">출력 {short(rec.output)}</span>}
+                          </details>
+                        )}
+                      </div>
+                    )}
                   </li>
                 )
               })}
