@@ -2,7 +2,7 @@
  * 상담 콘솔 동작 뒤 초점(#504, #466 의 남은 것). fetch·EventSource 경계만 대역이다.
  * 늦은 응답은 바깥 초점을 빼앗지 않고, 실패하면 누른 단추로 돌아오며, 끝내기 뒤에는 다음 카드·제목으로 간다.
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -44,6 +44,7 @@ beforeEach(() => {
 })
 afterEach(() => { setRole(null); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+const confirmEnd = async () => userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '대화 끝내기' }))
 const renderConsole = () => render(<MemoryRouter><HitlTab /></MemoryRouter>)
 
 describe('늦은 응답이 바깥 초점을 빼앗지 않는다(#504)', () => {
@@ -123,24 +124,24 @@ describe('대화 끝내기 뒤 초점(#504)', () => {
 
   it('다음 카드가 있으면 그 카드의 첫 단추로 간다', async () => {
     setRole('admin')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     escalations = [mineEsc, second]
     postReply = () => { escalations = [second]; return json({ status: 'closed' }) }
     renderConsole()
-    const ends = await screen.findAllByRole('button', { name: '대화 끝내기' })
+    const ends = await screen.findAllByRole('button', { name: /^대화 끝내기/ })
     await userEvent.click(ends[0])
+    await confirmEnd()
 
-    await waitFor(() => expect(screen.getAllByRole('button', { name: '대화 끝내기' })).toHaveLength(1))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^대화 끝내기/ })).toHaveLength(1))
     await waitFor(() => expect(screen.getByRole('button', { name: 'AI에게 넘기기' })).toHaveFocus())
   })
 
   it('다음 카드가 없으면 「상담 콘솔」 제목으로 간다', async () => {
     setRole('admin')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     escalations = [mineEsc]
     postReply = () => { escalations = []; return json({ status: 'closed' }) }
     renderConsole()
     await userEvent.click(await screen.findByRole('button', { name: '대화 끝내기' }))
+    await confirmEnd()
 
     await screen.findByText('진행 중인 상담이 없습니다.')
     await waitFor(() => expect(screen.getByRole('heading', { name: '상담 콘솔' })).toHaveFocus())
@@ -148,15 +149,14 @@ describe('대화 끝내기 뒤 초점(#504)', () => {
 
   it('끝내기가 거절되면 누른 단추에 초점이 남는다', async () => {
     setRole('admin')
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    vi.spyOn(window, 'alert').mockImplementation(() => {})
     escalations = [mineEsc]
     postReply = () => json({}, 409)
     renderConsole()
     const end = await screen.findByRole('button', { name: '대화 끝내기' })
     await userEvent.click(end)
+    await confirmEnd()
 
-    await waitFor(() => expect(window.alert).toHaveBeenCalled())
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     await waitFor(() => expect(end).toHaveFocus())
   })
 })

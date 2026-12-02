@@ -119,7 +119,7 @@ describe('HitlTab — 세션 콘솔', () => {
     }
   })
 
-  it('takeover가 409면 경고하고 새로고침하지 않는다', async () => {
+  it('takeover가 409면 화면 안 알림으로 알린다(alert 창 없음)', async () => {
     vi.mocked(api.listEscalations).mockResolvedValue([] as any)
     vi.mocked(api.listSessions).mockResolvedValue([sess({ session_id: 's-idle', visitor_id: 'visIdle' })] as any)
     vi.mocked(api.takeoverSession).mockResolvedValue({ ok: false, status: 409 })
@@ -127,7 +127,8 @@ describe('HitlTab — 세션 콘솔', () => {
 
     renderHitl()
     await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled())
+    expect(await screen.findByRole('status')).toHaveTextContent('이미 다른 상담원이 상담 중인 대화입니다.')
+    expect(alertSpy).not.toHaveBeenCalled()
     alertSpy.mockRestore()
   })
 })
@@ -143,7 +144,8 @@ describe('HitlTab — 상담 동작 거절(#370)', () => {
     await userEvent.type(await screen.findByPlaceholderText('방문자에게 메시지 전송...'), '안녕')
     await userEvent.click(screen.getByRole('button', { name: '전송' }))
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('다른 상담원이 맡은 상담입니다.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('다른 상담원이 맡은 상담입니다.')
+    expect(alertSpy).not.toHaveBeenCalled()
     expect(screen.queryByText('안녕')).toBeNull()
     expect(screen.getByPlaceholderText('방문자에게 메시지 전송...')).toHaveValue('안녕')
     alertSpy.mockRestore()
@@ -158,7 +160,8 @@ describe('HitlTab — 상담 동작 거절(#370)', () => {
     renderHitl()
     await userEvent.click(await screen.findByRole('button', { name: 'AI에게 넘기기' }))
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('이미 끝났거나 아직 수락하지 않은 상담입니다.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('이미 끝났거나 아직 수락하지 않은 상담입니다.')
+    expect(alertSpy).not.toHaveBeenCalled()
     await waitFor(() => expect(vi.mocked(api.listEscalations).mock.calls.length).toBeGreaterThanOrEqual(2))
     alertSpy.mockRestore()
   })

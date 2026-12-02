@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { focusSettled } from '@/lib/focus'
 import Markdown from './Markdown'
 import LoadError from './LoadError'
+import HitlCloseConfirm from './HitlCloseConfirm'
 import { useLoad } from '@/lib/useLoad'
 import FlowFilter from './FlowFilter'
 import { useRowBusy } from '../lib/useRowBusy'
@@ -56,14 +57,21 @@ export function mergeMessages(server: ChatMsg[], local: ChatMsg[]): ChatMsg[] {
   return extra.length ? [...server, ...extra] : server
 }
 
-function ChatHistory({ messages }: { messages: ChatMsg[] }) {
+/** 위젯이 사람 넘김 때 방문자에게 보이는 안내(widget ChatWidget.tsx 와 같은 문장). 상담원은 방문자가 무엇을 들었는지 알아야 한다(#506). */
+const VISITOR_HANDOFF_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
+
+function ChatHistory({ messages, notice }: { messages: ChatMsg[]; notice?: { text: string; at: string } }) {
   const bottomRef = useRef<HTMLDivElement>(null)
   useEffect(() => { scrollLogToBottom(bottomRef.current) }, [messages])
 
-  if (!messages.length) return <p className="py-2 text-center text-xs text-muted-foreground">대화 내역 없음</p>
+  const noticeLine = notice && (
+    <p data-testid="visitor-notice" className="self-center text-center text-[11px] text-muted-foreground">방문자가 받은 안내 · {formatDateTime(notice.at)} · {notice.text}</p>
+  )
+  if (!messages.length) return <>{noticeLine}<p className="py-2 text-center text-xs text-muted-foreground">대화 내역 없음</p></>
 
   return (
     <div data-log-scroll className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
+      {noticeLine}
       {messages.map(m => (
         <div key={m.id || `${m.role}-${m.created_at}`} className={cn('flex flex-col', m.role === 'user' ? 'items-start' : 'items-end')}>
           <span className="mb-0.5 text-[10px] text-muted-foreground">{ROLE_LABEL[m.role] || m.role}</span>
@@ -95,8 +103,8 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
-  esc: EscalationOut; visitorName: string; active: boolean | null; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
+function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
+  esc: EscalationOut; visitorName: string; active: boolean | null; many?: boolean; standalone?: boolean; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
   focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null) => void
   onFocusSettled?: () => void; onFocusUsed?: () => void
 }) {
@@ -110,7 +118,10 @@ function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, inco
   const { isRowBusy, runRow } = useRowBusy()
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
-  const [actionError, setActionError] = useState('')
+  // 카드 안 알림: status(상태가 바뀜 — 남이 맡음) 또는 alert(실패). 브라우저 alert() 는 쓰지 않는다(#506).
+  const [notice, setNotice] = useState<{ tone: 'status' | 'alert'; text: string } | null>(null)
+  const [closing, setClosing] = useState<HTMLElement | null>(null)
+  const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
   // 앞 대화를 못 받으면 「대화 내역 없음」이 아니라 오류와 「다시 시도」를 보인다(#412).
   const history = useLoad<ChatMsg[]>(async () => {
@@ -141,12 +152,12 @@ function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, inco
   })
 
   const handleClaim = async (btn: HTMLElement) => {
-    setActionError('')
+    setNotice(null)
     const res = await claimEscalation(esc.id)
     if (res.ok) { onFocusRequest?.('input', esc.id, btn); await onUpdate() }
     else {
-      if (res.status === 409) alert('이미 다른 상담원이 수락한 세션입니다.')
-      else setActionError(ACTION_FAILED)
+      if (res.status === 409) { setNotice({ tone: 'status', text: '다른 상담원이 맡았습니다.' }); await onUpdate() }
+      else setNotice({ tone: 'alert', text: ACTION_FAILED })
       focusSettled(btn, btn)
     }
     onFocusSettled?.()
@@ -176,7 +187,7 @@ function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, inco
     if (!res.ok) {
       setMsg(content)
       if (!isStateRefusal(res.status)) { setSendFailed(true); return }
-      alert(escalationActionError(res.status))
+      setNotice({ tone: 'alert', text: escalationActionError(res.status) })
       onUpdate()
       return
     }
@@ -184,22 +195,33 @@ function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, inco
   }
 
   // 끝내기·넘기기로 카드가 사라지면 초점이 갈 곳이 없다 — 부모가 다음 카드·제목으로 옮긴다(#504). 실패하면 누른 단추로.
+  // 끝내기는 화면 안 확인을 거친다. 확인·취소 모두 누른 단추로 초점을 돌려놓고 시작한다(#506).
+  const askClose = (btn: HTMLElement) => { setNotice(null); setClosing(btn) }
+  const cancelClose = () => { const btn = closing; setClosing(null); btn?.focus() }
+  const confirmClose = () => {
+    const btn = closing
+    setClosing(null)
+    if (!btn) return
+    btn.focus()
+    void runRow(esc.id, () => handleClose(btn))
+  }
   const handleClose = async (btn: HTMLElement) => {
-    if (!window.confirm(CLOSE_CONFIRM)) return
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await closeEscalation(esc.id)
-    if (!res.ok) { alert(res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status)); focusSettled(btn, btn) }
+    if (!res.ok) { setNotice({ tone: 'alert', text: res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
   }
 
   const handleResolve = async (btn: HTMLElement) => {
+    setNotice(null)
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await resolveEscalation(esc.id)
-    if (!res.ok) { alert(escalationActionError(res.status)); focusSettled(btn, btn) }
+    if (!res.ok) { setNotice({ tone: 'alert', text: escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
   }
+  const who = (text: string) => (many ? { 'aria-label': `${text} · ${visitorName}` } : {})
   const row = (act: (btn: HTMLElement) => Promise<void>) => (e: { currentTarget: HTMLElement }) => {
     const btn = e.currentTarget
     void runRow(esc.id, () => act(btn))
@@ -228,34 +250,30 @@ function EscalationCard({ esc, visitorName, active, lastActivity, onUpdate, inco
         <div data-log-scroll className="max-h-60 overflow-y-auto rounded-md bg-muted/40 p-2.5">
           {history.error && <LoadError className="mb-2" message={history.error} onRetry={history.reload} />}
           {history.data || (history.error && local.length > 0)
-            ? <ChatHistory messages={messages} />
+            ? <ChatHistory messages={messages} notice={esc.trigger_type === 'agent' ? undefined : { text: VISITOR_HANDOFF_NOTICE, at: esc.created_at }} />
             : !history.error && <p className="py-2 text-center text-xs text-muted-foreground">불러오는 중...</p>}
         </div>
 
-        {isPending && <>
-          <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} {...busyProps(isRowBusy(esc.id))} onClick={row(handleClaim)}>수락하기</Button>
-          <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
-        </>}
-        {isPending && isAdmin && <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleClose)}>대화 끝내기</Button>}
-        {isPending && actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+        {isClaimed && !canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
+        {canSend && <div className="flex gap-2">
+          <Input ref={inputRef} aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
+            placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
+          <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
+        </div>}
+        {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
 
-        {isClaimed && (
-          <div className="space-y-2">
-            {!canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
-            {canSend && <div className="flex gap-2">
-              <Input ref={inputRef} aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
-                placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} disabled={sending} />
-              <Button onClick={handleSend} disabled={sending || !msg.trim()}>전송</Button>
-            </div>}
-            {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
-            {canResolve && (
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleResolve)}>AI에게 넘기기</Button>
-                <Button size="sm" variant="outline" {...busyProps(isRowBusy(esc.id))} onClick={row(handleClose)}>대화 끝내기</Button>
-              </div>
-            )}
-          </div>
-        )}
+        {/* 같은 이름의 단추가 카드마다 되풀이된다 — 카드가 둘 이상이면 이름에 손님을 넣어 낭독으로 가른다(#506). */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isPending && <>
+            <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} {...who('수락하기')} {...busyProps(isRowBusy(esc.id))} onClick={row(handleClaim)}>수락하기</Button>
+            <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
+          </>}
+          {isClaimed && canResolve && <Button size="sm" variant="outline" {...who('AI에게 넘기기')} {...busyProps(isRowBusy(esc.id))} onClick={row(handleResolve)}>AI에게 넘기기</Button>}
+          {((isPending && isAdmin) || (isClaimed && canResolve)) && <Button size="sm" variant="outline" {...who('대화 끝내기')} {...busyProps(isRowBusy(esc.id))} onClick={e => askClose(e.currentTarget)}>대화 끝내기</Button>}
+          {!standalone && <Button size="sm" variant="ghost" aria-label={`${visitorName} 단독 보기`} onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>단독 보기</Button>}
+        </div>
+        {notice && <p role={notice.tone} className={cn('text-sm', notice.tone === 'alert' ? 'text-destructive' : 'text-muted-foreground')}>{notice.text}</p>}
+        {closing && <HitlCloseConfirm visitorName={visitorName} message={CLOSE_CONFIRM} onConfirm={confirmClose} onCancel={cancelClose} />}
       </CardContent>
     </Card>
   )
@@ -291,6 +309,8 @@ export default function HitlTab() {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const visibleIdsRef = useRef<string[]>([])
   const takingOverRef = useRef(false)
+  // 상담 시작이 남에게 앞질러졌을 때 같은 상태 알림(브라우저 alert() 대신, #506).
+  const [consoleNotice, setConsoleNotice] = useState('')
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
   const [streamDown, setStreamDown] = useState(false)
@@ -415,11 +435,12 @@ export default function HitlTab() {
     takingOverRef.current = true
     setTakingOver(sessionId)
     setTakeoverError(null)
+    setConsoleNotice('')
     try {
       const r = await takeoverSession(sessionId)
       setTakingOver(null)
-      if (r.status === 409) { alert('이미 다른 상담원이 상담 중인 세션입니다.'); focusSettled(btn, btn); return }
-      if (r.status === 410) { alert('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
+      if (r.status === 409) { setConsoleNotice('이미 다른 상담원이 상담 중인 대화입니다.'); focusSettled(btn, btn); return }
+      if (r.status === 410) { setConsoleNotice('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
       if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
       if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
       await refresh()
@@ -434,21 +455,23 @@ export default function HitlTab() {
       {header}
       {/* 목록을 받은 뒤 다시 받기(새로고침·15초 재조회)가 실패하면 지금 목록이 낡았음을 알린다. */}
       {lists.error && <LoadError className="mb-3" message={lists.error} onRetry={refresh} />}
+      {consoleNotice && <p role="status" className="mb-3 text-sm text-muted-foreground">{consoleNotice}</p>}
 
       {/* ── 진행 중 상담(escalation) ── */}
       {visibleEsc.length === 0 ? (
-        <p className="text-sm text-muted-foreground">진행 중인 상담이 없습니다.</p>
+        escalationId ? (
+          // 주소의 상담이 목록에 없다 — 잘못된 주소이거나 이미 끝난 상담이다(#506).
+          <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>찾을 수 없거나 이미 끝난 상담입니다.</span>
+            <Button size="sm" variant="outline" onClick={() => navigate('/tenant/hitl')}>전체 보기</Button>
+          </div>
+        ) : <p className="text-sm text-muted-foreground">진행 중인 상담이 없습니다.</p>
       ) : (
         visibleEsc.map(esc => (
-          <div key={esc.id}>
-            {!escalationId && (
-              <div className="mb-1 flex justify-end">
-                <Button size="sm" variant="ghost" onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>🔗 단독 보기</Button>
-              </div>
-            )}
-            <EscalationCard esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null} lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
-              focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} />
-          </div>
+          <EscalationCard key={esc.id} esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null}
+            many={visibleEsc.length > 1} standalone={!!escalationId}
+            lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
+            focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} />
         ))
       )}
 
