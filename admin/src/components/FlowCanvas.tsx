@@ -5,6 +5,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useAppTheme } from '../hooks/useAppTheme'
+import { useIsNarrow } from '@/lib/useIsNarrow'
 import { FLOW_ARIA_LABELS } from '@/lib/flowAriaLabels'
 import { nodeBadge, type NodeBadge } from '@/lib/nodeBadge'
 import { liveEdgeKeys, type LiveRun, type LiveStatus } from '@/lib/liveRun'
@@ -38,7 +39,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         // 카드 위에 뜨는 작은 표. 클릭·끌기·연결을 막지 않게 pointer-events 를 끄고, 폰 폭에서는 감춘다(#241).
         <div
           data-testid="node-badge" aria-label={`${title} ${badge.text}`} title={badge.text}
-          className="pointer-events-none absolute bottom-full left-0 mb-1 flex max-w-[260px] flex-col border border-line-soft bg-raised px-1.5 py-0.5 font-mono text-[0.64rem] leading-tight text-muted-foreground max-sm:hidden"
+          className="pointer-events-none absolute bottom-full left-0 mb-1 flex max-w-[260px] flex-col border border-line-soft bg-raised px-1.5 py-0.5 font-mono text-[0.85rem] leading-tight text-muted-foreground max-sm:hidden"
         >
           <span className="truncate">
             {badge.times && <b className="mr-1 text-ink">{badge.times}</b>}
@@ -50,7 +51,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         </div>
       )}
       {node.kind !== 'start' && <Handle type="target" position={Position.Left} isConnectable={!readOnly} />}
-      <div className={`flex items-center gap-1.5 px-2 py-1 text-[0.78rem] font-medium ${bar}`}>
+      <div className={`flex items-center gap-1.5 px-2 py-1 text-[0.85rem] font-medium ${bar}`}>
         <span className={style === 'guard' ? 'flex items-center gap-1.5 bg-hazard px-1' : 'flex items-center gap-1.5'}>
           <span className={`lamp ${active || live === 'running' ? 'lamp-run' : errors.length || live === 'error' ? 'lamp-alarm' : 'lamp-ok'}`} />
           <span>{kindLabel(node.kind)}</span>
@@ -58,7 +59,7 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
         {live && (
           <span
             role="img" aria-label={`${title} ${LIVE_LABEL[live]}`} data-live-mark={live}
-            className={`ml-auto px-1 font-mono text-[0.75rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
+            className={`ml-auto px-1 font-mono text-[0.85rem] ${live === 'done' ? 'bg-raised text-ok' : live === 'error' ? 'bg-alarm text-white' : 'live-blink bg-run text-[#121412]'}`}
           >
             {live === 'done' ? '✓' : live === 'error' ? '✕' : '…'}
           </span>
@@ -68,22 +69,22 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
             role="img"
             aria-label={`${title} 오류 ${errors.length}건`}
             title={errors.map((e) => e.message).join('\n')}
-            className="ml-auto bg-alarm px-1 font-mono text-[0.75rem] text-white"
+            className="ml-auto bg-alarm px-1 font-mono text-[0.85rem] text-white"
           >
             ! {errors.length}
           </span>
         )}
       </div>
-      <h5 className="mx-2 mt-1.5 truncate text-[0.88rem] font-semibold text-ink">{title}</h5>
-      <p className="mx-2 mt-0.5 mb-2 line-clamp-2 break-all text-[0.72rem] text-muted-foreground">{nodeSummary(node)}</p>
+      <h5 className="mx-2 mt-1.5 truncate text-[0.95rem] font-semibold text-ink">{title}</h5>
+      <p className="mx-2 mt-0.5 mb-2 line-clamp-2 break-all text-[0.85rem] leading-snug text-muted-foreground">{nodeSummary(node)}</p>
       {handles.length === 0 ? null : handles.length === 1 ? (
         <Handle id={handles[0]} type="source" position={Position.Right} style={{ top: '50%' }} isConnectable={!readOnly} />
       ) : (
         // 갈래가 여럿이면 제목·요약 아래에 갈래마다 한 줄을 따로 둔다 — 제목과 갈래 이름이 겹치지 않는다(#98).
         <div className="mb-1 border-t border-line-soft pt-0.5" data-testid="exit-rows">
           {handles.map((h) => (
-            <div key={h} className="relative flex h-4 items-center justify-end pr-3">
-              <span className="hmi-code truncate text-muted-foreground" data-exit={h}>{handleLabel(h)}</span>
+            <div key={h} className="relative flex h-5 items-center justify-end pr-3">
+              <span className="hmi-code truncate text-[0.85rem] text-muted-foreground" data-exit={h}>{handleLabel(h)}</span>
               <Handle id={h} type="source" position={Position.Right} style={{ top: '50%' }} isConnectable={!readOnly} />
             </div>
           ))}
@@ -96,10 +97,10 @@ function FlowNodeCard({ data }: NodeProps<Node<CardData>>) {
 const nodeTypes = { flow: FlowNodeCard }
 /** 키보드 커서(aria-activedescendant)가 가리키는 카드의 DOM id. */
 export const nodeDomId = (id: string) => `flow-node-${id}`
-/** 맞춤 보기가 내려가는 가장 작은 배율. 노드 카드 글자(13.5px 안팎)가 10px 아래로 줄지 않게 한다. */
-const FIT_MIN_ZOOM = 0.75
-/** 처음 열 때만은 단계가 다 보이도록 더 줄여 맞춘다(#577) — 오른쪽이 잘린 채 시작하지 않게. 「전체 보기」 단추는 읽히는 배율(FIT_MIN_ZOOM)을 지킨다. */
-const OPEN_MIN_ZOOM = 0.2
+/** 맞춤 보기가 내려가는 가장 작은 배율. 카드의 가장 작은 글자(13.6px)가 12px 아래로 줄지 않게 한다(#607) — 단계가 넘치면 줄이지 않고 끌어서 본다. */
+const FIT_MIN_ZOOM = 0.9
+/** 처음 열 때도 같은 배율을 지킨다 — 글자를 읽을 수 없게 줄여 다 보이게 하는 것보다 왼쪽(시작 단계)부터 읽히게 한다(#607, 전엔 #577 이 0.2 까지 줄였다). */
+const OPEN_MIN_ZOOM = FIT_MIN_ZOOM
 
 export type FlowCanvasProps = {
   graph: FlowGraph
@@ -127,6 +128,7 @@ function Inner(p: FlowCanvasProps) {
   const { graph, errors, selectedId, readOnly } = p
   const rf = useReactFlow()
   const theme = useAppTheme()
+  const narrow = useIsNarrow()
   const wrap = useRef<HTMLDivElement>(null)
   const fitOnMount = useRef(graph.nodes.length > 0) // 빈 흐름에 첫 노드를 더할 때 화면이 튀지 않게, 처음부터 노드가 있을 때만 맞춘다
   const nodesRef = useRef(graph.nodes)
@@ -367,7 +369,8 @@ function Inner(p: FlowCanvasProps) {
         ariaLabelConfig={FLOW_ARIA_LABELS}
       >
         <Background variant={BackgroundVariant.Lines} gap={24} color="hsl(var(--flow-grid))" />
-        <Controls showInteractive={false} />
+        {/* 폰 아래 탭 바(3rem)가 눌러야 할 확대·축소 단추를 가리지 않게 위로 올린다(#607) */}
+        <Controls showInteractive={false} style={narrow ? { marginBottom: 64 } : undefined} />
       </ReactFlow>
     </div>
   )
