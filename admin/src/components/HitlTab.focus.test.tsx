@@ -59,7 +59,7 @@ describe('늦은 응답이 바깥 초점을 빼앗지 않는다(#504)', () => {
 
     escalations = [mineEsc]
     release(json({}))
-    await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     expect(refresh).toHaveFocus()
   })
 
@@ -74,7 +74,7 @@ describe('늦은 응답이 바깥 초점을 빼앗지 않는다(#504)', () => {
     escalationsReply = null
     escalations = [mineEsc]
     await userEvent.click(refresh)
-    await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     expect(refresh).toHaveFocus()
   })
 })
@@ -98,10 +98,10 @@ describe('수락·상담 시작이 실패하면 누른 단추에 초점이 남�
       sessions = [idleSession]
       postReply = reply
       renderConsole()
-      await userEvent.click(await screen.findByRole('button', { name: '상담 시작' }))
+      await userEvent.click(await screen.findByRole('button', { name: /^상담 시작/ }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('처리하지 못했습니다')
-      expect(screen.getByRole('button', { name: '상담 시작' })).toHaveFocus()
+      expect(screen.getByRole('button', { name: /^상담 시작/ })).toHaveFocus()
     })
 
   it('처리 중에는 단추가 disabled 가 아니라 aria-disabled 다', async () => {
@@ -169,7 +169,7 @@ describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다
     let release: (r: Response) => void = () => {}
     postReply = () => new Promise<Response>((resolve) => { release = resolve })
     renderConsole()
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await userEvent.type(input, '안녕하세요{Enter}')
 
     expect(input).not.toBeDisabled()
@@ -185,7 +185,7 @@ describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다
   it('「전송」 단추로 보내면 보낸 뒤 입력칸으로 초점이 돌아온다', async () => {
     escalations = [mineEsc]
     renderConsole()
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await userEvent.type(input, '답장')
     const send = screen.getByRole('button', { name: '전송' })
     await userEvent.click(send)
@@ -196,7 +196,7 @@ describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다
   it('글이 비었을 때 「전송」은 disabled 가 아니라 aria-disabled 다', async () => {
     escalations = [mineEsc]
     renderConsole()
-    await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     const send = screen.getByRole('button', { name: '전송' })
     expect(send).not.toHaveAttribute('disabled')
     expect(send).toHaveAttribute('aria-disabled', 'true')
@@ -242,7 +242,7 @@ describe('답 보내기·수락 뒤에도 초점이 body 로 빠지지 않는다
     await waitFor(() => expect(claim).not.toHaveAttribute('aria-disabled'))
     escalations = [mineEsc]
     sources[0].onmessage?.({ data: JSON.stringify({ type: 'hitl_claimed' }) })
-    const input = await screen.findByRole('textbox', { name: '방문자에게 보낼 답' })
+    const input = await screen.findByRole('textbox', { name: '손님에게 보낼 답' })
     await waitFor(() => expect(input).toHaveFocus())
   })
 })

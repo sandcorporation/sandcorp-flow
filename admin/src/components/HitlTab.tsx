@@ -24,13 +24,13 @@ import { visitorLabels } from '../lib/visitorLabel'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
-const ROLE_LABEL: Record<string, string> = { user: '방문자', assistant: 'AI', human_agent: '상담원' }
+const ROLE_LABEL: Record<string, string> = { user: '손님', assistant: 'AI', human_agent: '상담원' }
 const ROLE_BUBBLE: Record<string, string> = { user: 'self-start bg-muted', assistant: 'self-end bg-raised border border-line-soft', human_agent: 'self-end bg-ok/15 border border-ok/50' }
 
 /** 처리 중 단추: disabled 로 끄면 초점이 body 로 빠진다(#504). 눌려도 아무 일 없게 aria-disabled 로 둔다. */
-const busyProps = (busy: boolean) => ({
+const busyProps = (busy: boolean, extra?: string) => ({
   'aria-disabled': busy || undefined,
-  className: busy ? 'aria-[disabled=true]:pointer-events-none aria-[disabled=true]:opacity-50' : undefined,
+  className: cn(extra, busy && 'aria-[disabled=true]:pointer-events-none aria-[disabled=true]:opacity-50') || undefined,
 })
 
 /**
@@ -73,7 +73,7 @@ function ChatHistory({ messages, notice }: { messages: ChatMsg[]; notice?: { tex
   useEffect(() => { scrollLogToBottom(bottomRef.current) }, [messages])
 
   const noticeLine = notice && (
-    <p data-testid="visitor-notice" className="self-center text-center text-[11px] text-muted-foreground">방문자가 받은 안내 · {formatDateTime(notice.at)} · {notice.text}</p>
+    <p data-testid="visitor-notice" className="self-center text-center text-[11px] text-muted-foreground">손님이 받은 안내 · {formatDateTime(notice.at)} · {notice.text}</p>
   )
   if (!messages.length) return <>{noticeLine}<p className="py-2 text-center text-xs text-muted-foreground">대화 내역 없음</p></>
 
@@ -95,14 +95,14 @@ function ChatHistory({ messages, notice }: { messages: ChatMsg[]; notice?: { tex
 export const STALE_ACTIVITY_MS = 30 * 60 * 1000
 
 const CLAIM_HINT = '대기 중인 요청을 내가 맡습니다'
-const TAKEOVER_HINT = '진행 중인 방문자 대화에 끼어듭니다'
+const TAKEOVER_HINT = '진행 중인 손님 대화에 끼어듭니다'
 
 const SEND_FAILED = '보내지 못했습니다. 연결을 확인하고 다시 보내 주세요.'
 
 /** 맡은 사람이 아니거나(403) 상담 상태가 어긋난(409) 거절 — 다시 시도해도 같다. */
 const isStateRefusal = (status: number) => status === 403 || status === 409
 
-const CLOSE_CONFIRM = '대화를 끝낼까요? 방문자에게 「대화를 마쳤습니다」가 가고 더 보낼 수 없습니다.'
+const CLOSE_CONFIRM = '대화를 끝낼까요? 손님에게 「대화를 마쳤습니다」가 가고 더 보낼 수 없습니다.'
 
 /** 상담 동작(메시지·AI에게 넘기기·끝내기)이 거절됐을 때의 문구(#370). */
 export function escalationActionError(status: number): string {
@@ -111,10 +111,10 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed }: {
+function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed, onEnded }: {
   esc: EscalationOut; visitorName: string; active: boolean | null; many?: boolean; standalone?: boolean; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
   focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null, keep?: boolean) => void
-  onFocusSettled?: () => void; onFocusUsed?: () => void
+  onFocusSettled?: () => void; onFocusUsed?: () => void; onEnded?: () => void
 }) {
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
@@ -228,6 +228,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const handleClose = async (btn: HTMLElement) => {
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await closeEscalation(esc.id)
+    if (res.ok) onEnded?.()
     if (!res.ok) { onFocusUsed?.(); setNotice({ tone: 'alert', text: res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
@@ -276,8 +277,8 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
 
         {isClaimed && !canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
         {canSend && <div className="flex gap-2">
-          <Input ref={inputRef} aria-label="방문자에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
-            placeholder="방문자에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
+          <Input ref={inputRef} aria-label="손님에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
+            placeholder="손님에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
           <Button onClick={handleSend} {...busyProps(sending || !msg.trim())}>전송</Button>
         </div>}
         {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}
@@ -324,6 +325,10 @@ export default function HitlTab() {
   const [flowId, setFlowId] = useState('')
   const [incomingBySession, setIncomingBySession] = useState<Record<string, ChatMsg>>({})
   const [takingOver, setTakingOver] = useState<string | null>(null)
+  // 끝난 대화(서버 목록은 끝남을 알려 주지 않는다): 이 화면에서 끝냈거나 상담 시작이 「끝난 대화」(410)로 거절된 세션.
+  // 「다른 대화」에서 「끝남」 배지만 달고 상담 시작 단추는 없앤다(#536).
+  const [endedSessions, setEndedSessions] = useState<Set<string>>(new Set())
+  const markEnded = (sessionId: string) => setEndedSessions(prev => (prev.has(sessionId) ? prev : new Set(prev).add(sessionId)))
   const [takeoverError, setTakeoverError] = useState<{ sessionId: string; message: string } | null>(null)
   const [focusReq, setFocusReq] = useState<FocusReq | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -465,7 +470,7 @@ export default function HitlTab() {
       const r = await takeoverSession(sessionId)
       setTakingOver(null)
       if (r.status === 409) { setConsoleNotice('이미 다른 상담원이 상담 중인 대화입니다.'); focusSettled(btn, btn); return }
-      if (r.status === 410) { setConsoleNotice('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
+      if (r.status === 410) { markEnded(sessionId); setConsoleNotice('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
       if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
       if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
       await refresh()
@@ -486,17 +491,14 @@ export default function HitlTab() {
       {visibleEsc.length === 0 ? (
         escalationId ? (
           // 주소의 상담이 목록에 없다 — 잘못된 주소이거나 이미 끝난 상담이다(#506).
-          <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span>찾을 수 없거나 이미 끝난 상담입니다.</span>
-            <Button size="sm" variant="outline" onClick={() => navigate('/tenant/hitl')}>전체 보기</Button>
-          </div>
+          <p role="status" className="text-sm text-muted-foreground">찾을 수 없거나 이미 끝난 상담입니다.</p>
         ) : <p className="text-sm text-muted-foreground">진행 중인 상담이 없습니다.</p>
       ) : (
         visibleEsc.map(esc => (
           <EscalationCard key={esc.id} esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null}
             many={visibleEsc.length > 1} standalone={!!escalationId}
             lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
-            focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} />
+            focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} onEnded={() => markEnded(esc.session_id)} />
         ))
       )}
 
@@ -511,22 +513,31 @@ export default function HitlTab() {
               {otherSessions.map(s => {
                 const isActive = activeIds.has(s.session_id)
                 const open = historyOpen.has(s.session_id)
+                const ended = endedSessions.has(s.session_id)
+                const name = names.get(s.session_id) ?? ''
                 return (
                   <li key={s.session_id} data-visitor-id={s.visitor_id}
                     className="rounded-md border border-border bg-card px-3 py-2 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 max-w-full break-all font-medium" data-testid="visitor-name">{names.get(s.session_id)}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="min-w-0 max-w-full break-all font-medium" data-testid="visitor-name">{name}</span>
+                      {ended
+                        ? <Badge variant="secondary" data-testid="ended">끝남</Badge>
+                        : <Badge variant={isActive ? 'success' : 'secondary'}>{isActive ? '접속 중' : '자리 비움'}</Badge>}
                       <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground" data-testid="flow-name">{s.flow_name ?? '—'}</span>
-                      <Badge variant={isActive ? 'success' : 'secondary'}>{isActive ? '접속 중' : '자리 비움'}</Badge>
-                      <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(s.last_activity)}</span>
-                      <Button size="sm" variant="ghost" onClick={() => toggleHistory(s.session_id)}>
+                      <span className="text-xs text-muted-foreground sm:ml-auto">{formatDateTime(s.last_activity)}</span>
+                    </div>
+                    {/* 단추는 행 끝에 같은 폭으로 모인다 — 390 에서도 행마다 같은 자리다. 이름에 손님이 들어가 단추 목록에서 가른다. */}
+                    <div className="mt-1.5 flex justify-end gap-2">
+                      <Button size="sm" variant="ghost" className="min-w-24" aria-label={`${open ? '내역 닫기' : '내역 보기'} · ${name}`} onClick={() => toggleHistory(s.session_id)}>
                         {open ? '내역 닫기' : '내역 보기'}
                       </Button>
-                      <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-describedby={`takeover-hint-${s.session_id}`} {...busyProps(takingOver === s.session_id)}
-                        onClick={e => void handleTakeover(s.session_id, e.currentTarget)}>
-                        {takingOver === s.session_id ? '연결 중…' : '상담 시작'}
-                      </Button>
-                      <span id={`takeover-hint-${s.session_id}`} hidden>{TAKEOVER_HINT}</span>
+                      {!ended && <>
+                        <Button size="sm" variant="outline" title={TAKEOVER_HINT} aria-label={`${takingOver === s.session_id ? '연결 중…' : '상담 시작'} · ${name}`} aria-describedby={`takeover-hint-${s.session_id}`} {...busyProps(takingOver === s.session_id, 'min-w-24')}
+                          onClick={e => void handleTakeover(s.session_id, e.currentTarget)}>
+                          {takingOver === s.session_id ? '연결 중…' : '상담 시작'}
+                        </Button>
+                        <span id={`takeover-hint-${s.session_id}`} hidden>{TAKEOVER_HINT}</span>
+                      </>}
                     </div>
                     {takeoverError?.sessionId === s.session_id && <p role="alert" className="mt-1 text-sm text-destructive">{takeoverError.message}</p>}
                     {open && <SessionHistoryInline sessionId={s.session_id} />}

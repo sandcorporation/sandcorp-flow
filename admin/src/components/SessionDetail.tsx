@@ -8,8 +8,16 @@ import { cn } from '@/lib/utils'
 import Markdown from './Markdown'
 import LoadError from './LoadError'
 import { useLoad } from '@/lib/useLoad'
+import { kindLabel } from '@/lib/flowGraph'
 
-const ROLE_LABEL: Record<string, string> = { user: '방문자', assistant: 'AI', human_agent: '상담원' }
+const ROLE_LABEL: Record<string, string> = { user: '손님', assistant: 'AI', human_agent: '상담원' }
+/** 실행 기록의 단계 이름(옛 대화 엔진의 코드 이름 → 한국어, #536). 흐름 단계 종류 이름이면 그 이름을, 모르면 그대로 둔다. */
+const STEP_LABEL: Record<string, string> = {
+  local_search: '지식 검색', source_search: '원문 검색', call_llm: 'AI 답변', save_messages: '대화 저장',
+  search: '지식 검색', answer: 'AI 답변',
+}
+export const stepLabel = (name: string) => STEP_LABEL[name] ?? kindLabel(name)
+
 const ROLE_BUBBLE: Record<string, string> = {
   user: 'self-end bg-primary text-primary-foreground',
   assistant: 'self-start bg-muted text-foreground',
@@ -24,11 +32,11 @@ function TurnTrace({ turn }: { turn: RetrievalTurn }) {
     <div className="self-stretch py-0.5">
       {turn.nodes?.length > 0 && (
         <div className="mb-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-          <span>실행</span>
+          <span>실행 단계</span>
           {turn.nodes.map((n, i) => (
             <Fragment key={i}>
               {i > 0 && <span className="opacity-40">→</span>}
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono">{n}</span>
+              <span className="rounded bg-muted px-1.5 py-0.5" data-step={n}>{stepLabel(n)}</span>
             </Fragment>
           ))}
         </div>
@@ -107,7 +115,7 @@ function CheckpointView({ sessionId }: { sessionId: string }) {
   )
 }
 
-export default function SessionDetail({ sessionId, onBack }: { sessionId: string; onBack: () => void }) {
+export default function SessionDetail({ sessionId, onBack, title = '대화' }: { sessionId: string; onBack: () => void; title?: string }) {
   const [subTab, setSubTab] = useState('history')
   // 메시지·검색 내역을 함께 받는다. 실패를 「대화 내역 없음」으로 보이지 않는다(#412).
   const history = useLoad(async () => {
@@ -118,12 +126,12 @@ export default function SessionDetail({ sessionId, onBack }: { sessionId: string
   return (
     <div>
       <Button size="sm" variant="outline" className="mb-4" onClick={onBack}>← 뒤로</Button>
-      <div className="mb-3 text-xs text-muted-foreground">세션 <strong>{sessionId.slice(0, 8)}…</strong></div>
+      <h1 className="mb-3 break-all text-sm font-semibold">{title}</h1>
 
       <div className="mb-4 flex gap-2 border-b border-border pb-2">
         {(['history', 'checkpoint'] as const).map(t => (
           <Button key={t} size="sm" variant={subTab === t ? 'default' : 'outline'} onClick={() => setSubTab(t)}>
-            {{ history: '대화 내역', checkpoint: 'Checkpoint' }[t]}
+            {{ history: '대화 내역', checkpoint: '실행 기록' }[t]}
           </Button>
         ))}
       </div>

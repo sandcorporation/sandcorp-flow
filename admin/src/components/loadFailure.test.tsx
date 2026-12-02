@@ -131,12 +131,12 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     })
     failing.add('/s-1/messages/')
     at('/tenant/hitl', '/tenant/hitl', <HitlTab />)
-    await userEvent.click(await screen.findByRole('button', { name: '내역 보기' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^내역 보기/ }))
     await retryAfterFailure('/s-1/messages/')
     expect(await screen.findByText('배송 언제')).toBeInTheDocument()
   })
 
-  it('세션 상세: 대화 실패를 「대화 내역 없음」으로, Checkpoint 실패를 「불러오는 중」으로 보이지 않는다', async () => {
+  it('세션 상세: 대화 실패를 「대화 내역 없음」으로, 실행 기록 실패를 「불러오는 중」으로 보이지 않는다', async () => {
     serve({ '/messages/': [{ id: 'm1', role: 'user', content: '배송 언제' }], '/retrievals': { turns: [] }, '/checkpoint': { step: 3 } })
     failing.add('/messages/')
     render(<SessionDetail sessionId="s-12345678" onBack={() => {}} />)
@@ -146,7 +146,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     expect(await screen.findByText('배송 언제')).toBeInTheDocument()
 
     failing.add('/checkpoint')
-    await userEvent.click(screen.getByRole('button', { name: 'Checkpoint' }))
+    await userEvent.click(screen.getByRole('button', { name: '실행 기록' }))
     await retryAfterFailure('/checkpoint')
     expect(await screen.findByText(/"step": 3/)).toBeInTheDocument()
   })
