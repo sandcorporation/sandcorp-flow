@@ -692,7 +692,7 @@ def _decide(
             raise FlowServiceError("이미 처리됐거나 새 요청으로 대체된 배포 요청입니다.", code="request_not_pending")
         if status == DeployRequest.APPROVED:
             if decided_by_id is not None and decided_by_id == request.requested_by_id:
-                raise FlowServiceError("자기가 올린 배포 요청은 승인할 수 없습니다. 다른 Admin이 승인해야 합니다.", code="self_approval")
+                raise FlowServiceError("자기가 올린 배포 요청은 승인할 수 없습니다. 다른 관리자가 승인해야 합니다.", code="self_approval")
             _apply_deploy(tenant_id, request.flow_id, request.version.number)  # 실패(FlowInvalid)면 요청은 대기로 남는다
         request.status = status
         request.decided_by_id = decided_by_id
@@ -742,7 +742,7 @@ class TestTurnResult:
 
 
 TEST_VISITOR_PREFIX = "flow-test:"
-TRIAL_EXHAUSTED_NOTE = "체험 대화가 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. LLM Provider를 넣거나 체험 한도를 확인하세요."
+TRIAL_EXHAUSTED_NOTE = "체험 대화가 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. AI 모델 공급자를 넣거나 체험 한도를 확인하세요."
 
 
 def _prepare_test_turn(

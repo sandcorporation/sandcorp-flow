@@ -258,14 +258,14 @@ def is_last_active_admin(member: Membership) -> bool:
 
 def check_deactivate(member: Membership) -> None:
     if is_last_active_admin(member):
-        raise MemberRuleError("last_admin", "마지막 Admin은 비활성화할 수 없습니다.", 409)
+        raise MemberRuleError("last_admin", "마지막 관리자는 비활성화할 수 없습니다.", 409)
 
 
 def check_role_change(member: Membership, role: str) -> None:
     if role not in (Membership.ROLE_ADMIN, Membership.ROLE_MEMBER):
         raise MemberRuleError("invalid_role", "유효하지 않은 역할입니다.", 400)
     if role == Membership.ROLE_MEMBER and is_last_active_admin(member):
-        raise MemberRuleError("last_admin", "마지막 Admin은 강등할 수 없습니다.", 409)
+        raise MemberRuleError("last_admin", "마지막 관리자는 팀원으로 바꿀 수 없습니다.", 409)
 
 
 def _lock_admins(member: Membership) -> None:

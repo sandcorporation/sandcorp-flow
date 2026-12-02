@@ -171,6 +171,24 @@ def test_base_scope_missing(signer: Signer, caplog) -> None:  # noqa: F811
     _expect(caplog, token, reason="scope", kid=signer.jwks.key.kid, iss=ISSUER, aud=MCP)
 
 
+def test_base_scope_missing_answers_a_json_rpc_insufficient_scope(signer: Signer) -> None:  # noqa: F811
+    """`tools/list` 도 도구 스코프 거부와 같은 JSON-RPC 꼴로, 필요한 스코프를 알려 거절한다(#566)."""
+    response = post(rpc("tools/list", id=7), mcp_token(signer, scope="flow.write"))
+
+    assert response.status_code == 403
+    assert 'error="insufficient_scope"' in response["WWW-Authenticate"] and 'scope="flow.read"' in response["WWW-Authenticate"]
+    body = response.json()
+    assert body["id"] == 7 and body["jsonrpc"] == "2.0"
+    assert body["error"]["data"] == {"error": "insufficient_scope", "scope": "flow.read"}
+    assert body["error"]["message"].startswith("insufficient_scope: ") and "flow.read 스코프가 필요합니다" in body["error"]["message"]
+
+
+def test_base_scope_missing_with_an_unreadable_body_still_answers_403(signer: Signer) -> None:  # noqa: F811
+    response = post(None, mcp_token(signer, scope="flow.write"), raw=b"{not json")
+
+    assert response.status_code == 403 and response.json()["id"] is None
+
+
 def test_hostile_header_values_cannot_forge_log_lines(signer: Signer, caplog) -> None:  # noqa: F811
     """토큰 머리·클레임은 공격자 값이다 — 줄바꿈·긴 값·문자열이 아닌 값이 로그 줄을 깨지 못한다."""
     hostile = "k\nreason=fake " + "x" * 500
