@@ -327,6 +327,10 @@ Jenkins PR 검사 잡은 폐기했고 Jenkinsfile·설정 사본을 제거했다
 3. **🕸️ 지식그래프 탭**: 엔티티 검색(다국어 의미 검색) → 노드-엣지 그래프로 탐색, 노드 클릭으로 이웃 확장.
 4. 그래프 신선도 확인 후 **재구축** 트리거. **HITL 탭**에서 에스컬레이션 수락·응대.
 
+### sandcorp-kit (#428)
+- **범위**: 사람 로그인·세션·refresh·쿠키는 그대로다(IdP sandcorp-auth + `sandcorp-authkit`, 재로그인 없음). 키트(`sandcorp-kit[auth,mcp]`, 공개 저장소 git+https, `backend/requirements.txt`의 커밋 SHA 고정)는 `INSTALLED_APPS`에 `sandcorp_kit.core`·`audit`·`perm`·`auth`(kit_auth가 perm 모델을 쓴다)로 올라가고, 설정 뼈대는 `config/settings/base.py`의 `SANDCORP_KIT`이다 — `AUTH.MODES=["resource_server"]`(키트 세션 로그인·인가 서버 끔)·`TRUSTED_ISSUERS`는 `AUTH_*`와 같은 값(EdDSA, `typ` `jwt`)·`MCP.RESOURCE=AUTH_MCP_RESOURCE`·메일 가드(`MAILERS`, `kit_core.E141`). flow의 Tenant·Membership·사용자는 키트 표로 옮기지 않는다 — 키트 표는 flow 요청이 행을 만들지 않는다(`tests/test_kit_setup.py`가 로그인·MCP 호출 전후 스냅샷으로 고정). 마이그레이션이 만드는 `OpsSettings *` 기준 행 하나는 지우지 않는다.
+- **환경변수**: `FLOW_MCP_ALLOWED_ORIGINS`(MCP `Origin` 허용 목록, 쉼표 구분), `FLOW_MCP_TOKEN`(`authkit`|`kit` — MCP Bearer 검증기), `FLOW_MCP_ENGINE`(`legacy`|`kit` — 단계 B 자리, 지금은 `legacy`만).
+
 ### MCP — claude.ai에서 흐름 다루기 (#74)
 - **연결**: claude.ai → 설정 → 커넥터 → 사용자 지정 커넥터 추가 → URL `https://flow.sandcorp.co.kr/mcp`. 커넥터가 `/.well-known/oauth-protected-resource/mcp`를 읽고 sandcorp-auth로 로그인시킨다(일반 사용자 member 토큰, `aud`=`AUTH_MCP_RESOURCE`, 스코프 `flow.read`·`flow.write`). auth 쪽 등록은 [docs/deployment.md](./docs/deployment.md) 「서버 쪽 할 일」 11번.
 - **스코프(#210)**: 연결할 때 4개를 받는다 — `flow.read`(읽기)·`flow.write`(흐름 편집·시험·저장·보관·복원, 설정 수정, 문서 URL 등록·재수집)·`flow.deploy`(배포·되돌리기·배포 요청 승인/거절·임베드 켬/끔·기본 흐름 바꾸기·허용 사이트)·`flow.admin`(팀 관리, 문서·기억 삭제·그래프 재빌드, 「배포에 승인 필요」·「공개 흐름 보기」 토글). `deploy_version`·`rollback_flow`는 `flow.deploy`가 필요하다(옛 `flow.write` 호환 기간은 #220에서 끝남 — 감사 로그 `legacy_scope`는 지난 기록용). 스코프가 모자란 연결은 403 `insufficient_scope` — 커넥터를 다시 연결하면 풀린다.

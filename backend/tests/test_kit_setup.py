@@ -1,0 +1,147 @@
+"""F01(#429) — sandcorp-kit 설치·설정 뼈대. 단계 A는 flow 요청 동작 변화가 0이다.
+
+키트 앱(`kit_core`·`kit_audit`·`kit_auth`)이 뜨고, 시스템 검사가 깨끗하고, 마이그레이션이 적용되고, flow 요청이
+키트 표에 행을 만들지 않는 것을 본다. 내부 모듈은 mock 하지 않는다 — 실제 설정·DB·마이그레이션·뷰.
+"""
+
+from __future__ import annotations
+
+import pytest
+from django.apps import apps
+from django.conf import settings
+from django.core import mail
+from django.core.checks import run_checks
+from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, override_settings
+
+import config.settings.base as base_settings
+from apps.tenants.members import owner_operator
+from apps.tenants.refresh_tokens import issue_session
+from mcp_helpers import clock, flow_validator, mcp_token, owner_token, post, rpc, signer  # noqa: F401 — 픽스처
+from sandcorp_kit.auth import tokens as kit_tokens
+from sandcorp_kit.core.mail import GUARDED_BACKEND, GuardedBackend, inner_backend_path
+from sandcorp_kit.core.models import OpsSettings
+from sandcorp_kit.mcp import conf as mcp_conf
+
+ALLOWED_WARNINGS = {"kit_auth.W001", "kit_auth.W002", "kit_auth.W003", "kit_auth.W004", "kit_auth.W005"}
+
+
+def _kit_models() -> list[type]:
+    return [model for config in apps.get_app_configs() if config.label.startswith("kit_") for model in config.get_models()]
+
+
+def _snapshot() -> dict[str, object]:
+    counts = {model._meta.label: model._base_manager.count() for model in _kit_models()}
+    ops = sorted((row.scope_key, row.values, row.version) for row in OpsSettings._base_manager.all())
+    return {"counts": counts, "ops": ops}
+
+
+@pytest.fixture
+def module_mailers():
+    """Django 6.1 `setup_test_environment`는 시험 동안 `MAILERS`를 locmem으로 바꾼다 — 설정 모듈의 값으로 되돌려 놓는다."""
+    with override_settings(MAILERS=base_settings.MAILERS):
+        yield
+
+
+def test_kit_apps_ready(module_mailers) -> None:
+    labels = {config.label for config in apps.get_app_configs()}
+    assert {"kit_core", "kit_audit", "kit_perm", "kit_auth"} <= labels
+    assert "kit_mcp" not in labels  # kit_mcp 는 F05
+
+    found = run_checks()
+
+    assert [m for m in found if m.is_serious()] == []
+    assert not any(m.id == "kit_core.E141" for m in found)
+    assert {m.id for m in found if m.id and m.id.startswith("kit_")} <= ALLOWED_WARNINGS
+
+
+def test_mail_guard_configured(module_mailers) -> None:
+    assert settings.MAILERS["default"]["BACKEND"] == GUARDED_BACKEND
+    assert inner_backend_path() != GUARDED_BACKEND
+    assert inner_backend_path() == "django.core.mail.backends.smtp.EmailBackend"
+
+    kit = {**settings.SANDCORP_KIT, "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend"}
+    with override_settings(SANDCORP_KIT=kit):
+        assert isinstance(mail.mailers.create_connection("default"), GuardedBackend)
+        mail.send_mail("제목", "본문", "from@example.com", ["to@example.com"])
+
+    assert [m.subject for m in mail.outbox] == ["제목"]
+
+
+@pytest.mark.django_db
+def test_kit_apps_migrate() -> None:
+    executor = MigrationExecutor(connection)
+    targets = [key for key in executor.loader.graph.leaf_nodes() if key[0].startswith("kit_")]
+    assert {app for app, _ in targets} >= {"kit_core", "kit_audit", "kit_perm", "kit_auth"}
+    assert executor.migration_plan(targets) == []  # 전부 적용됨
+
+    call_command("makemigrations", "--check", "--dry-run", verbosity=0)  # 모델과 마이그레이션이 같다
+
+
+def test_trusted_issuer_config_reads() -> None:
+    issuers = kit_tokens.trusted_issuers()
+
+    assert len(issuers) == 1
+    [issuer] = issuers
+    assert issuer.iss == settings.AUTH_ISSUER
+    assert issuer.jwks_uri == settings.AUTH_JWKS_URL
+    assert issuer.audience == settings.AUTH_MCP_RESOURCE
+    assert issuer.algorithms == ("EdDSA",)
+    assert issuer.typ == "jwt"
+
+
+def test_mcp_resource_config_reads() -> None:
+    assert mcp_conf.resource() == settings.AUTH_MCP_RESOURCE
+    assert mcp_conf.server_info() == {"name": "sandcorp-flow", "version": "0.1.0"}
+
+
+@pytest.mark.django_db
+def test_operator_save_unaffected() -> None:
+    before = _snapshot()
+
+    operator = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    operator.set_unusable_password()
+    operator.save()
+
+    assert not operator.has_usable_password()
+    assert _snapshot() == before
+
+
+@pytest.mark.django_db
+def test_kit_tables_unchanged_by_flow_smoke(signer, clock) -> None:  # noqa: F811
+    before = _snapshot()
+
+    # 소유자 로그인(콜백이 연 세션과 같은 상태) 뒤 refresh
+    client = Client()
+    operator = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    client.cookies["op_refresh"] = issue_session(operator)
+    assert client.post("/api/operator/auth/refresh").status_code == 200
+
+    # MCP: 정상 호출·토큰 거부·스코프 부족
+    assert post(rpc("tools/list"), mcp_token(signer)).status_code == 200
+    assert post(rpc("tools/list"), "not-a-token").status_code == 401
+    assert post(rpc("tools/list"), None).status_code == 401
+    assert post(rpc("tools/list"), owner_token(signer, scope="flow.write")).status_code == 403  # flow.read 없음
+    denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
+    assert denied.status_code == 403
+
+    assert _snapshot() == before
+
+
+@pytest.mark.django_db(transaction=True)
+def test_kit_core_migration_creates_global_ops_row() -> None:
+    def migrate(target: str) -> None:
+        executor = MigrationExecutor(connection)
+        executor.migrate([("kit_core", target)])
+
+    try:
+        migrate("0002_outbox")
+        assert "kit_core_opssettings" not in connection.introspection.table_names()
+        migrate("0003_ops_settings")
+        rows = list(OpsSettings.objects.values_list("scope_key", "values", "version"))
+        assert rows == [("*", {}, 0)]
+    finally:
+        MigrationExecutor(connection).loader.build_graph()
+        call_command("migrate", verbosity=0)

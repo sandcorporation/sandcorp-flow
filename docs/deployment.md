@@ -338,6 +338,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | `PLATFORM_LLM_MODEL` | `gpt-4o-mini` | 체험 테넌트의 챗·자료 정리 모델. |
     | `PLATFORM_EMBED_MODEL` | `text-embedding-3-small` | 체험 테넌트의 임베딩. 본래 1536차원이지만 OpenAI `dimensions` 인자로 테넌트 `embed_dim`(기본 1024)에 맞춰 보낸다 — 인덱스 차원·「Provider 바꾸면 재임베딩」 규칙이 그대로다. |
     | `TRIAL_TURNS` | `200` | 새 조직이 받는 체험 턴(1턴 = 방문자 메시지 하나). 0009 마이그레이션 때 기존 조직도 이 값을 받는다. |
+    | `FLOW_MCP_ALLOWED_ORIGINS` / `FLOW_MCP_TOKEN` / `FLOW_MCP_ENGINE` | (적지 않아도 된다) | sandcorp-kit 적용(#428) 스위치. 이름만 둔다 — 값의 뜻과 롤백은 README 「sandcorp-kit」. 키트는 `requirements.txt`가 커밋 SHA로 고정해 받는다(공개 저장소, 자격 불필요). 첫 배포의 `migrate`가 `kit_core`·`kit_audit`·`kit_perm`·`kit_auth` 표를 새로 만든다(기존 표·데이터는 그대로, 파괴적 변경 없음). |
     | `MCP_AUDIT_RETENTION_DAYS` | `180` | MCP 쓰기 감사 로그 보존 일수(#208). 지나면 `prune_mcp_audit`(하루 한 번 cron)가 지운다. |
     | `TRY_TENANT_TTL_HOURS` | `24` | Try Session 체험 테넌트의 수명(ADR-0030). 첫 쓰기(세션 생성)부터 잰다(ADR-0032). 지나면 `prune_try_tenants`가 테넌트째 지운다. |
     | `TRY_SESSION_TURNS` | `20` | Try Session(체험 테넌트)당 시험 대화 턴(#135). 체험 테넌트의 `trial_turns_remaining`으로 두고 `admit_turn`이 깎는다(dev 폴백 켜짐이면 세지 않음). |
