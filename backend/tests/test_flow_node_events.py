@@ -180,7 +180,7 @@ async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, f
 
     _classify(fake_chat_llm, label="반품문의", confidence=0.9, fields={"order_no": None})
     policy = await _summaries(tenant, _graph("shop_support"), "반품하고 싶어요")
-    assert policy["route"] == "기본 갈래" and re.fullmatch(r"조각 \d+개", policy["policy"] or "")
+    assert policy["route"] == "기본 갈래" and re.fullmatch(r"찾은 지식 \d+건", policy["policy"] or "")
 
     _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
     human = await _summaries(tenant, _graph("shop_support"), "사람이랑 얘기할래요")

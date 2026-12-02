@@ -113,15 +113,20 @@ async def _aquery_embed(state: dict) -> tuple[GraphStore, QueryEmbed]:
     return gs, failed
 
 
-def _local_search_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> dict:
-    """엔티티 중심 근거 — 질의로 resolved Entity를 찾고 그 이웃 관계를 모은다(ADR-0010). DB(sync)."""
+def _local_search_detail_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> tuple[dict, dict]:
+    """엔티티 중심 근거 — 질의로 resolved Entity를 찾고 그 이웃 관계를 모은다(ADR-0010). DB(sync).
+    (상태 갱신, 판단 기록용 근거 요약 ``hits_as_evidence``)를 돌려준다."""
     from apps.rag import services
 
     hits = services.local_search(
         state["tenant_id"], state["user_message"], top_k=state.get("search_top_k", 5),  # 흐름 지식 검색 노드의 top_k(#23)
         store=store, embed=embed,
     )
-    return {"rag_chunks": services.hits_as_chunks(hits)}
+    return {"rag_chunks": services.hits_as_chunks(hits)}, services.hits_as_evidence(hits)
+
+
+def _local_search_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> dict:
+    return _local_search_detail_sync(state, store, embed)[0]
 
 
 def _observe_retrieval(name: str, state: dict, result: dict) -> None:
@@ -138,10 +143,15 @@ def _observe_retrieval(name: str, state: dict, result: dict) -> None:
 
 
 async def local_search_node(state: dict) -> dict:
+    return (await local_search_with_evidence(state))[0]
+
+
+async def local_search_with_evidence(state: dict) -> tuple[dict, dict]:
+    """``local_search_node``와 같되 판단 기록용 근거 요약(찾은 문서·조각, #533)도 돌려준다. 상태 갱신에는 근거 요약이 들지 않는다."""
     store, embed = await _aquery_embed(state)
-    result = await sync_to_async(_local_search_sync)(state, store, embed)
+    result, evidence = await sync_to_async(_local_search_detail_sync)(state, store, embed)
     _observe_retrieval("graphrag_local_search", state, result)
-    return result
+    return result, evidence
 
 
 SOURCE_TOP_K = 4  # 폴백 1회당 끌어올 원문 청크 수(토큰 통제)

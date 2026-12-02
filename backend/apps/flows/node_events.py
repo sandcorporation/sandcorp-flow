@@ -74,8 +74,8 @@ def summary(kind: str, handle: str | None, record: Mapping[str, object]) -> str 
             branch = record.get("branch", handle)
             return "기본 갈래" if branch == ELSE_HANDLE else f"갈래 '{branch}'"
         case NodeKind.KNOWLEDGE_SEARCH.value:
-            chunks = out_map.get("chunks")
-            return f"조각 {chunks if isinstance(chunks, int) else 0}개"
+            found = out_map.get("entities", out_map.get("chunks"))  # 옛 기록(chunks 만)도 읽는다
+            return f"찾은 지식 {found if isinstance(found, int) else 0}건"
         case NodeKind.GUARDRAIL.value:
             if not record.get("hits"):
                 return "통과"
