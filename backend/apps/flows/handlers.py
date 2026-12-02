@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import cast
 
@@ -118,7 +119,7 @@ async def ai_classify(state: FlowState, ctx: NodeContext) -> NodeOutcome:
                     "missing": [f.name for f in config.fields],
                     # 모델이 빈 라벨을 준 정상 결과와 가르는 표지 — 요약·시험 대화 안내가 「분류 실패」로 읽는다(#493)
                     "failed": True, "error": type(exc).__name__,
-                    "reason": f"분류 호출 실패({type(exc).__name__}) — 확신도 0으로 이어 감"},
+                    "reason": "분류 호출 실패 — 확신도 0으로 이어 감"},  # 예외 이름은 record.error 에만(화면 문구에 영어 이름을 내지 않는다)
         )
     out: dict[str, object] = {"confidence": result.confidence}
     if config.labels:
@@ -136,6 +137,17 @@ async def ai_classify(state: FlowState, ctx: NodeContext) -> NodeOutcome:
     )
 
 
+_LABEL_EQ = re.compile(r"""^\s*label\s*==\s*(?:'([^']*)'|"([^"]*)")\s*$""")
+
+
+def _branch_reason(when: str, name: str) -> str:
+    """조건 판단 이유 — 「‘주문조회’로 분류돼 ‘주문’ 갈래로」. 라벨 비교가 아닌 식은 식 원문 없이 「조건이 맞아」로 쓴다."""
+    found = _LABEL_EQ.match(when)
+    if found:
+        return f"‘{found.group(1) if found.group(1) is not None else found.group(2)}’로 분류돼 ‘{name}’ 갈래로"
+    return f"조건이 맞아 ‘{name}’ 갈래로"
+
+
 @register(NodeKind.CONDITION)
 async def condition(state: FlowState, ctx: NodeContext) -> NodeOutcome:
     config = cast(ConditionConfig, ctx.node.config)
@@ -151,11 +163,11 @@ async def condition(state: FlowState, ctx: NodeContext) -> NodeOutcome:
         checked.append({"name": branch.name, "when": branch.when, "matched": matched})
         if matched:
             return NodeOutcome(update={}, handle=branch.name, record={
-                "input": scope, "branch": branch.name, "checked": checked,
-                "reason": f"'{branch.when}'이(가) 참이라 '{branch.name}' 갈래로"})
+                "input": scope, "branch": branch.name, "checked": checked, "when": branch.when,  # 식 원문은 따로 둔다(화면이 접어서 보인다)
+                "reason": _branch_reason(branch.when, branch.name)})
     return NodeOutcome(update={}, handle=ELSE_HANDLE, record={
         "input": scope, "branch": ELSE_HANDLE, "checked": checked,
-        "reason": "참인 갈래가 없어 기본(else) 갈래로"})
+        "reason": "맞는 갈래가 없어 ‘그 밖’ 갈래로"})
 
 
 @register(NodeKind.HTTP_TOOL)

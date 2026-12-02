@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.core.db_errors import violated_constraint
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
-from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE
+from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
 
 if TYPE_CHECKING:
@@ -101,7 +101,7 @@ def _refuse_try_deploy(tenant_id: uuid.UUID) -> None:
     try:
         try_tenant.ensure_allowed(tenant_id, "deploy")
     except try_tenant.TryRestricted as exc:
-        raise TryDeployRefused("체험 흐름은 배포할 수 없습니다. 가입한 뒤 내 테넌트에서 배포하세요.") from exc
+        raise TryDeployRefused("체험 흐름은 배포할 수 없습니다. 가입한 뒤 내 조직에서 배포하세요.") from exc
 
 
 class ApprovalRequired(FlowServiceError):
@@ -145,7 +145,7 @@ def get_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     try:
         return Flow.objects.for_tenant(tenant_id).active().select_related("deployed_version", "tenant").get(pk=flow_id)
     except (Flow.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:  # UUID가 아닌 문자열
-        raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.") from exc
+        raise FlowNotFound("흐름을 찾을 수 없습니다.") from exc
 
 
 def _draft_graph(flow: Flow) -> JSON:
@@ -212,7 +212,7 @@ def archive_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     with transaction.atomic():
         flow = Flow.objects.select_for_update().get(pk=pk)
         if flow.archived_at is not None:  # 잠금을 기다리는 사이 다른 호출이 먼저 보관했다
-            raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.")
+            raise FlowNotFound("흐름을 찾을 수 없습니다.")
         if flow.is_public:
             raise FlowInUse(
                 f"'{flow.name}'은(는) 위젯이 쓰고 있는 흐름이라 보관할 수 없습니다. 먼저 다른 흐름을 배포해 위젯이 그 흐름으로 돌게 하세요."
@@ -237,7 +237,7 @@ def _locked_deployable_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, *, w
     Tenant.objects.select_for_update().get(pk=tenant_id)
     flow = Flow.objects.select_for_update().get(pk=pk)
     if flow.archived_at is not None:  # 잠금을 기다리는 사이 보관됐다
-        raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.")
+        raise FlowNotFound("흐름을 찾을 수 없습니다.")
     if flow.deployed_version_id is None:
         raise NotEmbeddable(f"'{flow.name}'은(는) 아직 배포한 버전이 없어 {what} 수 없습니다. 먼저 배포하세요.")
     return flow
@@ -316,7 +316,7 @@ def get_archived_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     try:
         return Flow.objects.for_tenant(tenant_id).filter(archived_at__isnull=False).select_related("deployed_version", "tenant").get(pk=flow_id)
     except (Flow.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:
-        raise FlowNotFound(f"보관된 흐름 '{flow_id}'이 이 테넌트에 없습니다.") from exc
+        raise FlowNotFound("보관된 흐름을 찾을 수 없습니다.") from exc
 
 
 def restore_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
@@ -641,7 +641,7 @@ def _get_request(tenant_id: uuid.UUID, request_id: uuid.UUID | str) -> DeployReq
     try:
         return DeployRequest.objects.for_tenant(tenant_id).select_related("flow", "version").get(pk=request_id)
     except (DeployRequest.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:
-        raise FlowServiceError(f"배포 요청 '{request_id}'이 이 테넌트에 없습니다.", code="request_not_found") from exc
+        raise FlowServiceError("배포 요청을 찾을 수 없습니다.", code="request_not_found") from exc
 
 
 def get_pending_deploy_request(tenant_id: uuid.UUID, request_id: uuid.UUID | str) -> DeployRequest:
@@ -798,21 +798,39 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
     entries = (await sync_to_async(prepare)(state.get("trace", []), tenant_id=prepared.tenant_id))[0]
     trace: list[JSONObject] = [dict(e) for e in entries]  # type: ignore[misc]
     handoff = any(t["kind"] == NodeKind.HANDOFF.value for t in trace)
-    classify_failed = any(
-        t["kind"] == NodeKind.AI_CLASSIFY.value and isinstance(t.get("record"), dict) and t["record"].get("failed")
-        for t in trace
-    )
     return TestTurnResult(
         ran=True,
         reply=str(state.get("assistant_response") or ""),
         trace=trace,
         session_id=prepared.session.id,
         handoff=handoff,
-        note=(
-            "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
-            + (f" {CLASSIFY_FAILED_HANDOFF_NOTE}" if classify_failed else "")
-        ) if handoff else "",
+        note=_test_turn_note(trace),
     )
+
+
+def _classify_failed(entry: object) -> bool:
+    return (
+        isinstance(entry, dict) and entry.get("kind") == NodeKind.AI_CLASSIFY.value
+        and isinstance(entry.get("record"), dict) and bool(entry["record"].get("failed"))
+    )
+
+
+def _test_turn_note(trace: list[JSONObject]) -> str:
+    """시험 대화 안내(#532) — 사람 넘김에 닿았다고 알리고, 분류 실패는 그것이 넘김의 직접 원인일 때만 원인으로 말한다.
+
+    직접 원인 = 사람 넘김 바로 앞이 조건이고 그 앞이 실패한 분류(실패 → 조건의 사람 갈래 → 넘김). 실패 → 그 밖 → AI 답변이
+    넘긴 경우처럼 분류 실패가 넘김과 이어지지 않으면 분류 탓이라 하지 않고 실패가 있었다는 사실만 알린다.
+    """
+    kinds = [t["kind"] for t in trace]
+    failed_anywhere = any(_classify_failed(t) for t in trace)
+    if NodeKind.HANDOFF.value not in kinds:
+        return CLASSIFY_FAILED_NOTE if failed_anywhere else ""
+    at = kinds.index(NodeKind.HANDOFF.value)
+    direct = at >= 2 and kinds[at - 1] == NodeKind.CONDITION.value and _classify_failed(trace[at - 2])
+    note = "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
+    if direct:
+        return f"{note} {CLASSIFY_FAILED_HANDOFF_NOTE}"
+    return f"{note} {CLASSIFY_FAILED_NOTE}" if failed_anywhere else note
 
 
 async def run_test_turn(

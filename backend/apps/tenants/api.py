@@ -545,7 +545,7 @@ def member_select_tenant(request, body: SelectTenantIn, response: HttpResponse):
         return 401, {"detail": "로그인이 필요합니다."}
     membership = next((m for m in active_memberships(user) if str(m.tenant_id) == body.tenant_id), None)
     if membership is None:
-        return 403, {"detail": "이 테넌트의 멤버가 아닙니다."}
+        return 403, {"detail": "이 조직의 팀원이 아닙니다."}
     set_refresh_cookie(response, membership, issue_session(membership))
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 200, {"access_token": create_member_access_token(membership)}
@@ -578,7 +578,7 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
 
         wait = onboarding.attempt_retry_after(ip)
         response["Retry-After"] = str(wait)
-        return 429, {"detail": retry_message(wait, "조직 만들기를 너무 자주 시도했어요.")}
+        return 429, {"detail": retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")}
     try:
         # 「이 흐름으로 가입」 표로 만드는 조직은 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이 된다(#494).
         membership = onboarding.create_tenant_for(
@@ -698,7 +698,7 @@ def operator_admin_invite(request, tenant_id: str):
     """주인 없는 Tenant(또는 추가 Admin)를 위한 Admin 초대 링크(7일·1회용). 테넌트 생성 때와 같은 경로."""
     tenant = _operator_tenant_or_404(tenant_id)
     if not tenant.is_active:
-        return 400, {"detail": "정지된 Tenant에는 초대를 만들 수 없습니다"}
+        return 400, {"detail": "정지된 조직에는 초대를 만들 수 없습니다."}
     invite, raw = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {"url": _invite_url(request, raw), "expires_at": invite.expires_at.isoformat()}
 
@@ -881,7 +881,7 @@ def update_config(request, body: TenantConfigIn):
         try:
             check_tenant_url(body.webhook_url, WEBHOOK_SCHEMES)
         except SafeHttpError as e:
-            return 400, {"detail": f"웹훅 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
+            return 400, {"detail": f"알림 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
 
     # 주제범위 제어를 켜려면 범위 설명이 있어야 한다(빈 채로 켜면 판정 기준이 없어 fail-open으로
     # 무력화됨 — 사용자에게 명시적으로 막아 안내한다, issue 199).

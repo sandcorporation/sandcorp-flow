@@ -211,6 +211,7 @@ def test_cannot_select_a_tenant_you_do_not_belong_to(server) -> None:
     r = client.post("/api/auth/member/select", {"tenant_id": str(stranger.id)}, content_type="application/json")
 
     assert r.status_code == 403
+    assert r.json()["detail"] == "이 조직의 팀원이 아닙니다."  # 화면에 그대로 나온다(#532)
     assert "member_refresh" not in client.cookies
 
 
