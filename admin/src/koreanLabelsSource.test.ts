@@ -26,7 +26,7 @@ const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash|Memory|fact|feature)(
  */
 const OLD_KOREAN = /테넌트|노드|임베드|HITL|웹훅|(?<![가-힣])턴/
 /** 어드민 화면에만(#575) — 약관·방침의 법적 정의어 「방문자」는 위젯 소스 몫이라 widget/ 파일은 보지 않는다. */
-const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id|세션 목록|상담 콘솔|API 키 재발급/
+const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id|세션 목록|상담 콘솔|API 키 재발급|가드레일|세션 합계|일부 미포함|금액 미포함/
 /** 10바퀴(#613): 기능 이름은 어드민 낱말 「지식」으로, 개정 이력에 내부 작업 표현을 쓰지 않는다. */
 const OLD_PHRASE = /올린 문서로 답하|낱말 정리/
 const OLD_ENGLISH = /\b(Operator|Tenants?)\b/

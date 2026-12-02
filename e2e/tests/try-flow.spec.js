@@ -86,7 +86,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설�
   await aside.getByRole('tab', { name: '판단 기록' }).click()
   const log = aside.getByRole('region', { name: '판단 기록' })
   await expect(log.getByText(/^대화 1$/)).toBeVisible()
-  await expect(log.getByText(/세션 합계/)).toBeVisible()
+  await expect(log.getByText(/대화 합계/)).toBeVisible()
   await shot(page, 'try-log-1600')
 
   if (SHOTS) {

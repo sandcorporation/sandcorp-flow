@@ -37,7 +37,7 @@ test.describe('비용 표시 증거 사진', () => {
       await page.evaluate((t) => localStorage.setItem('admin_theme', t), theme)
       await page.reload() // 새로고침 — 판단 기록은 저장된 기록에서 되돌아온다
       await aside.getByRole('tab', { name: '판단 기록' }).click()
-      await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/세션 합계/)).toBeVisible()
+      await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/대화 합계/)).toBeVisible()
       await shot(page, `log-restored-${theme}`)
     }
     for (const theme of ['light', 'dark']) {

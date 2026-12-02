@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { JsonObject } from '@/lib/flowGraph'
 import { fieldsOf, withValue, type FieldSpec } from '@/lib/nodeForm'
-import { FIELD_TEXT, GUARDRAIL_WARNING, HTTP_LIVE_NOTICE, KIND_NOTE, WHEN_KEYS, headerNeedsSecretRef } from '@/lib/nodeFormLabels'
+import { FIELD_TEXT, HTTP_LIVE_NOTICE, KIND_NOTE, WHEN_KEYS, headerNeedsSecretRef } from '@/lib/nodeFormLabels'
 import { hostAllowed, isDemoApiUrl, secretNamesUsed, urlHost } from '@/lib/httpToolWarn'
 import { listAllowedDomains, listSecrets } from '../api'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
@@ -28,9 +28,6 @@ export default function NodeConfigForm({ kind, schema, config, readOnly, errors,
   const ctx: Ctx = { readOnly, kind, errors, after: kind === 'http_tool' ? { url: <HostWarning url={typeof config.url === 'string' ? config.url : ''} domains={lookups.domains} /> } : undefined }
   return (
     <div className="space-y-3">
-      {kind === 'guardrail' && (
-        <p className="border-l-4 border-hazard bg-hazard/10 px-2 py-1.5 text-sm text-ink">{GUARDRAIL_WARNING}</p>
-      )}
       {kind === 'http_tool' && <p className="border-l-4 border-hazard bg-hazard/10 px-2 py-1.5 text-sm text-ink">{HTTP_LIVE_NOTICE}</p>}
       {(fields.length === 0 || kind === 'http_tool') && KIND_NOTE[kind] && <p className="text-sm text-muted-foreground">{KIND_NOTE[kind]}</p>}
       {kind === 'condition' && <WhenKeys />}
@@ -78,7 +75,7 @@ function HostWarning({ url, domains }: { url: string; domains: string[] | null }
   if (isDemoApiUrl(url)) {
     return (
       <p role="status" className="border-l-4 border-ink/30 bg-ink/5 px-2 py-1.5 text-xs text-ink">
-        예제용 <b>가짜 API</b> — 허용 도메인 없이 호출되고, 실제 네트워크로 나가지 않고 정해진 규칙대로 응답합니다. 배포 전 실제 주소로 바꾸세요.
+        예제용 <b>가짜 API</b> · 실제 네트워크로 나가지 않음
       </p>
     )
   }
@@ -99,7 +96,7 @@ function SecretsStatus({ used, secrets }: { used: string[]; secrets: string[] | 
   return (
     <div className="space-y-1.5 border border-dashed border-line-soft p-2 text-xs text-muted-foreground">
       {secrets.length === 0
-        ? <p>등록된 비밀이 없습니다. 헤더·본문에는 {'{{secret.이름}}'} 꼴로만 참조합니다.</p>
+        ? <p>등록된 비밀이 없습니다.</p>
         : <p>등록된 비밀: {secrets.map((n, i) => <span key={n}>{i > 0 && ', '}<code className="hmi-code text-ink">{n}</code></span>)}</p>}
       {missing.length > 0 && (
         <p role="status" className="border-l-4 border-hazard bg-hazard/10 px-2 py-1 text-ink">

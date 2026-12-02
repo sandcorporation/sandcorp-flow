@@ -23,7 +23,7 @@ export const KINDS: KindMeta[] = [
   { kind: 'condition', label: '조건', hint: '식이 참인 갈래로 간다' },
   { kind: 'knowledge_search', label: '지식 검색', hint: '문서에서 근거를 찾는다' },
   { kind: 'ai_classify', label: 'AI 분류·추출', hint: '라벨을 고르고 값을 뽑는다' },
-  { kind: 'guardrail', label: '가드레일', hint: '나가는/들어오는 말을 검사한다' },
+  { kind: 'guardrail', label: '말 검사', hint: '나가는/들어오는 말을 검사한다' },
   { kind: 'http_tool', label: '외부 연결', hint: '외부 주소를 부른다' },
   { kind: 'handoff', label: '사람 넘김', hint: '상담원에게 넘기고 끝낸다' },
 ]

@@ -91,7 +91,7 @@ describe('EmbedGuideCard — 허용 사이트(조직 목록, #248)', () => {
   it('Admin이 저장하면 onSaveOrigins로 넘기고 정규화된 값을 보인다', async () => {
     const onSaveOrigins = vi.fn().mockResolvedValue(['https://sandcorp.co.kr'])
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[]} embedOrigins={[]} onSaveOrigins={onSaveOrigins} />)
-    expect(screen.getByText(/비어 있으면 어디서나 붙일 수 있습니다/)).toBeInTheDocument()
+    expect(screen.getByText('비어 있음 — 어디서나 허용')).toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox', { name: '허용 사이트' }), 'HTTPS://sandcorp.co.kr/')
     await userEvent.click(screen.getByRole('button', { name: '허용 사이트 저장' }))
     expect(onSaveOrigins).toHaveBeenCalledWith(['HTTPS://sandcorp.co.kr/'])

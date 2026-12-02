@@ -52,12 +52,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('단계 설정 패널 — 종류별 폼', () => {
-  it('가드레일: 경고띠와 검사 종류·처리·대상 폼. 처리를 바꾸면 config 통째로 저장한다', async () => {
+  it('말 검사: 설명 상자 없이 검사 종류·처리·대상 폼. 처리를 바꾸면 config 통째로 저장한다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('검사')
-    expect(await screen.findByText(/나가는 말을 바꾸거나 막을 수 있습니다/)).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: '개인정보(전화·주민번호·카드·이메일)' })).toBeChecked()
+    expect(await screen.findByRole('checkbox', { name: '개인정보(전화·주민번호·카드·이메일)' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: '금지어' })).not.toBeChecked()
     await userEvent.selectOptions(screen.getByLabelText('처리'), 'mask')
     await waitFor(() => expect(lastConfig(fake, 'guard1')).toEqual({ rules: ['pii'], action: 'mask', target: 'output' }))
@@ -65,11 +64,11 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     await waitFor(() => expect(lastConfig(fake, 'guard1')).toEqual({ rules: ['pii', 'banned_words'], action: 'mask', target: 'output' }))
   })
 
-  it('가드레일 금지어는 한 줄에 하나, 막기 문구는 비우면 기본 문구로 돌린다', async () => {
+  it('말 검사 금지어는 한 줄에 하나, 막기 문구는 비우면 기본 문구로 돌린다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('검사')
-    const words = await screen.findByLabelText('금지어 목록')
+    const words = await screen.findByLabelText(/금지어 목록/)
     fireEvent.change(words, { target: { value: '환불\n공짜' } })
     fireEvent.blur(words)
     await waitFor(() => expect(lastConfig(fake, 'guard1')).toMatchObject({ banned_words: ['환불', '공짜'] }))
@@ -83,7 +82,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     expect(screen.getByText(/confidence/)).toBeInTheDocument()
     expect(screen.getByText(/user_message/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '갈래 추가' }))
-    const names = screen.getAllByLabelText('갈래 이름')
+    const names = screen.getAllByLabelText(/갈래 이름/)
     fireEvent.change(names[1], { target: { value: 'low' } })
     fireEvent.blur(names[1])
     const whens = screen.getAllByLabelText('조건식')
@@ -98,7 +97,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('분류')
-    const labels = await screen.findByLabelText('분류 라벨')
+    const labels = await screen.findByLabelText(/분류 라벨/)
     expect(labels).toHaveValue('refund\nother')
     fireEvent.change(labels, { target: { value: 'refund\nother\nshipping' } })
     fireEvent.blur(labels)
@@ -168,13 +167,13 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     await waitFor(() => expect(lastConfig(fake, 'http1').save).toBeUndefined())
   })
 
-  it('HTTP 도구: 시험 대화가 실제 API를 호출한다는 안내와 error 갈래 설명을 보인다', async () => {
+  it('HTTP 도구: 시험 대화가 실제 API를 호출한다는 안내와 error 갈래 값을 보인다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('주문 조회')
     expect(await screen.findByText(/시험 대화도 이 API를 실제로 호출합니다/)).toBeInTheDocument()
     expect(screen.getByText(/POST면 실제로 접수/)).toBeInTheDocument()
-    expect(screen.getByText(/error 갈래/)).toBeInTheDocument()
+    expect(screen.getByText(/error: 차단·시간 초과/)).toBeInTheDocument()
   })
 
   it('HTTP 도구: 주소 호스트가 허용 목록 밖이면 경고와 설정 탭 링크를 보이고, 안이면 없다', async () => {
@@ -205,8 +204,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     fireEvent.blur(url)
     await waitFor(() => expect(lastConfig(fake, 'http1').url).toBe('https://demo-api.flow.sandcorp.co.kr/orders/{{state.fields.order_no}}'))
     expect(screen.queryByText(para(/허용 도메인에 없습니다/))).toBeNull()
-    expect(screen.getByText(para(/가짜 API.*실제 네트워크로 나가지 않고/))).toBeInTheDocument()
-    expect(screen.getByText(para(/배포 전 실제 주소로 바꾸세요/))).toBeInTheDocument() // 체험에서 옮긴 흐름(#42)
+    expect(screen.getByText(para(/가짜 API.*실제 네트워크로 나가지 않음/))).toBeInTheDocument()
     // 비슷한 호스트(하위 도메인)는 예약 호스트가 아니다 → 허용 목록 밖 경고
     fireEvent.change(url, { target: { value: 'https://x.demo-api.flow.sandcorp.co.kr/orders/1' } })
     fireEvent.blur(url)
@@ -255,7 +253,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     fakeFlowsApi({ graph: GRAPH, errors })
     renderEditor()
     await pick('검사')
-    const rules = await screen.findByRole('group', { name: '검사 종류' })
+    const rules = await screen.findByRole('group', { name: /검사 종류/ })
     expect(within(rules).getByText(/at least 1 item/)).toBeInTheDocument()
     expect(screen.getByRole('alert', { name: '' })).toHaveTextContent('가격 약속은 부분을 가릴 수 없습니다')
     await pick('분기')
@@ -274,7 +272,7 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     await userEvent.click(screen.getByRole('button', { name: '설정 적용' }))
     await waitFor(() => expect(lastConfig(fake, 'cls1')).toEqual({ labels: ['x'] }))
     await userEvent.click(screen.getByRole('tab', { name: '양식' }))
-    expect(screen.getByLabelText('분류 라벨')).toHaveValue('x')
+    expect(screen.getByLabelText(/분류 라벨/)).toHaveValue('x')
   })
 
   it('권한 없는 멤버는 폼이 읽기 전용이고 추가·삭제 버튼이 없다', async () => {

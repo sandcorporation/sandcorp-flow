@@ -132,7 +132,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
       {embedOrigins && onSaveOrigins && (
         <div className="border-t border-border pt-3">
           <EmbedOriginsField origins={embedOrigins} canManage={isAdmin} onSave={onSaveOrigins}
-            emptyHint="비어 있으면 어디서나 붙일 수 있습니다. 넣으면 그 사이트에서만 기본 주소와 (자기 목록이 없는) 흐름 키 주소를 붙일 수 있습니다." />
+            emptyHint="비어 있음 — 어디서나 허용" />
         </div>
       )}
     </section>
