@@ -17,6 +17,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
 
+from apps.mcp.kit_token import authenticate_kit
 from apps.mcp.protocol import (
     INVALID_REQUEST,
     PARSE_ERROR,
@@ -48,13 +49,22 @@ def _rpc_error(status: int, code: int, message: str) -> JsonResponse:
     return JsonResponse(error_response(None, code, message), status=status)
 
 
-async def _authenticate(request: HttpRequest) -> AccessToken | HttpResponse:
+async def _authenticate_authkit(request: HttpRequest) -> AccessToken | HttpResponse:
     config = authkit.mcp_bearer_config()
     try:
         # JWKS 조회가 동기 HTTP라 스레드에서 돈다.
         return await sync_to_async(authenticate)(request, BASE_SCOPE, config)
     except (AuthNotConfigured, MissingToken, TokenRejected, InsufficientScope) as exc:
         return deny(request, exc, resource_metadata_url=config.resource_metadata_url)
+
+
+async def _authenticate(request: HttpRequest) -> AccessToken | HttpResponse:
+    """Bearer 검증은 여기서 한 번만(`FLOW_MCP_TOKEN`: authkit | kit). 성공하면 어느 경로든 같은 곳에 결과를 둔다:
+    `request.flow_mcp_token`(authkit `AccessToken`) — 뒤 단계가 읽는 유일한 인증 결과다."""
+    result = await (authenticate_kit if settings.FLOW_MCP_TOKEN == "kit" else _authenticate_authkit)(request)
+    if isinstance(result, AccessToken):
+        request.flow_mcp_token = result  # type: ignore[attr-defined]
+    return result
 
 
 @csrf_exempt
