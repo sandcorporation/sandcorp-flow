@@ -14,6 +14,7 @@ import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
+import { focusSettled } from '@/lib/focus'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -120,16 +121,20 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
 }) {
   const closed = refusal?.closed === true // 세션 턴을 다 쓴 뒤엔 더 보내지 않는다
   const [text, setText] = useState('')
+  const areaRef = useRef<HTMLTextAreaElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
   const submit = () => {
     const m = text.trim()
     if (!m || busy || readOnly || closed) return
     setText('')
+    // 「보내기」는 글을 비우면 비활성이 된다 — 눌렀던 초점이 body 로 빠지지 않게 입력칸으로 돌려 다음 말을 바로 쓰게 한다(#476).
+    focusSettled(areaRef.current, rootRef.current)
     void Promise.resolve(send(m)).then((sent) => { if (sent === false) setText((cur) => cur || m) }) // 못 보냈으면 쓴 글을 돌려 둔다
   }
   return (
-    <section className="space-y-2" aria-label="시험 대화">
+    <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
       <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">저장된 초안으로 돕니다. 배포하지 않아도 되고 실제 넘김·알림은 없습니다. 체험 턴을 1 씁니다.</p>
+        <p className="text-xs text-muted-foreground">저장된 초안으로 돕니다. 배포하지 않아도 되고 실제 넘김·알림은 없습니다. 체험 대화 한 번을 씁니다.</p>
         <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
@@ -154,7 +159,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
       </ol>
       <div className="flex items-end gap-2">
         <Textarea
-          aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="방문자처럼 말해 보세요"
+          ref={areaRef} aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="방문자처럼 말해 보세요"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
         />
@@ -175,13 +180,13 @@ export function DecisionLog({ turns, graph, onFocus }: {
   const ran = turns.filter((t) => t.entries.length > 0)
   return (
     <section className="space-y-3 font-mono text-[0.78rem]" aria-label="판단 기록">
-      {ran.length === 0 && <p className="font-sans text-sm text-muted-foreground">시험 대화를 돌리면 노드마다 무엇을 보고 왜 갈렸는지, 토큰·비용·시간이 여기 쌓입니다.</p>}
+      {ran.length === 0 && <p className="font-sans text-sm text-muted-foreground">시험 대화를 돌리면 단계마다 무엇을 보고 왜 갈렸는지, 토큰·비용·시간이 여기 쌓입니다.</p>}
       {ran.map((t) => {
         const total = turnTotals(t.entries)
         return (
           <div key={t.n} className="border border-line-soft">
-            <button type="button" className="flex w-full items-center justify-between gap-2 bg-head px-2 py-1 text-left text-head-foreground" onClick={() => onFocus(t, null)} aria-label={`턴 ${t.n} 경로 강조`}>
-              <span className="font-semibold">턴 {t.n}</span>
+            <button type="button" className="flex w-full items-center justify-between gap-2 bg-head px-2 py-1 text-left text-head-foreground" onClick={() => onFocus(t, null)} aria-label={`대화 ${t.n} 경로 강조`}>
+              <span className="font-semibold">대화 {t.n}</span>
               <span className="text-[0.7rem] opacity-90">{`합계 ${totalsLine(total)}`}</span>
             </button>
             <ul className="divide-y divide-line-soft">

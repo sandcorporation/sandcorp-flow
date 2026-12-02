@@ -46,14 +46,14 @@ describe('TenantUsageTab', () => {
 })
 
 describe('OperatorUsageTab', () => {
-  it('전체 총 토큰과 테넌트별 행을 렌더한다', async () => {
+  it('전체 총 토큰과 조직별 행을 렌더한다', async () => {
     render(<OperatorUsageTab />)
     expect(await screen.findByTestId('usage-total')).toHaveTextContent('99')
     expect(screen.getByText('Acme')).toBeInTheDocument()
     expect(screen.getAllByTestId('tenant-row')).toHaveLength(1)
   })
 
-  it('전체 비용 합계·테넌트별·일별 비용을 보인다(모르는 모델이 없으면 알림 없음)', async () => {
+  it('전체 비용 합계·조직별·일별 비용을 보인다(모르는 모델이 없으면 알림 없음)', async () => {
     render(<OperatorUsageTab />)
     expect(await screen.findByTestId('usage-cost')).toHaveTextContent('$1.5000')
     expect(screen.queryByTestId('usage-cost-unknown')).toBeNull()

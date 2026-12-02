@@ -26,7 +26,7 @@ async function connect(page, from, to) {
 }
 
 test.describe('흐름 편집기 — 실제 스택', () => {
-  test('목록에서 새 흐름 만들기 → 노드 추가(이어지지 않은 노드는 검증 오류)', async ({ page }) => {
+  test('목록에서 새 흐름 만들기 → 단계 추가(이어지지 않은 단계는 검증 오류)', async ({ page }) => {
     const net = trackRequests(page)
     const consoleErrors = watchConsoleErrors(page)
     const tenant = await provisionTenant(`Flow Editor ${Date.now()}`)
@@ -53,7 +53,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     expect(consoleErrors).toEqual([])
   })
 
-  test('선 잇기 → 새로고침해도 노드·선이 남는다', async ({ page }) => {
+  test('선 잇기 → 새로고침해도 단계·선이 남는다', async ({ page }) => {
     const tenant = await provisionTenant(`Flow Connect ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const graph = {
@@ -135,7 +135,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await expect(page.getByText('검증 통과')).toBeVisible()
   })
 
-  test('노드를 끌어 옮기면 위치가 초안에 저장된다', async ({ page }) => {
+  test('단계를 끌어 옮기면 위치가 초안에 저장된다', async ({ page }) => {
     // 화면 좌표는 새로고침 때 맞춤 보기로 바뀌므로 저장된 초안의 좌표로 본다. 흐름은 화면이 아니라 API 로 만든다(#257, 3초 한도).
     const tenant = await provisionTenant(`Flow Move ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })

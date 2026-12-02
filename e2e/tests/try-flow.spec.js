@@ -39,7 +39,7 @@ test('/try 카드 고르기 → 「고쳐 보기」는 이동만(세션 없음),
 })
 
 // 한 시험이 고르기·편집·시험 대화·만료를 다 걷지 않는다 — 3초 한도 안에서 단계별로 나눈다(#257).
-test('/try?template=home → 곧바로 편집기(세션 없음) → 노드 설정(첫 저장 = 세션) → 새로고침 → 시험 대화 → 판단 기록', async ({ page }) => {
+test('/try?template=home → 곧바로 편집기(세션 없음) → 단계 설정(첫 저장 = 세션) → 새로고침 → 시험 대화 → 판단 기록', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   const sessionNow = () => page.evaluate(async () => (await fetch('/api/try/session/')).json())
 
@@ -50,13 +50,13 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 노드 설�
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /고쳐 보기/ })).toHaveCount(0)
   expect(await sessionNow()).toBeNull()
-  await expect(page.getByText('첫 저장 때 체험이 시작돼요')).toBeVisible()
+  await expect(page.getByText('처음 고치면 체험이 시작돼요')).toBeVisible()
   await expect(page.getByText('버전 이력')).toHaveCount(0)
   expect(statuses.filter((s) => s >= 400)).toEqual([]) // 무세션 편집기는 401 try_no_session 을 받지 않는다
   await shot(page, 'try-lazy-1600')
 
   // 노드 설정 바꾸기(고급 JSON) — 새로고침해도 남는다
-  const aside = page.locator('aside[aria-label="노드 설정"]')
+  const aside = page.locator('aside[aria-label="단계 설정"]')
   await page.locator('[data-node-id="general"]').click()
   await aside.getByRole('tab', { name: '고급' }).click()
   const cfg = aside.locator('#node-config')
@@ -67,7 +67,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 노드 설�
   await expect(page.getByText('초안 저장됨')).toBeVisible()
   const made = await sessionNow() // 첫 저장이 세션을 만들었다
   expect(made?.template).toBe('sandcorp_home')
-  await expect(page.getByText(/남은 대화 \d+턴/)).toBeVisible()
+  await expect(page.getByText(/남은 대화 \d+번/)).toBeVisible()
   await expect(page.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', /then=try_claim/)
   await page.reload()
   await expect(page).toHaveURL(/\/try\?template=home$/)
@@ -84,7 +84,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 노드 설�
   await expect(chat.locator('li').first().locator('[data-reply], :text("사람 넘김 노드에 닿았습니다")').first()).toBeVisible({ timeout: 90_000 })
   await aside.getByRole('tab', { name: '판단 기록' }).click()
   const log = aside.getByRole('region', { name: '판단 기록' })
-  await expect(log.getByText(/^턴 1$/)).toBeVisible()
+  await expect(log.getByText(/^대화 1$/)).toBeVisible()
   await expect(log.getByText(/세션 합계/)).toBeVisible()
   await shot(page, 'try-log-1600')
 
@@ -124,7 +124,7 @@ test('첫 쓰기로 세션이 만들어지는 동안·직후 이어 친 이름�
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await page.locator('[data-node-id="general"]').click()
-  const name = page.locator('aside[aria-label="노드 설정"]').getByLabel('이름')
+  const name = page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')
   await name.fill('')
   await name.pressSequentially('가') // 첫 글자
   await name.blur() // 첫 쓰기 — 세션 생성 시작
@@ -139,7 +139,7 @@ test('첫 쓰기로 세션이 만들어지는 동안·직후 이어 친 이름�
   await expect(page.locator('[data-node-id="general"]')).toContainText('가나다라마') // 서버 사본에도 전체가 있다
 })
 
-test('세션 전에 옮긴 노드 위치가 새로고침 뒤에도 남고 세션은 만들어지지 않는다(#197)', async ({ page }) => {
+test('세션 전에 옮긴 단계 위치가 새로고침 뒤에도 남고 세션은 만들어지지 않는다(#197)', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   const sessionNow = () => page.evaluate(async () => (await fetch('/api/try/session/')).json())
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
@@ -178,7 +178,7 @@ test('편집 중 세션이 만료돼도 첫 화면으로 튕기지 않고 안내
   await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await page.locator('[data-node-id="general"]').click()
-  const name = page.locator('aside[aria-label="노드 설정"]').getByLabel('이름')
+  const name = page.locator('aside[aria-label="단계 설정"]').getByLabel('이름')
   await name.fill('첫이름')
   await name.blur()
   await expect(page.getByText('초안 저장됨')).toBeVisible()

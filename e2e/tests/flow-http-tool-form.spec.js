@@ -34,8 +34,8 @@ async function overflowing(page) {
   })
 }
 
-test.describe('HTTP 도구 노드 폼 — 실제 스택 (#123)', () => {
-  test('노드 추가 → 허용 밖 주소 경고 → 저장·새로고침 유지', async ({ page }) => {
+test.describe('HTTP 도구 단계 폼 — 실제 스택 (#123)', () => {
+  test('단계 추가 → 허용 밖 주소 경고 → 저장·새로고침 유지', async ({ page }) => {
     const tenant = await provisionTenant(`Http Form ${Date.now()}`)
     const host = `api.http-form-${Date.now()}.example.org`
     // 빈 흐름은 API로 만들고 편집기를 곧바로 연다(목록에서 만들기는 flow-editor 시험 몫, #257: 3초 한도)

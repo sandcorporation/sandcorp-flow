@@ -4,8 +4,9 @@ import type { DeployRequestOut } from '../generated/model'
 import { HttpError } from '../mutator'
 import { approveState, isMyRequest, type Viewer } from '@/lib/deploy'
 import { Button } from './ui/button'
+import { formatDateTime } from '@/lib/dateFormat'
 
-export const fmtTime = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+export const fmtTime = formatDateTime
 
 export type Me = Viewer | null
 
@@ -14,24 +15,36 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
   request: DeployRequestOut
   canApprove: boolean
   me: Me
-  onDecided: () => void
+  /** 승인·거절 뒤 부모 목록을 다시 받는다. 거절(reject)하면 재조회 실패로 보고 카드가 「다시 시도」를 단다(#473). */
+  onDecided: () => void | Promise<unknown>
   showFlow?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me) })
 
+  const [refreshFailed, setRefreshFailed] = useState(false) // 처리는 됐는데 목록 재조회만 실패했다
+
+  /** 부모 재조회. 거절(throw·false)이면 「처리는 됐지만 목록을 못 불러왔어요」 + 다시 시도를 보인다. */
+  const refresh = async () => {
+    setRefreshFailed(false)
+    let ok = true
+    try { ok = (await onDecided()) !== false } catch { ok = false }
+    if (!ok) setRefreshFailed(true)
+  }
+
   const decide = async (kind: 'approve' | 'reject') => {
     setBusy(true)
     setError('')
     try {
       await (kind === 'approve' ? appsFlowsApiDeployRequestsApprove : appsFlowsApiDeployRequestsReject)(request.id, {})
-      onDecided()
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(body?.detail ?? '처리하지 못했습니다.')
       setBusy(false)
+      return
     }
+    try { await refresh() } finally { setBusy(false) }
   }
 
   return (
@@ -50,6 +63,12 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
       </div>
       {approve.reason && <p className="text-xs text-muted-foreground">{approve.reason}</p>}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {refreshFailed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+          <span>처리는 됐지만 목록을 불러오지 못했어요.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>다시 시도</Button>
+        </div>
+      )}
     </div>
   )
 }

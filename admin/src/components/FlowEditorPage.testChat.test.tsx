@@ -35,7 +35,7 @@ function renderEditor() {
   )
 }
 async function openTab(name: string) {
-  const aside = await screen.findByRole('complementary', { name: '노드 설정' })
+  const aside = await screen.findByRole('complementary', { name: '단계 설정' })
   await userEvent.click(await within(aside).findByRole('tab', { name }))
 }
 async function say(text: string) {
@@ -48,11 +48,11 @@ beforeEach(() => { vi.mocked(api.currentAgentRole).mockReturnValue('admin') })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('편집기 오른쪽 — 시험 대화', () => {
-  it('바깥 탭은 시험 대화 · 판단 기록 · 노드 설정', async () => {
+  it('바깥 탭은 시험 대화 · 판단 기록 · 단계 설정', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
-    const tabs = await within(await screen.findByRole('complementary', { name: '노드 설정' })).findAllByRole('tab')
-    expect(tabs.map((t) => t.textContent)).toEqual(['시험 대화', '판단 기록', '노드 설정'])
+    const tabs = await within(await screen.findByRole('complementary', { name: '단계 설정' })).findAllByRole('tab')
+    expect(tabs.map((t) => t.textContent)).toEqual(['시험 대화', '판단 기록', '단계 설정'])
   })
 
   it('초안으로 한 턴을 돌려 답을 보인다 — 조각난 스트림도 읽는다', async () => {
@@ -90,7 +90,7 @@ describe('편집기 오른쪽 — 시험 대화', () => {
     renderEditor()
     await openTab('시험 대화')
     await say('안녕')
-    expect(await screen.findByText(/체험 턴을 모두 썼습니다/)).toBeInTheDocument()
+    expect(await screen.findByText(/체험 대화를 모두 썼습니다/)).toBeInTheDocument()
   })
 
   it('초안이 무효하면 오류를 보이고 고치라고 한다', async () => {
@@ -138,10 +138,10 @@ describe('편집기 오른쪽 — 판단 기록', () => {
     return fake
   }
 
-  it('턴마다 노드 항목(토큰·비용·시간)과 턴·세션 합계, 비용을 모르면 단가 모름, 내부 끝 노드는 「끝」', async () => {
+  it('턴마다 단계 항목(토큰·비용·시간)과 턴·세션 합계, 비용을 모르면 단가 모름, 내부 끝 단계는 「끝」', async () => {
     await twoTurns()
     const log = screen.getByRole('region', { name: '판단 기록' })
-    expect(within(log).getAllByText(/^턴 \d+$/).map((e) => e.textContent)).toEqual(['턴 1', '턴 2'])
+    expect(within(log).getAllByText(/^대화 \d+$/).map((e) => e.textContent)).toEqual(['대화 1', '대화 2'])
     expect(within(log).getAllByText('N-02 답변')).toHaveLength(2)
     expect(within(log).getAllByText('120/30')).toHaveLength(2)
     expect(within(log).getByText('$0.0001')).toBeInTheDocument()
@@ -153,7 +153,7 @@ describe('편집기 오른쪽 — 판단 기록', () => {
     expect(within(log).getAllByText('지식에서 근거를 찾아 답함').length).toBeGreaterThan(0)
   })
 
-  it('항목을 누르면 캔버스의 그 노드를 강조하고 그 턴 경로를 함께 켠다', async () => {
+  it('항목을 누르면 캔버스의 그 단계를 강조하고 그 턴 경로를 함께 켠다', async () => {
     await twoTurns()
     const log = screen.getByRole('region', { name: '판단 기록' })
     expect(document.querySelector('[data-node-id="ai1"]')).not.toHaveAttribute('data-active')
@@ -192,7 +192,7 @@ describe('편집기 — 새로고침 뒤 판단 기록 복원', () => {
     renderEditor()
     await openTab('판단 기록')
     const log = await screen.findByRole('region', { name: '판단 기록' })
-    await waitFor(() => expect(within(log).getByText('턴 1')).toBeInTheDocument())
+    await waitFor(() => expect(within(log).getByText('대화 1')).toBeInTheDocument())
     expect(within(log).getByText('$0.0001')).toBeInTheDocument()
     expect(second.calls.some((c) => c.method === 'GET' && c.path.includes('/sessions/s1/decision-traces'))).toBe(true)
     expect(first.calls.length).toBeGreaterThan(0)
@@ -219,11 +219,11 @@ describe('편집기 — 새로고침 뒤 판단 기록 복원', () => {
   })
 })
 
-describe('캔버스 실시간 노드 상태(#240)', () => {
+describe('캔버스 실시간 단계 상태(#240)', () => {
   const nodeEnd = (id: string, step: number, handle = 'next') => ({ event: 'node_end', data: { node_id: id, kind: 'x', step, handle, duration_ms: 5, input_tokens: 0, output_tokens: 0, cost_usd: null, unpriced_models: [], summary: null } })
   const card = (id: string) => document.querySelector(`[data-node-id="${id}"]`) as HTMLElement
 
-  it('지나간 노드는 끝남이고 호박색 경로로 이어지며 새 대화에서 비워진다', async () => {
+  it('지나간 단계는 끝남이고 호박색 경로로 이어지며 새 대화에서 비워진다', async () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [[
       { event: 'start', data: { flow_id: 'f1' } },
       { event: 'node_start', data: { node_id: 'start', kind: 'start', step: 0 } }, nodeEnd('start', 0),
@@ -243,7 +243,7 @@ describe('캔버스 실시간 노드 상태(#240)', () => {
     await waitFor(() => expect(card('ai1')).not.toHaveAttribute('data-live'))
   })
 
-  it('오류가 난 노드는 턴이 끝난 뒤에도 오류로 남는다(trace 없음)', async () => {
+  it('오류가 난 단계는 턴이 끝난 뒤에도 오류로 남는다(trace 없음)', async () => {
     fakeFlowsApi({ graph: GRAPH, testTurns: [[
       { event: 'start', data: { flow_id: 'f1' } },
       { event: 'node_start', data: { node_id: 'start', kind: 'start', step: 0 } }, nodeEnd('start', 0),
@@ -259,7 +259,7 @@ describe('캔버스 실시간 노드 상태(#240)', () => {
     expect(card('ai1').querySelector('[data-live-mark="error"]')).toHaveAttribute('aria-label', 'N-02 오류')
   })
 
-  it('노드 배지: 시간·토큰·비용·summary 를 보이고 단가 모름을 알리며 새 대화에서 비운다(#241)', async () => {
+  it('단계 배지: 시간·토큰·비용·summary 를 보이고 단가 모름을 알리며 새 대화에서 비운다(#241)', async () => {
     const end = (id: string, extra: object) => ({ event: 'node_end', data: { node_id: id, kind: 'x', step: 1, handle: 'next', duration_ms: 1500, input_tokens: 0, output_tokens: 0, cost_usd: null, unpriced_models: [], summary: null, ...extra } })
     fakeFlowsApi({ graph: GRAPH, testTurns: [[
       { event: 'start', data: { flow_id: 'f1' } },
@@ -281,7 +281,7 @@ describe('캔버스 실시간 노드 상태(#240)', () => {
     await waitFor(() => expect(card('ai1').querySelector('[data-testid="node-badge"]')).toBeNull())
   })
 
-  it('노드 배지: 새로고침 복원 때 마지막 턴 기록으로 시간·토큰·비용만 다시 그린다(#241)', async () => {
+  it('단계 배지: 새로고침 복원 때 마지막 턴 기록으로 시간·토큰·비용만 다시 그린다(#241)', async () => {
     window.localStorage.setItem('flow-test-session:f1', 's1')
     fakeFlowsApi({ graph: GRAPH, traces: { s1: { turns: [{ turn: 1, entries: [{ node_id: 'ai1', kind: 'ai_answer', handle: 'next', record: { input: '하나', output: '첫 답' }, duration_ms: 40, input_tokens: 120, output_tokens: 30, cost_usd: '0.0001', calls: [] }] }] } } })
     renderEditor()

@@ -42,7 +42,7 @@ function renderTry(path = '/try/flow/f1') {
     </MemoryRouter>,
   )
 }
-const aside = () => screen.findByRole('complementary', { name: '노드 설정' })
+const aside = () => screen.findByRole('complementary', { name: '단계 설정' })
 async function openTab(name: string) { await userEvent.click(await within(await aside()).findByRole('tab', { name })) }
 async function say(text: string) {
   await userEvent.type(await screen.findByLabelText('시험 메시지'), text)
@@ -89,7 +89,7 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
   it('남은 턴을 보이고 「이 흐름으로 가입」은 옮기기 로그인으로 보낸다(#42)', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
-    expect(await screen.findByText(/남은 대화 18턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/남은 대화 18번/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
   })
 
@@ -111,11 +111,11 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     let left = 18
     const fake = fakeFlowsApi({ graph: GRAPH, try: { session: () => ({ ...SESSION, turns_remaining: left }) }, testTurns: [ranTurn('답')] })
     renderTry()
-    await screen.findByText(/남은 대화 18턴/)
+    await screen.findByText(/남은 대화 18번/)
     left = 17
     await openTab('시험 대화')
     await say('안녕')
-    expect(await screen.findByText(/남은 대화 17턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/남은 대화 17번/)).toBeInTheDocument()
     expect(fake.calls.filter((c) => c.path === '/api/try/session/').length).toBeGreaterThanOrEqual(2)
   })
 

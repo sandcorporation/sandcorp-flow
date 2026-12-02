@@ -51,7 +51,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe('노드 설정 패널 — 종류별 폼', () => {
+describe('단계 설정 패널 — 종류별 폼', () => {
   it('가드레일: 경고띠와 검사 종류·처리·대상 폼. 처리를 바꾸면 config 통째로 저장한다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH })
     renderEditor()
@@ -126,7 +126,7 @@ describe('노드 설정 패널 — 종류별 폼', () => {
     await waitFor(() => expect(lastConfig(fake, 'human1')).toEqual({ reason: '환불 요청' }))
   })
 
-  it('시작 노드는 설정할 것이 없다고 말한다', async () => {
+  it('시작 단계는 설정할 것이 없다고 말한다', async () => {
     fakeFlowsApi({ graph: GRAPH })
     renderEditor()
     await pick('시작')
@@ -223,7 +223,7 @@ describe('노드 설정 패널 — 종류별 폼', () => {
     expect(screen.getByText(para(/등록된 비밀:.*shop_key/))).toBeInTheDocument()
   })
 
-  it('HTTP 도구: 서버 검증 오류(url·save 경로)를 해당 필드 아래에, unknown_secret 은 노드 오류로 보인다', async () => {
+  it('HTTP 도구: 서버 검증 오류(url·save 경로)를 해당 필드 아래에, unknown_secret 은 단계 오류로 보인다', async () => {
     const errors: FlowError[] = [
       { node_id: 'http1', code: 'invalid_config', message: 'url: Value error, url의 호스트는 고정해야 합니다; save: Value error, save \'x\': 경로 형식 오류' },
       { node_id: 'http1', code: 'unknown_secret', message: '등록되지 않은 비밀: nope' },

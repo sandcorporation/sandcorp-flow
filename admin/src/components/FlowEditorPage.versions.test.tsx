@@ -108,7 +108,7 @@ describe('배포·되돌리기', () => {
     const p = await panel()
     await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
     expect(posts(fake, '/deploy/')).toHaveLength(0)
-    expect(p.getByText(/시험 대화 없이/)).toBeTruthy()
+    expect(p.getByText(/v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
     await userEvent.click(p.getByRole('button', { name: '그래도 배포' }))
     await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
     expect(posts(fake, '/deploy/')[0].body).toEqual({ version: 2 })
@@ -122,7 +122,7 @@ describe('배포·되돌리기', () => {
     await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
     await userEvent.click(p.getByRole('button', { name: '취소' }))
     expect(posts(fake, '/deploy/')).toHaveLength(0)
-    expect(p.queryByText(/시험 대화 없이/)).toBeNull()
+    expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull()
   })
 
   it('되돌리기는 한 번 눌러 바로 앞 버전으로 간다', async () => {
@@ -218,5 +218,39 @@ describe('권한 없는 멤버', () => {
     expect((p.getByRole('button', { name: '되돌리기' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(p.getByRole('button', { name: 'v1 보기' }))
     expect(await within(screen.getByTestId('flow-canvas')).findByText('옛 답변')).toBeTruthy()
+  })
+})
+
+describe('동작 뒤 초점·꺼짐 이유(#475)', () => {
+  it('배포하면 「배포」 단추가 사라져도 초점이 body 로 빠지지 않고 결과 알림으로 간다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    await userEvent.click(p.getByRole('button', { name: '그래도 배포' }))
+    const status = await p.findByRole('status')
+    await waitFor(() => expect(status).toHaveFocus())
+    expect(status).toHaveTextContent('v2 배포를 마쳤습니다')
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('버전 저장이 끝나면 초점이 결과 알림에 있다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: '버전 저장' }))
+    const status = await p.findByRole('status')
+    await waitFor(() => expect(status).toHaveFocus())
+    expect(status).toHaveTextContent('버전을 저장했습니다')
+  })
+
+  it('되돌리기 꺼짐 이유가 title 에만 있지 않고 보이는 글이며 단추의 설명이다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const b = await p.findByRole('button', { name: '되돌리기' })
+    expect(b).toBeDisabled()
+    expect(b).toHaveAccessibleDescription(/보다 앞선 버전이 없습니다/)
+    expect(p.getByText(/보다 앞선 버전이 없습니다/)).toBeVisible()
   })
 })

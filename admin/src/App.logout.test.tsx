@@ -43,19 +43,19 @@ const openTenant = async () => {
   await screen.findByRole('button', { name: '모든 기기에서 로그아웃' })
 }
 
-describe('Operator 로그아웃 실패 (#424)', () => {
+describe('운영자 로그아웃 실패 (#424)', () => {
   it('로그아웃이 서버에서 실패하면 로그인 화면에서 알리고, 다시 시도해 성공하면 문구가 사라진다', async () => {
     serve({ 'operator/auth/logout': [500, 200] })
     await openOperator()
     await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
 
-    expect(await screen.findByText('Operator 로그인')).toBeInTheDocument()
+    expect(await screen.findByText('운영자 로그인')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('서버에서 로그아웃하지 못했습니다')
     expect(sessionStorage.getItem('op_access')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: '로그아웃 다시 시도' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getByText('Operator 로그인')).toBeInTheDocument()
+    expect(screen.getByText('운영자 로그인')).toBeInTheDocument()
   })
 
   it('모든 기기 로그아웃이 실패하면 화면에 남아 알린다 — 다시 시도해 성공하면 로그인 화면으로 간다', async () => {
@@ -67,7 +67,7 @@ describe('Operator 로그아웃 실패 (#424)', () => {
     expect(screen.getByRole('button', { name: '모든 기기에서 로그아웃' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '모든 기기에서 로그아웃' }))
-    expect(await screen.findByText('Operator 로그인')).toBeInTheDocument()
+    expect(await screen.findByText('운영자 로그인')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(calls.filter((u) => u.endsWith('operator/auth/logout-all'))).toHaveLength(2)
   })
@@ -76,12 +76,12 @@ describe('Operator 로그아웃 실패 (#424)', () => {
     serve({})
     await openOperator()
     await userEvent.click(screen.getByRole('button', { name: '로그아웃' }))
-    expect(await screen.findByText('Operator 로그인')).toBeInTheDocument()
+    expect(await screen.findByText('운영자 로그인')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 
-describe('테넌트 로그아웃 실패 (#424)', () => {
+describe('조직 로그아웃 실패 (#424)', () => {
   it('로그아웃이 실패하면 이 기기 상태를 지우고 로그인 화면에서 알린다', async () => {
     serve({ 'members/auth/logout': [503] })
     await openTenant()

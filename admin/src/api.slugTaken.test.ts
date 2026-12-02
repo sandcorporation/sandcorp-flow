@@ -26,6 +26,6 @@ describe('slug 중복 안내', () => {
 
   it('형식·예약어 같은 다른 실패는 기존 안내를 쓴다', async () => {
     globalThis.fetch = vi.fn().mockResolvedValueOnce(err(400, { detail: 'Invalid slug format' }))
-    await expect(updateTenantSlug('-bad-')).rejects.toThrow('slug 저장 실패 (형식·중복·예약어 확인)')
+    await expect(updateTenantSlug('-bad-')).rejects.toThrow('주소(slug) 형식이 맞지 않습니다')
   })
 })

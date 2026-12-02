@@ -15,7 +15,7 @@ beforeEach(() => { vi.mocked(api.currentAgentRole).mockReturnValue('admin') })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('편집기 첫 불러오기 경합(#167)', () => {
-  it('늦게 도착한 흐름 응답이 그 사이에 더한 노드를 지우지 않는다', async () => {
+  it('늦게 도착한 흐름 응답이 그 사이에 더한 단계를 지우지 않는다', async () => {
     fakeFlowsApi({ graph: { nodes: [], edges: [] } })
     const real = globalThis.fetch
     const held: (() => void)[] = []

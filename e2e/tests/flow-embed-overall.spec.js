@@ -63,7 +63,7 @@ async function openSession(slug, key, visitor) {
   ctl.abort()
 }
 
-test.describe('한 테넌트의 두 흐름을 서로 다른 주소로', () => {
+test.describe('한 조직의 두 흐름을 서로 다른 주소로', () => {
   test('두 키 주소가 각자 자기 흐름으로 답한다', async ({ browser }) => {
     const t = await prepare('Overall Answers')
     const [a, b] = await Promise.all([

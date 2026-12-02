@@ -18,8 +18,9 @@ import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
 import LoadError from './LoadError'
-import { LOAD_FAILED, failureMessage, settle } from '../lib/failure'
+import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
+import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
 const WEEKDAYS: [string, string][] = [
@@ -47,6 +48,8 @@ const SECTIONS = [
   { id: 'billing', label: '요금', intro: '요금제와 이 조직의 체험 상태를 봅니다.' },
 ]
 
+const SECTION_IDS = SECTIONS.map(s => s.id)
+
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
 
@@ -54,6 +57,7 @@ export default function ConfigTab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const section = searchParams.get('section') || 'general'
   const setSection = (id: string) => setSearchParams({ section: id }, { replace: true })
+  const tabCurrent = SECTION_IDS.includes(section) ? section : SECTION_IDS[0] // 모르는 값이어도 tab stop 하나는 남긴다
 
   const [config, setConfig] = useState<TenantConfigOut>({
     model_id: '', system_prompt: '', agent_display_name: '상담원',
@@ -124,7 +128,10 @@ export default function ConfigTab() {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
       setConfig(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
       setOneShotKey('')
-    } catch { setOneShotError('설정 실패 — OpenAI API 키를 확인하세요.') }
+    } catch (e) {
+      // 키를 서버가 거절(400)했을 때만 「키를 확인하세요」 — 응답 없음·5xx 는 일반 문구(#474).
+      setOneShotError(e instanceof HttpError && e.status === 400 ? '설정 실패 — OpenAI API 키를 확인하세요.' : `설정 실패 — ${failureMessage(e, ACTION_FAILED)}`)
+    }
     finally { setOneShotBusy(false) }
   }
   const handleSaveSlug = async () => {
@@ -132,7 +139,7 @@ export default function ConfigTab() {
       await updateTenantSlug(slug)
       setSlugSaved(true)
       setTimeout(() => setSlugSaved(false), 2000)
-    } catch (e) { alert(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { alert(failureMessage(e, ACTION_FAILED)) } // 400 은 api.ts 가 이유를 말하는 Error 로 바꿔 준다 — 그 밖은 일반 문구
   }
 
   const loadConfig = async () => {
@@ -161,11 +168,9 @@ export default function ConfigTab() {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
-      // 서버가 400으로 이유를 주면(상담 시간 형식 등) 그대로 보여 준다. 그 밖에는 Provider 연결 안내.
+      // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
-      setSaveError(typeof detail === 'string' && detail
-        ? `저장 실패 — ${detail}`
-        : '저장 실패 — Provider 연결 검증에 실패했을 수 있습니다(Base URL / API Key 확인)')
+      setSaveError(`저장 실패 — ${typeof detail === 'string' && detail ? detail : failureMessage(e, ACTION_FAILED)}`)
     }
   }
   const handleResetKey = async () => {
@@ -175,7 +180,7 @@ export default function ConfigTab() {
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
       setResetConfirm(false)
-    } catch { alert('재발급에 실패했습니다.'); setResetConfirm(false) }
+    } catch (e) { alert(`재발급에 실패했습니다. ${failureMessage(e, ACTION_FAILED)}`); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {
@@ -202,13 +207,15 @@ export default function ConfigTab() {
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {SECTIONS.map(s => (
-          <button key={s.id} role="tab" aria-selected={section === s.id} onClick={() => setSection(s.id)}
+          <button key={s.id} type="button" {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
+            onKeyDown={e => tabsKeyDown(e, SECTION_IDS, tabCurrent, setSection, 'config')}
             className={cn('shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors',
               section === s.id ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
             {s.label}
           </button>
         ))}
       </div>
+      <div {...panelProps('config', tabCurrent)}>
       {intro && <p className="mb-5 mt-3 text-xs text-muted-foreground">{intro}</p>}
 
       {/* ── 일반 ─────────────────────────────────────────── */}
@@ -309,7 +316,7 @@ export default function ConfigTab() {
           <div className="space-y-4">
             <div>
               <h3 className="text-sm font-semibold">LLM Provider (비용 부담)</h3>
-              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 턴) 안에서 플랫폼 키로 답합니다.'}</p>
+              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</p>
             </div>
             <div className="space-y-2">
               <Label>LLM Provider 타입</Label>
@@ -473,14 +480,14 @@ export default function ConfigTab() {
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4 rounded border-input" checked={!!config.hitl_enabled}
                 onChange={e => setConfig(c => ({ ...c, hitl_enabled: e.target.checked }))} />
-              HITL 사용
+              사람 상담 사용
             </label>
             <p className={hint}>끄면 AI 전용으로 운영되며 상담원 전환(escalation)이 발생하지 않습니다.</p>
           </div>
           <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-6 border-0 p-0" data-testid="webhook-fieldset">
           <div className="space-y-2">
-            <Label>웹훅 유형</Label>
-            <Select aria-label="웹훅 유형 선택" value={config.webhook_type}
+            <Label>알림 주소(웹훅) 유형</Label>
+            <Select aria-label="알림 주소 유형 선택" value={config.webhook_type}
               onChange={e => setConfig(c => ({ ...c, webhook_type: e.target.value }))}>
               {WEBHOOK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </Select>
@@ -488,12 +495,12 @@ export default function ConfigTab() {
           </div>
           {config.webhook_type && (
             <div className="space-y-2">
-              <Label htmlFor="webhook-url">웹훅 URL</Label>
+              <Label htmlFor="webhook-url">알림 주소 URL</Label>
               <Input id="webhook-url" value={config.webhook_url} onChange={e => setConfig(c => ({ ...c, webhook_url: e.target.value }))}
                 placeholder="https://hooks.slack.com/..." />
             </div>
           )}
-          {!isAdmin && <p className={hint}>웹훅 주소는 관리자만 바꿀 수 있습니다.</p>}
+          {!isAdmin && <p className={hint}>알림 주소는 관리자만 바꿀 수 있습니다.</p>}
           </fieldset>
 
           {/* ── 상담 가능 시간(영업시간) ─ HITL 켜진 경우에만 ── */}
@@ -576,21 +583,23 @@ export default function ConfigTab() {
       {section === 'security' && (
         <div className="space-y-6">
           <div className="space-y-2">
-            <Label>Tenant Slug (공개 챗봇 URL)</Label>
+            <Label>조직 Slug (공개 챗봇 URL)</Label>
             {isAdmin ? (
               <>
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">/chatbot/</span>
-                  <Input aria-label="Tenant Slug" className="w-64 min-w-0" value={slug} onChange={e => setSlug(e.target.value)}
+                  <Input aria-label="조직 Slug" className="w-64 min-w-0" value={slug} onChange={e => setSlug(e.target.value)}
                     placeholder="우리가게 · abc-shop" />
                   <span className="shrink-0 text-sm text-muted-foreground">/</span>
                   <Button size="sm" variant="outline" className="shrink-0" onClick={handleSaveSlug}>{slugSaved ? '✓ 저장됨' : 'Slug 저장'}</Button>
                 </div>
-                <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 기존 임베드 URL이 끊깁니다.</p>
+                <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 기존 사이트에 붙이기 URL이 끊깁니다.</p>
               </>
             ) : (
               <p className={hint}>Slug 변경은 Admin만 할 수 있습니다.</p>
             )}
+            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건을 설정 화면에서 알린다 */}
+            <p className={hint} data-testid="widget-not-ready-note">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</p>
             <EmbedGuideCard origin={window.location.origin} slug={slug} isAdmin={isAdmin} flows={flows}
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {
@@ -651,6 +660,8 @@ export default function ConfigTab() {
           )}
         </div>
       )}
+
+      </div>
 
       {/* 항상 보이는 atomic 저장 (Slug 저장·키 재발급은 별도) */}
       {section !== 'billing' && section !== 'secrets' && (

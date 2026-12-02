@@ -1,4 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react'
+import { failureMessage } from '../lib/failure'
 import { ACCOUNT_URL, createOrganization, memberLoginUrl, memberTenants } from '../api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -55,7 +56,7 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
     } catch (err) {
       // OnboardingError(reason='expired')는 표가 만료된 경우다.
       if ((err as { reason?: string }).reason === 'expired') setExpired(true)
-      else setError(err instanceof Error ? err.message : '조직을 만들지 못했습니다. 다시 시도하세요.')
+      else setError(failureMessage(err, '조직을 만들지 못했습니다. 연결을 확인하고 다시 시도하세요.')) // 서버 문구는 OnboardingError 가 담고, 응답 없음·5xx 는 일반 문구
     } finally {
       setBusy(false)
     }

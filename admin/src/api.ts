@@ -140,9 +140,10 @@ export function memberLoginUrl(): string {
 export function claimLoginUrl(): string {
   return `${memberLoginUrl()}?then=try_claim`
 }
-/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김) null. */
+/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김 — 서버가 200 null) null. 조회 자체가 실패하면 던진다 —
+ *  실패를 「없음」으로 알리지 않는다(#473). */
 export async function trySessionTemplate(): Promise<string | null> {
-  try { return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null } catch { return null }
+  return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null
 }
 export class ClaimError extends Error {
   constructor(message: string, public code?: string) {
@@ -254,16 +255,24 @@ export async function updateTenantConfig(data: any) {
 export async function quickSetupOpenAI(apiKey: string) {
   return (await appsTenantsApiProviderQuickSetup({ api_key: apiKey })).data
 }
+/** slug 저장. 409 `slug_taken`(중복, 가입과 같은 문구)과 400(형식·예약어)만 그 이유를 한국어로 말하는 Error 로 바꾼다. 그 밖(응답 없음·5xx·401·403)은 그대로 던져
+ *  화면이 `failureMessage` 로 일반 문구를 보이게 한다 — 연결 실패를 「형식·중복 확인」으로 안내하지 않는다(#474). */
 export async function updateTenantSlug(slug: string) {
   try {
     return (await appsTenantsApiUpdateSlug({ slug })).data
   } catch (e) {
-    // 가입과 같은 409 · code=slug_taken — 서버 문구(「이미 쓰는 주소예요.」)를 그대로 보인다(#464).
     if (e instanceof HttpError && e.status === 409) {
-      const body = (e.body ?? {}) as { detail?: string; code?: string }
-      if (body.code === 'slug_taken' && body.detail) throw new Error(body.detail)
+      // 가입과 같은 409 · code=slug_taken — 서버 문구(「이미 쓰는 주소예요.」)를 그대로 보인다(#464).
+      const body = (e.body ?? {}) as { detail?: unknown; code?: unknown }
+      if (body.code === 'slug_taken' && typeof body.detail === 'string' && body.detail) throw new Error(body.detail)
     }
-    throw new Error('slug 저장 실패 (형식·중복·예약어 확인)')
+    if (e instanceof HttpError && e.status === 400) {
+      const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
+      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소(slug)입니다. 다른 주소를 입력하세요.')
+      if (/format/i.test(detail)) throw new Error('주소(slug) 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
+      throw new Error('주소(slug)를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
+    }
+    throw e
   }
 }
 export async function resetTenantKey() {

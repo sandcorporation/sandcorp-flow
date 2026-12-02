@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   startOperatorLogin, selectTenant, operatorLogout, agentLogout,
-  claimEscalation, getSessionCheckpoint,
+  claimEscalation, getSessionCheckpoint, trySessionTemplate,
 } from './api'
 import { getAccess, setAccess } from './auth'
 
@@ -73,5 +73,20 @@ describe('특수 계약 보존', () => {
     setAccess('agent', 'a')
     globalThis.fetch = vi.fn().mockResolvedValueOnce(err(404, { detail: 'No checkpoint' }))
     expect(await getSessionCheckpoint('s1')).toBeNull()
+  })
+})
+
+describe('체험 세션 조회(#473)', () => {
+  it('세션이 없으면(200 null) null, 있으면 템플릿 id', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok(null)))
+    expect(await trySessionTemplate()).toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => ok({ flow_id: 'f1', template: 'shop_support', turns_remaining: 3 })))
+    expect(await trySessionTemplate()).toBe('shop_support')
+  })
+  it('네트워크 거절·5xx 는 null(없음)이 아니라 던진다 — 실패를 「옮길 체험이 없어요」로 안내하지 않는다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(trySessionTemplate()).rejects.toThrow()
+    vi.stubGlobal('fetch', vi.fn(async () => err(503)))
+    await expect(trySessionTemplate()).rejects.toThrow()
   })
 })
