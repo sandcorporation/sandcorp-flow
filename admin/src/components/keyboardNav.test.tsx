@@ -166,6 +166,7 @@ describe('편집기 캔버스·Tab 순서(#476)', () => {
     renderEditor()
     const user = userEvent.setup()
     await screen.findByTestId('flow-canvas')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()) // 도착하면 제목에 초점이 있고, 다음 Tab 이 건너뛰기 링크다(#606)
     await user.tab()
     const skip = screen.getByRole('link', { name: '패널로 건너뛰기' })
     expect(skip).toHaveFocus()

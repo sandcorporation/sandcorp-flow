@@ -8,6 +8,7 @@ const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하�
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
 import { tenantMark } from '@/lib/tenantMark'
+import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import TenantOnboarding from './TenantOnboarding'
 import InfoTip from '../components/InfoTip'
 
@@ -22,6 +23,7 @@ type Loaded =
 /** /try/claim — 「이 흐름으로 가입」(#42) 로그인에서 돌아온 곳. 새 테넌트를 만들거나(기존 온보딩 그대로) Admin인
  *  테넌트를 골라(기존 선택 그대로) 그 세션으로 체험 사본을 옮기고, 그 테넌트 편집기의 새 흐름으로 간다. */
 export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => void }) {
+  useDocumentTitle('체험 옮기기')
   const nav = useNavigate()
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [mode, setMode] = useState<'new' | 'existing'>('new')

@@ -9,6 +9,7 @@ import { useRowBusy } from '../lib/useRowBusy'
 import LoadError from './LoadError'
 import InfoTip from './InfoTip'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
+import { SettingsFormsContext, useAnnounceForm, useClearOnOtherForm } from '../lib/settingsForms'
 
 const hint = 'mt-1 text-xs text-muted-foreground'
 const errorCls = 'mt-1 text-sm text-destructive'
@@ -33,12 +34,16 @@ export default function SecretsSection({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => { void fetchDomains(); void fetchSecrets() }, [fetchDomains, fetchSecrets])
   const retry = () => { if (errors.domains) void fetchDomains(); if (errors.secrets) void fetchSecrets() }
   const loadError = errors.domains || errors.secrets
+  const [forms, setForms] = useState({ last: '', tick: 0 })
+  const announce = useCallback((form: string) => setForms((x) => ({ last: form, tick: x.tick + 1 })), [])
   return (
+    <SettingsFormsContext.Provider value={{ ...forms, announce }}>
     <div className="space-y-8">
       {loadError && <LoadError message={loadError} onRetry={retry} />}
       <DomainsPart isAdmin={isAdmin} items={domains} reload={fetchDomains} />
       <SecretsPart isAdmin={isAdmin} items={secrets} reload={fetchSecrets} />
     </div>
+    </SettingsFormsContext.Provider>
   )
 }
 
@@ -46,13 +51,17 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
   const [pattern, setPattern] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [error, setError] = useState('')
+  const announce = useAnnounceForm()
+  useClearOnOtherForm('domains', () => setError('')) // 비밀을 저장했다 — 앞 도메인 오류는 이제 사실이 아니다(#606)
 
   const add = async () => {
+    announce('domains')
     setError('')
     try { await addAllowedDomain(pattern.trim()); setPattern(''); await reload() }
     catch (e) { setError(msg(e)) }
   }
   const remove = async (d: AllowedDomainItem) => {
+    announce('domains')
     setError('')
     try { await deleteAllowedDomain(d.id); await reload() } catch (e) { setError(msg(e)) }
   }
@@ -94,8 +103,11 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
   const [newValue, setNewValue] = useState('')
   const { isRowBusy, runRow } = useRowBusy()
   const [confirming, setConfirming] = useState<string | null>(null)
+  const announce = useAnnounceForm()
+  useClearOnOtherForm('secrets', () => setError('')) // 허용 도메인을 바꿨다 — 앞 비밀 오류는 이제 사실이 아니다(#606)
 
   const save = async () => {
+    announce('secrets')
     setError('')
     const v = value
     setValue('')  // 값은 보내는 즉시 상태에서 비운다(성공·실패 무관)
@@ -103,6 +115,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
     catch (e) { setError(msg(e)) }
   }
   const replace = async (n: string) => {
+    announce('secrets')
     setError('')
     const v = newValue
     setNewValue('')
@@ -110,6 +123,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
     catch (e) { setError(msg(e)) }
   }
   const remove = async (n: string) => {
+    announce('secrets')
     setError('')
     try { await deleteSecret(n); setConfirming(null); await reload() }
     catch (e) { setError(msg(e)); setConfirming(null) }

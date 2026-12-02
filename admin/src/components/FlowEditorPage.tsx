@@ -51,10 +51,13 @@ export default function FlowEditorPage() {
   const [graph, setGraph] = useState<FlowGraph>(EMPTY)
   const [errors, setErrors] = useState<FlowError[]>([])
   const [loaded, setLoaded] = useState(false)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const [loadError, setLoadError] = useState('')
   const [schemas, setSchemas] = useState<Record<string, { config: object }>>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
+  // 흐름 목록에서 눌러 도착하면 누른 링크가 사라져 초점이 body 로 빠진다 — 제목(h1)으로 둔다. 옮기기 안내·사용자가 옮긴 초점은 그대로 둔다(#606).
+  useEffect(() => { if (loaded && !embed) focusSettled(titleRef.current, null) }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
   // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터. 체험에서 옮겨 온 흐름(?claimed=1)은 시험 대화부터 — 가입 직후 바로 확인해 보게(#577).
   const firstTab = searchParams.get('claimed') === '1' ? 'test' : backend.firstTab
@@ -270,14 +273,14 @@ export default function FlowEditorPage() {
 
   return (
     <div className="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-      {!narrow && (
-        // 캔버스·노드 목록을 건너뛰고 오른쪽 패널로 곧장 간다(#476) — Tab 수십 번을 줄인다.
-        <a href="#editor-panel" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:bg-raised focus-visible:px-2 focus-visible:py-1 focus-visible:text-sm focus-visible:text-ink"
-          onClick={(e) => { e.preventDefault(); document.getElementById('editor-panel')?.focus() }}>패널로 건너뛰기</a>
-      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link to={backend.back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-ink"><ArrowLeft className="h-4 w-4" />{backend.back.label}</Link>
-        <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">{name}</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="font-cond text-lg font-semibold tracking-wide text-ink outline-none">{name}</h1>
+        {!narrow && (
+          // 캔버스·노드 목록을 건너뛰고 오른쪽 패널로 곧장 간다(#476) — Tab 수십 번을 줄인다.
+          <a href="#editor-panel" className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:bg-raised focus-visible:px-2 focus-visible:py-1 focus-visible:text-sm focus-visible:text-ink"
+            onClick={(e) => { e.preventDefault(); document.getElementById('editor-panel')?.focus() }}>패널로 건너뛰기</a>
+        )}
         {backend.draftStatus && (
           <>
             {/* 세션 전 체험은 저장할 것이 없다 — 저장 상태 자리를 비운다(savedLabel === '') */}
@@ -388,13 +391,13 @@ export default function FlowEditorPage() {
           <div role="tablist" aria-label="편집 패널" className="flex border-b border-line-soft">
             {RIGHT_TABS.filter(([k]) => k === 'config' || backend.testChat).map(([k, label], _i, shown) => (
               <button
-                key={k} type="button" {...tabProps('editor', k, rightTab)} onClick={() => setRightTab(k)}
-                onKeyDown={(e) => tabsKeyDown(e, shown.map(([x]) => x), rightTab, setRightTab, 'editor')}
+                key={k} type="button" {...tabProps('editor-right', k, rightTab)} onClick={() => setRightTab(k)}
+                onKeyDown={(e) => tabsKeyDown(e, shown.map(([x]) => x), rightTab, setRightTab, 'editor-right')}
                 className={`px-3 py-1.5 text-sm ${rightTab === k ? 'border-b-2 border-ink font-semibold text-ink' : 'text-muted-foreground'}`}
               >{label}</button>
             ))}
           </div>
-          <div {...panelProps('editor', rightTab)}>{panelBody}</div>
+          <div {...panelProps('editor-right', rightTab)}>{panelBody}</div>
         </aside>
       </div>
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { memberLoginUrl, memberTenants, selectTenant } from '../api'
 import { HttpError } from '../mutator'
 import InfoTip from '../components/InfoTip'
@@ -8,6 +8,8 @@ import TenantOnboarding from './TenantOnboarding'
 import FlowMark from '../components/FlowMark'
 import { ACCOUNT_BLOCKED } from '../lib/accountNotices'
 import { tenantMark, MANY_TENANTS_KEY, lastTenant, rememberTenant } from '@/lib/tenantMark'
+import { useDocumentTitle } from '@/lib/useDocumentTitle'
+import { focusSettled } from '@/lib/focus'
 
 // 고객(팀원) 로그인(#56). 비밀번호 폼 없이 sandcorp-auth로 보낸다. 콜백이 돌려보낸 쿼리로 다음 걸음을 정한다:
 // ?select_tenant=1 → 조직 선택, ?onboarding=1 → 조직 없음, ?login_error=<사유> → 사유별 문구.
@@ -63,6 +65,13 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
 
   const showTenants = selecting && tenants !== null
   const title = showTenants ? '조직 선택' : onboarding ? '시작하기' : loginError ? '로그인할 수 없습니다' : '로그인'
+  useDocumentTitle(title)
+  // 마지막으로 들어간 조직을 맨 위에 두고 초점을 준다(#578) — 저장소는 한 번만 읽고, 초점은 목록이 그려진 뒤 한 번만 옮긴다(#606).
+  // autoFocus 는 목록이 늦게 오면 그 사이 사용자가 옮긴 초점을 빼앗았다.
+  const last = useMemo(() => lastTenant(), [])
+  const ordered = useMemo(() => (tenants ? [...tenants].sort((a, b) => Number(b.tenant_id === last) - Number(a.tenant_id === last)) : []), [tenants, last])
+  const lastRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (showTenants) focusSettled(lastRef.current, null) }, [showTenants])
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
@@ -85,8 +94,8 @@ export default function TenantLogin({ onLogin }: { onLogin: (name: string, opts?
                 {who ? `${who}님, ` : ''}들어갈 조직을 고르세요.
               </p>
               {/* 마지막으로 들어간 조직이 맨 위에 놓이고 초점을 받는다(#578) — Enter 한 번이면 들어간다. */}
-              {[...tenants].sort((a, b) => Number(b.tenant_id === lastTenant()) - Number(a.tenant_id === lastTenant())).map((t) => (
-                <Button key={t.tenant_id} type="button" variant="outline" className="h-auto w-full justify-between py-3" autoFocus={t.tenant_id === lastTenant()} onClick={() => choose(t)}>
+              {ordered.map((t) => (
+                <Button key={t.tenant_id} ref={t.tenant_id === last ? lastRef : undefined} type="button" variant="outline" className="h-auto w-full justify-between py-3" onClick={() => choose(t)}>
                   <span className="min-w-0 text-left">
                     <span className="block truncate">{t.tenant_name}</span>
                     <span className="block truncate text-xs text-muted-foreground">{tenantMark(t.tenant_id, t.tenant_slug)}</span>

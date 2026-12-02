@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { startOperatorLogin } from '../api'
 import { s } from '../styles'
 import FlowMark from '../components/FlowMark'
+import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 // 백엔드 콜백(/api/auth/callback)이 거절하면 ?login_error=<사유>로 돌려보낸다(#21).
 const REJECTION: Record<string, string> = {
@@ -20,6 +21,7 @@ const UNKNOWN = '로그인하지 못했습니다. 다시 시도하세요.'
 export default function OperatorLogin() {
   const [params] = useSearchParams()
   const reason = params.get('login_error')
+  useDocumentTitle(reason ? '로그인할 수 없습니다' : '운영자 로그인')
   const muted = { marginTop: 16, fontSize: 13, color: 'hsl(var(--flow-muted))' }
 
   return (

@@ -27,6 +27,10 @@ export default function FlowsTab() {
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  const [errorTick, setErrorTick] = useState(0) // 오류가 새로 올 때마다 올라 — 눌린 단추가 처리 중 잠겨 초점이 body 로 빠졌으면 오류 알림으로 둔다(#606)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => { if (errorTick > 0) focusSettled(errorRef.current, formRef.current) }, [errorTick])
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [embedId, setEmbedId] = useState<string | null>(null) // 임베드 패널이 펼쳐진 행
@@ -64,6 +68,7 @@ export default function FlowsTab() {
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(body?.detail ?? '흐름을 만들지 못했습니다.')
+      setErrorTick((n) => n + 1)
     } finally {
       setBusy(false)
     }
@@ -78,6 +83,7 @@ export default function FlowsTab() {
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(body?.detail ?? '흐름을 보관하지 못했습니다.')
+      setErrorTick((n) => n + 1)
     } finally {
       setConfirmId(null)
       setBusy(false)
@@ -93,7 +99,7 @@ export default function FlowsTab() {
         <Card>
           <CardHeader><CardTitle>새 흐름</CardTitle></CardHeader>
           <CardContent>
-            <form onSubmit={create} className="flex flex-wrap items-end gap-2">
+            <form ref={formRef} onSubmit={create} className="flex flex-wrap items-end gap-2">
               <div className="min-w-0 flex-1 basis-56 space-y-1">
                 <Label htmlFor="new-flow-name">새 흐름 이름</Label>
                 <Input id="new-flow-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} />
@@ -103,7 +109,7 @@ export default function FlowsTab() {
           </CardContent>
         </Card>
       )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{error}</p>}
       {requestList.error && <LoadError message={requestList.error} onRetry={requestList.reload} />}
       {flowList.error && <LoadError message={flowList.error} onRetry={flowList.reload} />}
       <div ref={zoneRef} className="space-y-2">

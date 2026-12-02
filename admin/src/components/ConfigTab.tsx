@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import PricingSection from './PricingSection'
 import SecretsSection from './SecretsSection'
+import { SettingsFormsContext } from '../lib/settingsForms'
 import AuditSection from './AuditSection'
 import InfoTip from './InfoTip'
 import EmbedGuideCard from './EmbedGuideCard'
@@ -109,6 +110,14 @@ export default function ConfigTab() {
   const [saveError, setSaveError] = useState('')
   const [scopeError, setScopeError] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  // 폼을 저장하면 다른 폼에 남은 앞 오류를 지운다(공개 주소·허용 사이트·전체 저장·키 재발급, #606)
+  const [forms, setForms] = useState({ last: '', tick: 0 })
+  const announceForm = (form: string) => {
+    setForms((x) => ({ last: form, tick: x.tick + 1 }))
+    if (form !== 'slug') setSlugError('')
+    if (form !== 'save') { setSaveError(''); setScopeError('') }
+    if (form !== 'reset') setResetError('')
+  }
   const [holidayInput, setHolidayInput] = useState('')
 
   const schedule = ((config as TenantConfigOut).hitl_schedule || {}) as Record<string, DaySchedule>
@@ -158,6 +167,7 @@ export default function ConfigTab() {
     focusSettled(oneShotKeyRef.current, oneShotCardRef.current) // 성공하면 카드가 사라져 ref 가 비어 있다 — 실패 때만 키 칸으로
   }
   const handleSaveSlug = async () => {
+    announceForm('slug')
     setSlugError('')
     try {
       await updateTenantSlug(slug)
@@ -181,6 +191,7 @@ export default function ConfigTab() {
   }, [])
 
   const handleSave = async () => {
+    announceForm('save')
     setSaveError(''); setScopeError('')
     // 주제 범위 제어를 켜려면 응대 범위가 있어야 한다(빈 채로 켜면 백엔드가 400으로 막는다 — 미리 안내).
     if (config.topic_scope_enabled && !(config.scope_description || '').trim()) {
@@ -199,6 +210,7 @@ export default function ConfigTab() {
   }
   const handleResetKey = async () => {
     if (!resetConfirm) { setResetConfirm(true); return }
+    announceForm('reset')
     setResetError('')
     try {
       const data = await resetTenantKey()
@@ -229,7 +241,7 @@ export default function ConfigTab() {
   const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
-    <>
+    <SettingsFormsContext.Provider value={{ ...forms, announce: announceForm }}>
       <ScreenTitle>{SCREEN.config}</ScreenTitle>
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
@@ -710,6 +722,6 @@ export default function ConfigTab() {
         </div>
       )}
     </div>
-    </>
+    </SettingsFormsContext.Provider>
   )
 }

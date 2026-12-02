@@ -29,7 +29,7 @@ async function warmUp(api) {
     // 고객 콘솔(상담 화면)도 한 번 열어 둔다 — 워커마다 첫 시험이 콘솔 첫 로드로 3초를 넘기던 것(#466).
     const console_ = await browser.newPage()
     await openMemberSession(console_, ADMIN_URL, memberToken(), 'tenant/hitl')
-    await console_.getByRole('heading', { name: '상담 콘솔' }).waitFor({ timeout: 30_000 })
+    await console_.getByRole('heading', { name: '사람 상담' }).waitFor({ timeout: 30_000 })
   } finally {
     await browser.close()
   }

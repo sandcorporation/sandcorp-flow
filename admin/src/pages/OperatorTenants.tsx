@@ -50,10 +50,12 @@ export default function OperatorTenants() {
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
     if (!newName.trim()) return
+    setNotice('')
     const r = await runAction(() => createTenant(newName.trim()), setError, { fallback: '조직을 만들지 못했습니다. 다시 시도하세요.', setBusy: setLoading })
     if (!r.ok) return
     setCreatedKey({ name: r.value.name, key: r.value.tenant_key, inviteUrl: r.value.admin_invite_url })
     setNewName('')
+    setNotice(`「${r.value.name}」 조직을 추가했습니다.`)
     await load()
   }
 

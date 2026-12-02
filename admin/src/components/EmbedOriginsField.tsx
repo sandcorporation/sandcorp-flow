@@ -3,6 +3,7 @@ import { HttpError } from '../mutator'
 import { Button } from './ui/button'
 import InfoTip from './InfoTip'
 import { koreanDetail } from '../lib/failure'
+import { useAnnounceForm, useClearOnOtherForm } from '../lib/settingsForms'
 
 const hint = 'text-xs text-muted-foreground'
 
@@ -26,11 +27,14 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const announce = useAnnounceForm()
+  useClearOnOtherForm('origins', () => { setError(''); setSaved(false) }) // 다른 폼을 저장했다 — 앞 거절 문구는 이제 사실이 아니다(#606)
   const joined = origins.join('\n')
   const [text, setText] = useState(joined)
   useEffect(() => { setText(joined) }, [joined]) // 배열이 아니라 내용이 바뀔 때만(부모가 매번 새 [] 를 넘겨도 입력이 지워지지 않게)
 
   const save = async () => {
+    announce('origins')
     setBusy(true)
     setError('')
     setSaved(false)
