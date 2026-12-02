@@ -23,6 +23,8 @@ export function buildKeyIframeCode(origin: string, embedPath: string): string {
 }
 
 const hint = 'mt-1 text-xs text-muted-foreground'
+// 코드는 가로 스크롤 없이 줄을 바꿔 전부 보인다(#637). 복사는 문자열 그대로라 줄바꿈이 섞이지 않는다.
+const codeBox = 'max-w-full whitespace-pre-wrap break-all rounded bg-muted p-3 text-xs leading-relaxed'
 
 type Props = {
   origin: string
@@ -68,7 +70,7 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
     <div className="space-y-1">
       <CopyFailed />
       {failed.which !== 'iframe' && (
-        <pre ref={fallbackRef} tabIndex={0} className="max-w-full overflow-x-auto rounded bg-muted p-3 text-xs leading-relaxed">{failed.text}</pre>
+        <pre ref={fallbackRef} tabIndex={0} className={codeBox}>{failed.text}</pre>
       )}
     </div>
   )
@@ -79,11 +81,13 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
       <div className="flex items-center gap-1">
         <h3 className="text-sm font-semibold">내 사이트에 붙이기</h3>
         <InfoTip label="붙이는 법">아래 코드를 내 사이트 HTML의 원하는 자리에 붙여 넣으면 공개 챗봇이 뜹니다. 이 코드는 기본 흐름을 엽니다 — 기본 흐름은 「흐름」 화면에서 바꿀 수 있어요. 입력창의 공개 주소 기준이니, 바꿨다면 먼저 공개 주소를 저장하세요.</InfoTip>
+        <a href="/admin-ui/help/embed" target="_blank" rel="noopener noreferrer"
+          className="ml-auto text-sm text-primary underline-offset-4 hover:underline">설치 도움 ↗</a>
       </div>
       {slug ? (
         <>
-          <pre ref={codeRef} data-testid="embed-code" tabIndex={0}
-            className="max-w-full overflow-x-auto rounded bg-muted p-3 text-xs leading-relaxed">{code}</pre>
+          <h4 id="embed-default-flow" className="text-sm font-semibold">기본 흐름</h4>
+          <pre ref={codeRef} data-testid="embed-code" tabIndex={0} aria-labelledby="embed-default-flow" role="region" className={codeBox}>{code}</pre>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" type="button" onClick={() => copy(code, 'iframe')}>
               {copied === 'iframe' ? '✓ 복사됨' : '사이트에 붙이기 코드 복사'}
@@ -109,9 +113,9 @@ export default function EmbedGuideCard({ origin, slug, isAdmin, flows, embedOrig
       )}
       {flows && (
         <div className="space-y-2 border-t border-border pt-3">
-          <h4 className="text-sm font-semibold">사이트에 붙이기를 켠 흐름</h4>
+          <h4 className="text-sm font-semibold">추가 흐름</h4>
           {embedded.length === 0 ? (
-            <p className={hint}>사이트에 붙이기를 켠 흐름이 없습니다. 흐름마다 다른 상담을 붙이려면 「흐름」 화면에서 사이트에 붙이기를 켜세요.</p>
+            <p className={hint}>추가 흐름 없음</p>
           ) : (
             <ul className="space-y-2">
               {embedded.map((f) => (

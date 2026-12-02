@@ -13,6 +13,7 @@ import TryClaimPage from './pages/TryClaimPage'
 import TryFlowPage, { TryViewRedirect } from './pages/TryFlowPage'
 import PublicFlowPage from './pages/PublicFlowPage'
 import NotFoundPage from './pages/NotFoundPage'
+import EmbedHelpPage from './pages/EmbedHelpPage'
 import TrialBanner from './components/TrialBanner'
 import DashboardLayout, { NavItem } from './components/DashboardLayout'
 import DocumentsTab from './components/DocumentsTab'
@@ -249,6 +250,7 @@ export default function App() {
       <Route path="/try/view/:id" element={<TryViewRedirect />} />
       {/* 공개 흐름 보기(#39): 테넌트가 켠 공개 흐름의 배포 버전, 읽기 전용(:id = 테넌트 slug) */}
       <Route path="/flows/:id" element={<PublicFlowPage />} />
+      <Route path="/help/embed" element={<EmbedHelpPage />} />
 
       <Route path="/operator" element={operatorEl}>
         <Route index element={<Navigate to="tenants" replace />} />

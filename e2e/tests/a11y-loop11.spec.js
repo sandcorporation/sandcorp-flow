@@ -193,3 +193,36 @@ test.describe('설정 폼의 오류 신호와 부분 저장(#634)', () => {
     await context.close()
   })
 })
+
+test.describe('붙이기 코드와 설치 도움(#637)', () => {
+  /** 보안 탭의 붙이기 카드에서 코드를 읽고, `act` 로 설치 도움을 새 탭에 연다. */
+  async function guide(page, context, act) {
+    const { tenant, api } = await prepare('Loop11 Embed')
+    const slug = `l11-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/config?section=security')
+    const card = page.getByRole('region', { name: '내 사이트에 붙이기' })
+    const code = card.getByRole('region', { name: '기본 흐름' })
+    await expect(code).toContainText(`/chatbot/${slug}/`)
+    expect(await code.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const tree = await card.ariaSnapshot()
+    expect(tree).toContain('추가 흐름 없음')
+    expect(tree).toContain('비어 있음 — 어디서나 허용')
+    const opened = context.waitForEvent('page')
+    await act(card.getByRole('link', { name: /설치 도움/ }))
+    const help = await opened
+    await expect(help.getByRole('heading', { level: 1, name: '붙이기 코드 설치 위치' })).toBeVisible()
+    expect(await help.getByRole('main').ariaSnapshot()).toContain('워드프레스')
+  }
+
+  test('키보드: 기본 흐름 코드가 전부 보이고 설치 도움이 새 탭에 열린다', async ({ page, context }) => {
+    await guide(page, context, (target) => target.press('Enter'))
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+    test('터치: 390 에서도 코드가 잘리지 않고 설치 도움이 열린다', async ({ page, context }) => {
+      await guide(page, context, (target) => target.tap())
+    })
+  })
+})

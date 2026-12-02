@@ -66,7 +66,7 @@ describe('EmbedGuideCard', () => {
   })
 })
 
-describe('EmbedGuideCard — 사이트에 붙이기를 켠 흐름(#247)', () => {
+describe('EmbedGuideCard — 추가 흐름(#247)', () => {
   const flow = (over: object) => ({ id: 'f1', name: '봄 이벤트', is_public: false, embed_key: 'abcd1234', embed_enabled: true, embed_path: '/chatbot/sandcorp/abcd1234/', deployed_version: 1, updated_at: '', ...over }) as never
   let writeText: ReturnType<typeof vi.fn>
   beforeEach(() => { writeText = vi.fn().mockResolvedValue(undefined); Object.assign(navigator, { clipboard: { writeText } }) })
@@ -80,9 +80,13 @@ describe('EmbedGuideCard — 사이트에 붙이기를 켠 흐름(#247)', () => 
     expect(writeText).toHaveBeenCalledWith('<iframe title="채팅 상담" src="https://flow.example.com/chatbot/sandcorp/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>')
   })
 
-  it('켠 흐름이 없으면 안내와 흐름 목록 링크를 보인다', () => {
+  it('추가 흐름이 없으면 기본 흐름 코드와 따로 「추가 흐름 없음」과 흐름 목록 링크를 보인다(#637)', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[]} />)
-    expect(screen.getByText(/사이트에 붙이기를 켠 흐름이 없습니다/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '기본 흐름' })).toHaveTextContent('/chatbot/sandcorp/')
+    expect(screen.getByRole('region', { name: '기본 흐름' }).className).toMatch(/whitespace-pre-wrap/)
+    expect(screen.getByRole('heading', { name: '추가 흐름' })).toBeInTheDocument()
+    expect(screen.getByText('추가 흐름 없음')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /설치 도움/ })).toHaveAttribute('href', '/admin-ui/help/embed')
     expect(screen.getByRole('link', { name: /흐름 목록으로/ })).toHaveAttribute('href', '/tenant/flows')
   })
 })
