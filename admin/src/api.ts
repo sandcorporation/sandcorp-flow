@@ -327,17 +327,11 @@ export async function getSessionMessages(sessionId: string) {
 export async function listSessions(limit = 50, offset = 0, flowId?: string) {
   return (await appsMemoryApiListSessions({ limit, offset, ...(flowId ? { flow_id: flowId } : {}) })).data
 }
-// 임의 세션 takeover — 자동-claimed escalation 생성. 409(다른 상담원 점유) 정규화(issue 140).
-export async function takeoverSession(
-  sessionId: string,
-): Promise<{ ok: boolean; status: number; escalation_id?: string }> {
-  try {
-    const r = await appsMemoryApiTakeoverSession(sessionId)
-    return { ok: true, status: r.status, escalation_id: (r.data as { escalation_id: string }).escalation_id }
-  } catch (e) {
-    if (e instanceof HttpError) return { ok: false, status: e.status }
-    throw e
-  }
+// 임의 세션 takeover — 자동-claimed escalation 생성. 409(다른 상담원 점유)·네트워크 거절(status 0)은 던지지 않고 값으로 돌려준다(#409).
+export type TakeoverResult = { ok: boolean; status: number; escalation_id?: string }
+export async function takeoverSession(sessionId: string): Promise<TakeoverResult> {
+  return settle(() => appsMemoryApiTakeoverSession(sessionId)).then((r): TakeoverResult =>
+    r.ok ? { ok: true, status: r.status, escalation_id: (r.value.data as { escalation_id: string }).escalation_id } : { ok: false, status: r.status })
 }
 export async function getSessionCheckpoint(sessionId: string) {
   try {
@@ -378,15 +372,9 @@ export async function listFlowOptions(): Promise<{ id: string; name: string }[]>
   const data = (await appsFlowsApiFlowsList()).data as unknown
   return Array.isArray(data) ? (data as { id: string; name: string }[]).map(f => ({ id: f.id, name: f.name })) : []
 }
-// claim은 409(이미 수락됨) 분기가 있어 status/ok로 정규화해 반환
-export async function claimEscalation(escalationId: string): Promise<{ status: number; ok: boolean }> {
-  try {
-    const r = await appsEscalationApiClaimEscalation(escalationId)
-    return { status: r.status, ok: true }
-  } catch (e) {
-    if (e instanceof HttpError) return { status: e.status, ok: false }
-    throw e
-  }
+// claim은 409(이미 수락됨) 분기가 있어 status/ok로 정규화해 반환 — 네트워크 거절은 status 0(#409)
+export async function claimEscalation(escalationId: string) {
+  return escalationAction(() => appsEscalationApiClaimEscalation(escalationId))
 }
 /** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398).
  *  화면 버튼 동작의 runAction 과 같은 settle 을 쓴다(#413). */
