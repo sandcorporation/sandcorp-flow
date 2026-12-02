@@ -648,6 +648,54 @@ describe('ChatWidget — 연결 상태(#548)', () => {
     })
   })
 
+  // 새로고침·재연결 때 안내 줄이 직원 답 뒤로 밀리면 읽는 순서가 사건 순서와 어긋난다(#643).
+  const logOrder = () => Array.from(screen.getByRole('log').querySelectorAll<HTMLElement>('[data-role]'))
+    .map(el => (el.textContent || '').replace(/^(나|AI|상담원|안내):\s*/, ''))
+
+  it('다시 붙으면 환영→질문→대기→입장→직원 답 순서로 놓이고, 재연결을 거듭해도 그대로다', async () => {
+    const { sources, transport } = makeReconnectable()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    const history = [
+      { role: 'assistant', content: '환영합니다' },
+      { role: 'user', content: '상담원 불러 주세요' },
+      { role: 'human_agent', content: '무엇을 도와드릴까요' },
+    ]
+    const expected = ['환영합니다', '상담원 불러 주세요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '상담원이 들어왔어요', '무엇을 도와드릴까요']
+    act(() => { sources[0].emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history }) })
+    expect(logOrder()).toEqual(expected)
+    for (let i = 1; i <= 2; i++) {
+      act(() => { sources[i - 1].disconnect() })
+      await userEvent.click(screen.getByRole('button', { name: '다시 연결' }))
+      act(() => { sources[i].emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history }) })
+      expect(logOrder()).toEqual(expected)
+    }
+  })
+
+  it('다시 붙을 때 앞서 AI 와 나눈 말은 그대로 두고 이번 상담의 질문 아래에 대기 안내가 놓인다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => {
+      es.emit('connected', {
+        session_id: 's1', is_hitl: true, agent_joined: false,
+        history: [
+          { role: 'assistant', content: '환영합니다' },
+          { role: 'user', content: '영업시간은요' },
+          { role: 'assistant', content: '9시부터예요' },
+          { role: 'user', content: '사람과 얘기할래요' },
+          { role: 'user', content: '급해요' },
+        ],
+      })
+    })
+    expect(logOrder()).toEqual(['환영합니다', '영업시간은요', '9시부터예요', '사람과 얘기할래요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '급해요'])
+  })
+
+  it('상담원이 들어왔지만 아직 말하지 않았으면 두 안내는 맨 끝이다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history: [{ role: 'user', content: '도와주세요' }] }) })
+    expect(logOrder()).toEqual(['도와주세요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '상담원이 들어왔어요'])
+  })
+
   it('agent_joined 가 거짓이면 상담원이 말해도 history 에 없으면 「연결 중」으로 둔다', () => {
     const { es, transport } = makeTransport()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
