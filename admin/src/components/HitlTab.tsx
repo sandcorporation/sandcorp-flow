@@ -166,10 +166,11 @@ function EscalationCard({ esc, lastActivity, onUpdate, incomingMessage, syncKey 
     <Card data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">세션 {esc.session_id.slice(0, 8)}…</span>
+          <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{esc.visitor_id ? `방문자 ${esc.visitor_id}` : `세션 ${esc.session_id.slice(0, 8)}…`}</span>
           <Badge variant={STATUS_VARIANT[esc.status] || 'secondary'}>{STATUS_LABEL[esc.status]}</Badge>
         </div>
         <p className={cn('text-xs', isStale ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>마지막 활동 {agoLabel(lastActivity)}</p>
+        {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{esc.claimed_by_name}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
         {esc.flow_name && <p className="break-words text-xs text-muted-foreground">흐름 · <span data-testid="flow-name">{esc.flow_name}</span></p>}
         {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
 

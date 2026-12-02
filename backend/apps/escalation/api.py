@@ -26,6 +26,8 @@ class EscalationOut(Schema):
     flow_id: str | None = None    # session.flow — 옛 세션은 null
     flow_name: str | None = None
     claimed_by_me: bool = False   # 내가 맡은 진행 중 상담 — 화면이 입력·입력 중 알림을 이것으로 연다(#382)
+    visitor_id: str = ""          # 카드 이름 — 기계 id 대신 방문자를 보인다(#472). 읽기 전용
+    claimed_by_name: str | None = None  # 맡은 사람(이름 → 이메일 → 「계정 …」) — 맡은 사람이 없으면 null. 같은 조직 팀원 모두에게 보인다(#472)
 
 
 class EscalationMessageOut(Schema):
@@ -60,6 +62,20 @@ def _locked_for(request, escalation_id: str, action: Action):
     return esc, decide(action, esc.status, is_assignee=is_assignee, is_admin=_is_admin(request.auth))
 
 
+def _claimer_name(esc) -> str | None:
+    """맡은 사람 이름 — 팀원 화면과 같은 규칙: 이름 → 이메일 → 「계정 …sub 끝 6자」(#472)."""
+    from django.core.exceptions import ObjectDoesNotExist
+
+    try:
+        membership = esc.claim.claimed_by
+    except ObjectDoesNotExist:  # 아직 수락 전
+        return None
+    if membership is None:  # 멤버십이 지워진 뒤
+        return None
+    user = membership.user
+    return user.name or user.email or f"계정 …{user.sub[-6:]}"
+
+
 def _claimed_by(esc):
     from django.core.exceptions import ObjectDoesNotExist
 
@@ -80,7 +96,7 @@ def list_escalations(request, flow_id: str | None = None):
             session__tenant_id=tenant.id,
             status__in=[Escalation.STATUS_PENDING, Escalation.STATUS_CLAIMED],
         )
-        .select_related("session__flow", "claim")
+        .select_related("session__flow", "claim__claimed_by__user")
         .order_by("-created_at")
     )
     if flow_id:
@@ -100,6 +116,8 @@ def list_escalations(request, flow_id: str | None = None):
             "flow_id": str(e.session.flow_id) if e.session.flow_id else None,
             "flow_name": e.session.flow.name if e.session.flow else None,
             "claimed_by_me": _claimed_by(e) == request.auth.id,
+            "visitor_id": e.session.visitor_id,
+            "claimed_by_name": _claimer_name(e),
         }
         for e in escalations
     ]

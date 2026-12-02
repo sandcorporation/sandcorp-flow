@@ -733,6 +733,17 @@
             "title": "Claimed By Me",
             "type": "boolean"
           },
+          "claimed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By Name"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -777,6 +788,11 @@
           },
           "trigger_type": {
             "title": "Trigger Type",
+            "type": "string"
+          },
+          "visitor_id": {
+            "default": "",
+            "title": "Visitor Id",
             "type": "string"
           }
         },
