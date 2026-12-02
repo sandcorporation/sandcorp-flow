@@ -8,11 +8,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 cpus="${1:-1}"; spec="${2:-chunk-inspector.spec.js}"
 D=(bash scripts/dc.sh test)
+trap '"${D[@]}" down -v >/dev/null 2>&1' EXIT  # 실패·Ctrl-C 에도 스택을 남기지 않는다(#521)
+trap 'exit 130' INT TERM
 "${D[@]}" down -v >/dev/null 2>&1
 "${D[@]}" up -d --wait worker-e2e chat-worker-e2e events-e2e nginx-e2e admin-e2e widget-e2e >/dev/null || exit 1  # worker-e2e 는 healthy(준비됨)까지
 docker update --cpus "$cpus" "$("${D[@]}" ps -q worker-e2e)" >/dev/null
 "${D[@]}" run --rm e2e npx playwright test "$spec" --reporter=list; rc=$?
 echo "== 작업자 색인 작업 시간(초) — 첫 색인은 자식마다 한 번 더 걸린다"
 "${D[@]}" logs --no-color worker-e2e 2>&1 | sed -nE 's/.*succeeded in ([0-9.]+)s.*/\1/p' | tr '\n' ' '; echo
-"${D[@]}" down -v >/dev/null 2>&1
 exit "$rc"
