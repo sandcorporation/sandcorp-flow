@@ -87,7 +87,7 @@ export default function App() {
   const [myRole, setMyRole] = useState<string | null>(null)
   const [tenantId, setTenantId] = useState<string | null>(null)
   const endAgentSessionRef = useRef<() => void>(() => {})
-  // 메뉴 「HITL 상담」 옆 대기 수 — 어느 화면에 있어도 갱신된다(#467).
+  // 메뉴 「사람 상담」 옆 대기 수 — 어느 화면에 있어도 갱신된다(#467).
   const pendingCount = usePendingEscalationCount(agentAuthed)
   const tenantNavWithBadge = useMemo(
     () => tenantNav.map(item => (item.to === '/tenant/hitl' ? { ...item, badge: pendingCount } : item)),

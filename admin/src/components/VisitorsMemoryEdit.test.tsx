@@ -43,7 +43,7 @@ describe('방문자 Memory 편집 실패', () => {
   it('detail이 없는 실패는 기본 문구를 보여 주고, 취소하면 alert가 사라진다', async () => {
     stubServer(() => json({}, 500))
     await renameFirstKeyAndSave('c')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Memory를 저장하지 못했습니다.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('기억을 저장하지 못했습니다.')
     await userEvent.click(screen.getByRole('button', { name: '취소' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

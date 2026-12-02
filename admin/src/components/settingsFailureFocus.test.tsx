@@ -110,7 +110,7 @@ describe('설정 > AI 모델 「시작하기」 실패', () => {
   })
 })
 
-describe('slug 저장·API 키 재발급 실패는 브라우저 기본 창이 아니라 칸 밑 alert', () => {
+describe('slug 저장·서버 연동 키 재발급 실패는 브라우저 기본 창이 아니라 칸 밑 alert', () => {
   it('slug 중복 → 칸 밑 alert, window.alert 미호출', async () => {
     serve((url, m) => (m === 'PATCH' && url.includes('/api/tenant/slug/') ? json({ detail: 'Slug already taken' }, 400) : undefined))
     renderConfig('security')
@@ -123,16 +123,16 @@ describe('slug 저장·API 키 재발급 실패는 브라우저 기본 창이 �
     expect(alertSpy).not.toHaveBeenCalled()
   })
 
-  it('API 키 재발급 실패 → 단추 밑 alert, window.alert 미호출, 초점은 단추에 남는다', async () => {
+  it('서버 연동 키 재발급 실패 → 단추 밑 alert, window.alert 미호출, 초점은 단추에 남는다', async () => {
     serve((url, m) => (m === 'POST' && url.includes('/api/tenant/reset-key') ? json({ detail: 'boom' }, 500) : undefined))
     renderConfig('security')
-    await userEvent.click(await screen.findByRole('button', { name: 'API 키 재발급' }))
+    await userEvent.click(await screen.findByRole('button', { name: '서버 연동 키 재발급' }))
     await userEvent.click(screen.getByRole('button', { name: /정말 재발급/ }))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')
     expect(alert.textContent).not.toMatch(/재발급 실패|재발급에 실패/)
     expect(alertSpy).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'API 키 재발급' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: '서버 연동 키 재발급' })).toHaveFocus()
   })
 })
 

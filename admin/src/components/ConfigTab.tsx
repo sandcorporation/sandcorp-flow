@@ -328,7 +328,7 @@ export default function ConfigTab() {
           {allSameProvider && (
             <div className="rounded-lg border border-border bg-card p-4 text-sm">
               <span className="font-medium">AI 제공자: {providerLabel(llmType)}</span>
-              <span className="ml-2 text-muted-foreground">· 챗 {config.llm_provider_type ? config.model_id : '기본 모델'} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
+              <span className="ml-2 text-muted-foreground">· 답변 {config.llm_provider_type ? config.model_id : '기본 모델'} · 지식 등록 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
             </div>
           )}
           {/* 고급 설정 토글(섞임이면 항상 펼침이라 토글 숨김) */}
@@ -668,13 +668,13 @@ export default function ConfigTab() {
           {isAdmin && (
           <div className="space-y-3 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">API 키 재발급</h3>
+              <h3 className="text-sm font-semibold">서버 연동 키 재발급</h3>
               <p className="text-xs text-muted-foreground">재발급하면 기존 키는 바로 쓸 수 없게 됩니다. 서버 설정을 바로 바꿔 주세요.</p>
             </div>
             {newKey ? (
               <Card className="border-primary bg-primary/15">
                 <CardContent className="space-y-2 pt-5">
-                  <p className="text-xs font-semibold text-foreground">새 API 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
+                  <p className="text-xs font-semibold text-foreground">새 서버 연동 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
                   <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
@@ -687,7 +687,7 @@ export default function ConfigTab() {
             ) : (
               <div className="flex items-center gap-3">
                 <Button variant={resetConfirm ? 'destructive' : 'outline'} onClick={handleResetKey}>
-                  {resetConfirm ? '정말 재발급하시겠습니까? (클릭 시 즉시 실행)' : 'API 키 재발급'}
+                  {resetConfirm ? '정말 재발급하시겠습니까? (클릭 시 즉시 실행)' : '서버 연동 키 재발급'}
                 </Button>
                 {resetConfirm && <Button size="sm" variant="ghost" onClick={() => setResetConfirm(false)}>취소</Button>}
               </div>

@@ -80,7 +80,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     const note = page.getByTestId('claimed-notice')
     await expect(note).toBeFocused() // 옮기기가 끝나도 초점이 body 로 빠지지 않는다(#571)
     await expect(note).toContainText('체험에서 옮긴 흐름')
-    await expect(note).toContainText('체험 예제 문서는 옮기지 않았어요')
+    await expect(note).toContainText('체험 예제 문서는 옮기지 않았습니다')
     await expect(note).toContainText('가짜 API')
     await expect(page.getByText(/v\d+ 배포 중/)).toHaveCount(0) // 초안만 — 배포하지 않았다
     if (width < 600) await noOverflow(page)

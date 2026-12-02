@@ -41,7 +41,7 @@ export const FIELD_TEXT: Record<string, FieldText> = {
   'http_tool.body_template': { label: '본문 틀', help: '비우면 본문 없이 보냅니다. 쓸 수 있는 참조: {{state.user_message}} · {{state.label}} · {{state.confidence}} · {{state.fields.이름}} · {{secret.이름}}. 값은 JSON 문자열 안쪽으로 들어가니 "{{state.user_message}}" 처럼 따옴표 안에 씁니다.' },
   'http_tool.save': {
     label: '응답→상태', add: '저장할 값 추가', keyLabel: '상태 이름', valueLabel: '응답 경로', keyPlaceholder: 'order_status', valuePlaceholder: '$.data.status',
-    help: '응답 JSON의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 단계와 다음 외부 연결 단계가 읽습니다.',
+    help: '응답 본문의 값을 상태 fields.이름 에 저장합니다. 경로는 $ 로 시작하고 .이름 · [숫자] · [\'이름\'] 만 씁니다. 조건 단계와 다음 외부 연결 단계가 읽습니다.',
   },
 }
 

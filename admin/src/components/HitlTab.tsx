@@ -21,6 +21,8 @@ import { ACTION_FAILED } from '../lib/failure'
 import { agoLabel } from '../lib/relativeTime'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { visitorLabels } from '../lib/visitorLabel'
+import { SCREEN } from '../lib/screenNames'
+import { personName } from '../lib/personName'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
@@ -254,17 +256,17 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   return (
     <Card ref={cardRef} role="article" aria-labelledby={`esc-head-${esc.id}`} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
-        {/* 낭독: 「손님 · 21:50, 대기 중, 자리 비움」 — 이름·상태·접속이 한 줄에 읽힌다(#505). */}
+        {/* 낭독: 「손님 · 21:50 대기 중 자리 비움」 — 이름·상태·접속이 한 줄에 읽힌다(#505). 쉼표는 글로 넣지 않는다(#605). */}
         <div id={`esc-head-${esc.id}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="min-w-0 break-all text-sm font-semibold" data-testid="visitor-name">{visitorName}</span>
           <span className="flex shrink-0 items-center gap-1">
-            <span className="sr-only">, </span>
+            {' '}
             <Badge variant={STATUS_VARIANT[esc.status] || 'secondary'}>{STATUS_LABEL[esc.status]}</Badge>
-            {active !== null && <><span className="sr-only">, </span><Badge variant={active ? 'success' : 'secondary'} data-testid="presence">{active ? '접속 중' : '자리 비움'}</Badge></>}
+            {active !== null && <>{' '}<Badge variant={active ? 'success' : 'secondary'} data-testid="presence">{active ? '접속 중' : '자리 비움'}</Badge></>}
           </span>
         </div>
         <p className={cn('text-xs', isStale ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>마지막 활동 {agoLabel(lastActivity)}</p>
-        {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{esc.claimed_by_name}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
+        {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{personName(esc.claimed_by_name)}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
         {esc.flow_name && <p className="break-words text-xs text-muted-foreground">흐름 · <span data-testid="flow-name">{esc.flow_name}</span></p>}
         {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
 
@@ -425,7 +427,7 @@ export default function HitlTab() {
   const header = (
     <div className="mb-4">
     <div className="flex items-center justify-between">
-      <h1 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">상담 콘솔</h1>
+      <h1 ref={headingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">{SCREEN.hitl}</h1>
       <div className="flex gap-2">
         {escalationId && <Button size="sm" variant="ghost" onClick={() => navigate('/tenant/hitl')}>← 전체 보기</Button>}
         <FlowFilter value={flowId} onChange={changeFlow} />

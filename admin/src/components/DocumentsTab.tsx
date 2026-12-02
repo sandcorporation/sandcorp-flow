@@ -249,7 +249,7 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         {d.name}
                         <button data-testid="edit-label" aria-label={`${d.name} 이름 수정`} disabled={isRowBusy(d.id)}
-                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}>✏️ 이름 수정</button>
+                          className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}><span aria-hidden="true">✏️</span> 이름 수정</button>
                       </span>
                     )}
                   </TableCell>

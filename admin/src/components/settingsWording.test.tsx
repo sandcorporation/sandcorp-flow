@@ -54,7 +54,7 @@ describe('설정 화면 낱말(#499)', () => {
     expect(await screen.findByLabelText('조직 공개 주소')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '공개 주소 저장' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: '손님 신원 확인 요구' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'API 키 재발급' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '서버 연동 키 재발급' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '주소 복사' })).toBeInTheDocument()
   })
 

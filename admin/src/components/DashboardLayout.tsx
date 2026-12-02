@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import ThemeToggle from './ThemeToggle'
 import { useIsNarrow } from '@/lib/useIsNarrow'
+import { personName } from '@/lib/personName'
 
 export interface NavItem {
   to: string
@@ -50,7 +51,7 @@ export default function DashboardLayout({
     return () => { document.title = before }
   }, [here?.label, brand]) // eslint-disable-line react-hooks/exhaustive-deps
   // 인증 서비스가 이름 앞에 붙여 보내는 「회원 」 머리말은 가게 주인에게도 어색하다 — 이름만 보인다(#497).
-  const who = user?.replace(/^회원\s+/, '')
+  const who = user ? personName(user) : user
   const [accountOpen, setAccountOpen] = useState(false)  // 넓은 폭의 계정 메뉴(내 계정·조직 바꾸기·모든 기기에서 로그아웃)
   const accountRef = useRef<HTMLDivElement>(null)
   const accountBtnRef = useRef<HTMLButtonElement>(null)

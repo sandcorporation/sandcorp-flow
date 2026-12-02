@@ -17,7 +17,7 @@ const FORBIDDEN = /\b(Visitors|Zoom In|Zoom Out|Fit View|Control Panel|Mini Map|
  * 개발 낱말(#526): 「Provider」「Embedding」「slug」「hash」는 한글 글 속에 섞이거나 JSX 글(화면에 그대로 보이는 글)로 나올 때만 본다 —
  * 식별자·`id`·쿼리 인자(`?slug=`·`get('hash')`)로 쓰는 문자열은 한글이 없어 넘긴다. 화면 낱말은 「연결 서비스」·「공개 주소」·「지식 등록」 같은 말로 쓴다.
  */
-const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash)(?![\w-])/i
+const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash|Memory|fact|feature)(?![\w-])/i
 /**
  * 낱말표(#481, CONTEXT.md 「화면 낱말」): 옛 낱말은 보이는 글에 없다. 테넌트→조직 · 노드→단계 · 턴→대화 한 번 · 임베드→사이트에 붙이기 ·
  * HITL→사람 상담 · 웹훅→알림 주소 · Operator→운영자. 9바퀴(#575): 방문자→손님 · 지식그래프→지식 · HTTP 도구→외부 연결 · 「숫자 지문」·visitor_id·Asia/Seoul 은 화면에 없다. 영어(Operator·Tenant)는 글 속 낱말일 때만 본다(경로·식별자는 넘긴다).
@@ -26,7 +26,7 @@ const DEV_WORDS = /(?<![\w-])(Provider|Embedding|slug|hash)(?![\w-])/i
  */
 const OLD_KOREAN = /테넌트|노드|임베드|HITL|웹훅|(?<![가-힣])턴/
 /** 어드민 화면에만(#575) — 약관·방침의 법적 정의어 「방문자」는 위젯 소스 몫이라 widget/ 파일은 보지 않는다. */
-const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id/
+const ADMIN_OLD = /방문자|지식그래프|HTTP 도구|숫자 지문|visitor_id|세션 목록|상담 콘솔|API 키 재발급/
 const OLD_ENGLISH = /\b(Operator|Tenants?)\b/
 const hasOldWord = (raw: string) => {
   const text = raw.replace(/알림 주소\(웹훅\)/g, '알림 주소') // 처음 한 번의 병기는 낱말표가 정한 것
