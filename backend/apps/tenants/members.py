@@ -35,7 +35,7 @@ INVITE_LIFETIME = timedelta(days=7)
 TICKET_MAX_AGE_SECONDS = 600
 _TICKET_SALT = "flow.member-login.ticket"
 
-InviteRejectReason = Literal["invite_invalid", "invite_expired", "invite_used"]
+InviteRejectReason = Literal["invite_invalid", "invite_revoked", "invite_expired", "invite_used"]
 
 
 class InviteRejected(Exception):
@@ -153,8 +153,10 @@ def accept_invite(user: User, raw: str) -> Membership:
             .filter(token_hash=_hash(raw))
             .first()
         )
-        if invite is None or invite.revoked or not invite.tenant.is_active:
+        if invite is None or not invite.tenant.is_active:
             raise InviteRejected("invite_invalid")
+        if invite.revoked:
+            raise InviteRejected("invite_revoked")
         if invite.used_at is not None:
             raise InviteRejected("invite_used")
         if timezone.now() >= invite.expires_at:
@@ -172,18 +174,35 @@ def accept_invite(user: User, raw: str) -> Membership:
     return membership
 
 
-def issue_member_ticket(user: User) -> str:
-    return signing.dumps({"u": str(user.id)}, salt=_TICKET_SALT)
+def issue_member_ticket(user: User, *, claim: bool = False) -> str:
+    """콜백 뒤 표. ``claim=True`` 는 「이 흐름으로 가입」(체험 흐름 옮기기) 로그인에서 받은 표다 — 새 조직을 시드 없이 만든다(#494)."""
+    payload: dict[str, object] = {"u": str(user.id)}
+    if claim:
+        payload["c"] = 1
+    return signing.dumps(payload, salt=_TICKET_SALT)
 
 
-def read_member_ticket(raw: str | None) -> User | None:
+def _ticket_payload(raw: str | None) -> dict | None:
     if not raw:
         return None
     try:
         payload = signing.loads(raw, salt=_TICKET_SALT, max_age=TICKET_MAX_AGE_SECONDS)
     except signing.BadSignature:  # 만료(SignatureExpired)도 여기로 온다
         return None
-    user_id = payload.get("u") if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) else None
+
+
+def member_ticket_is_for_claim(raw: str | None) -> bool:
+    """이 표가 체험 흐름 옮기기 로그인에서 나왔는가(#494). 서명된 표라 위조할 수 없다."""
+    payload = _ticket_payload(raw)
+    return bool(payload and payload.get("c") == 1)
+
+
+def read_member_ticket(raw: str | None) -> User | None:
+    payload = _ticket_payload(raw)
+    if payload is None:
+        return None
+    user_id = payload.get("u")
     if not isinstance(user_id, str):
         return None
     # 대표도 받는다 — 합쳐진 회원 계정의 멤버십으로 고객 진입을 한다(#350).

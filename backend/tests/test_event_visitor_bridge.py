@@ -51,6 +51,24 @@ def test_taken_over_publishes_hitl_start(redis_subscribe):
 
 
 @pytest.mark.django_db
+def test_claimed_publishes_hitl_joined(redis_subscribe):
+    from apps.events.types import ESCALATION_CLAIMED
+    bus, topic, sid = _bus(), f"test.vb.{uuid.uuid4().hex}", f"s-{uuid.uuid4().hex}"
+    pubsub = redis_subscribe(f"session:{sid}")
+    _run(bus, topic, _env(ESCALATION_CLAIMED, sid))
+    assert _read_event(pubsub, "hitl_joined")
+
+
+@pytest.mark.django_db
+def test_taken_over_also_publishes_hitl_joined(redis_subscribe):
+    from apps.events.types import SESSION_TAKEN_OVER
+    bus, topic, sid = _bus(), f"test.vb.{uuid.uuid4().hex}", f"s-{uuid.uuid4().hex}"
+    pubsub = redis_subscribe(f"session:{sid}")
+    _run(bus, topic, _env(SESSION_TAKEN_OVER, sid))
+    assert _read_event(pubsub, "hitl_joined")
+
+
+@pytest.mark.django_db
 def test_resolved_publishes_hitl_end(redis_subscribe):
     from apps.events.types import ESCALATION_RESOLVED
     bus, topic, sid = _bus(), f"test.vb.{uuid.uuid4().hex}", f"s-{uuid.uuid4().hex}"

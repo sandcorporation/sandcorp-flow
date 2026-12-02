@@ -11,7 +11,8 @@ import type {
   DetailOut,
   EscalationMessageOut,
   EscalationOut,
-  MessageIn
+  MessageIn,
+  MessageSentOut
 } from '../../model';
 
 import { customInstance } from '../../../mutator';
@@ -210,7 +211,7 @@ export const appsEscalationApiCloseEscalation = async (escalationId: string, opt
  * @summary Send Message
  */
 export type appsEscalationApiSendMessageResponse200 = {
-  data: ActionOut
+  data: MessageSentOut
   status: 200
 }
 

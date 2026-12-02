@@ -41,6 +41,11 @@ class ActionOut(Schema):
     status: str
 
 
+class MessageSentOut(Schema):
+    status: str
+    message_id: str  # 저장한 메시지 id — 대화 재조회 응답의 id 와 같다(#490)
+
+
 class DetailOut(Schema):
     detail: str
 
@@ -150,7 +155,7 @@ def claim_escalation(request, escalation_id: str):
 
 
 @escalation_router.post(
-    "/{escalation_id}/message", response={200: ActionOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
+    "/{escalation_id}/message", response={200: MessageSentOut, 403: DetailOut, 404: DetailOut, 409: DetailOut}
 )
 def send_message(request, escalation_id: str, body: MessageIn):
     """맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide)."""
@@ -165,14 +170,14 @@ def send_message(request, escalation_id: str, body: MessageIn):
         if denied is not None:
             return denied.code, {"detail": denied.detail}
         config = TenantConfig.objects.get(tenant_id=esc.session.tenant_id)
-        ChatMessage.objects.create(
+        saved = ChatMessage.objects.create(
             session=esc.session,
             role=ChatMessage.ROLE_HUMAN_AGENT,
             content=body.content,
         )
     publish_hitl_message(str(esc.session_id), body.content, config.agent_display_name)
 
-    return {"status": "sent"}
+    return {"status": "sent", "message_id": str(saved.id)}
 
 
 @escalation_router.get("/{escalation_id}/messages", response={200: List[EscalationMessageOut], 404: DetailOut})

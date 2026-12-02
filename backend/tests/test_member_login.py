@@ -262,7 +262,7 @@ def test_invite_link_makes_the_invitee_a_member_with_the_given_role(
     invitee = Client()
     path, params = landing(login(invitee, server, start_url=url))
 
-    assert path == MEMBER_HOME and params == {}
+    assert path == MEMBER_HOME and params == {"joined": "1"}  # 화면이 「합류했어요」를 한 번 띄운다(#489)
     joined = Membership.objects.get(user__sub=MEMBER_SUB)
     assert joined.tenant == tenant and joined.role == "admin"
     me = invitee.get("/api/tenant/members/me", **_hdr(open_session(invitee))).json()
@@ -316,7 +316,7 @@ def test_revoked_or_made_up_invite_is_refused(server, tenant_admin_token) -> Non
     assert client.delete(f"/api/tenant/invites/{invite_id}", **_hdr(tenant_admin_token)).status_code == 204
     assert client.get("/api/tenant/invites/", **_hdr(tenant_admin_token)).json() == []
 
-    assert landing(login(Client(), server, start_url=url))[1] == {"login_error": "invite_invalid"}
+    assert landing(login(Client(), server, start_url=url))[1] == {"login_error": "invite_revoked"}  # #489
     made_up = "/api/auth/authorize/member?invite=not-a-real-token"
     assert landing(login(Client(), server, start_url=made_up))[1] == {"login_error": "invite_invalid"}
 

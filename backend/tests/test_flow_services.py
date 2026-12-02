@@ -43,15 +43,25 @@ def make_flow(tenant, ops=SIMPLE, name="상담"):
 # ── 초안·패치 ────────────────────────────────────────────────────────────────
 
 
-def test_new_flow_has_empty_draft_that_is_saved_but_invalid(tenant_with_key):
+def test_new_flow_starts_with_a_start_node_and_is_valid(tenant_with_key):
+    """새 흐름은 시작 단계 하나가 든 그래프다 — 만들자마자 「검증 오류」가 뜨지 않는다(#492)."""
     tenant, _ = tenant_with_key
-    flow = services.create_flow(tenant.id, "빈 흐름")
+    flow = services.create_flow(tenant.id, "새 흐름")
+
+    detail = services.flow_detail(tenant.id, flow.id)
+    assert [n["kind"] for n in detail.draft.graph["nodes"]] == ["start"] and detail.draft.graph["edges"] == []
+    assert detail.draft.valid and detail.draft.errors == []
+    assert detail.versions == []
+    assert detail.flow.deployed_version is None
+
+
+def test_flow_created_with_an_empty_graph_is_saved_but_invalid(tenant_with_key):
+    tenant, _ = tenant_with_key
+    flow = services.create_flow(tenant.id, "빈 흐름", {"nodes": [], "edges": []})
 
     detail = services.flow_detail(tenant.id, flow.id)
     assert detail.draft.graph == {"nodes": [], "edges": []}
     assert not detail.draft.valid
-    assert detail.versions == []
-    assert detail.flow.deployed_version is None
 
 
 def test_duplicate_name_is_a_service_error(tenant_with_key):
@@ -149,7 +159,7 @@ def test_save_draft_replaces_whole_graph_even_if_invalid(tenant_with_key):
 
 def test_save_version_refuses_invalid_draft_with_errors(tenant_with_key):
     tenant, _ = tenant_with_key
-    flow = services.create_flow(tenant.id, "빈 흐름")
+    flow = services.create_flow(tenant.id, "빈 흐름", {"nodes": [], "edges": []})
     with pytest.raises(services.FlowInvalid) as exc:
         services.save_version(tenant.id, flow.id)
     assert exc.value.errors

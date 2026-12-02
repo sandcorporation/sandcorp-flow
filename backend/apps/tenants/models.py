@@ -6,6 +6,10 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 
 
+# 새 조직의 기본 지시문(#491) — 한국 가게용 서비스라 첫 값도 한국어. 기존 조직의 값은 그대로(AlterField 는 default 만 바꾼다).
+DEFAULT_SYSTEM_PROMPT = "당신은 친절한 상담 도우미입니다. 질문에 쉽고 간결하게 답하세요."
+
+
 class User(models.Model):
     """sandcorp-auth 사용자 — External Identity `(iss, sub)`로 식별한다(ADR-0028).
 
@@ -254,7 +258,7 @@ class TenantConfig(models.Model):
     ocr_api_key = models.TextField(blank=True, default="")
     ocr_model = models.CharField(max_length=255, blank=True, default="")
     system_prompt = models.TextField(
-        default="You are a helpful assistant. Answer questions clearly and concisely."
+        default=DEFAULT_SYSTEM_PROMPT
     )
     # 주제범위 제어(PRD-topic-scope-enforcement) — ON이면 scope_description 밖 질문을 거절한다.
     # 기본 OFF(opt-in)라 기존 테넌트 동작은 무변경. 빈 scope_description이면 fail-open(작동 안 함).

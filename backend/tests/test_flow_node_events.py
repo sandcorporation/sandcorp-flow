@@ -92,7 +92,7 @@ def test_unpriced_model_shows_on_node_end(client, tenant_with_key, admin_token, 
 
 @pytest.mark.django_db(transaction=True)
 def test_invalid_draft_still_streams_only_start_and_done(client, admin_token, fake_chat_llm):
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     events = sse_events(jpost(client, f"{BASE}{fid}/test/", {"message": "안녕"}, admin_token))
     assert [n for n, _ in events] == ["start", "done"]
 
@@ -161,28 +161,28 @@ async def _summaries(tenant, graph: JSON, message: str) -> dict[str, str | None]
 @pytest.mark.django_db(transaction=True)
 async def test_summary_per_kind_on_the_order_lookup(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": "10021"})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": "10021"})
 
     got = await _summaries(tenant, _graph("shop_support"), "10021 어디쯤이에요?")
 
     assert list(got) == ["start", "classify", "route", "has_order", "order", "result", "say_shipping"]
-    assert got == {**got, "start": None, "classify": "라벨 'order_status' · 확신도 0.90", "route": "갈래 'status'",
-                   "has_order": "갈래 'given'", "order": "HTTP 200", "result": "갈래 'shipping'"}
+    assert got == {**got, "start": None, "classify": "라벨 '주문조회' · 확신도 0.90", "route": "갈래 '주문'",
+                   "has_order": "갈래 '있음'", "order": "HTTP 200", "result": "갈래 '배송중'"}
     assert re.fullmatch(r"답 \d+자", got["say_shipping"] or "")
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": "9500"})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": "9500"})
     failed = await _summaries(tenant, _graph("shop_support"), "9500")
     assert re.fullmatch(r"실패\(\w+\)", failed["order"] or "")
 
-    _classify(fake_chat_llm, label="return_or_faq", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="반품문의", confidence=0.9, fields={"order_no": None})
     policy = await _summaries(tenant, _graph("shop_support"), "반품하고 싶어요")
     assert policy["route"] == "기본 갈래" and re.fullmatch(r"조각 \d+개", policy["policy"] or "")
 
-    _classify(fake_chat_llm, label="human_request", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
     human = await _summaries(tenant, _graph("shop_support"), "사람이랑 얘기할래요")
     assert human["handoff"] == "넘김"
 
@@ -191,7 +191,7 @@ async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, f
 async def test_summary_for_guardrail(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
     fake_chat_llm.by_schema["GuardrailVerdict"] = lambda m, schema: schema(violates=False)
-    _classify(fake_chat_llm, label="course_info", confidence=0.9, fields={"date": None, "level": None, "name": None})
+    _classify(fake_chat_llm, label="수강문의", confidence=0.9, fields={"date": None, "level": None, "name": None})
 
     got = await _summaries(tenant, _graph("academy_reservation"), "초급반은 언제 해요?")
 
@@ -311,3 +311,58 @@ def _graph_of(tenant_id, flow_id) -> JSON:
     from apps.flows.services import flow_detail
 
     return flow_detail(tenant_id, flow_id).draft.graph
+
+
+# ── 분류 호출 실패는 「라벨 없음」과 다르게 보인다(#493) ─────────────────────────────────────────────
+
+
+def _classify_raises(fake) -> None:
+    def boom(messages, schema):
+        raise RuntimeError("공급자 장애")
+
+    fake.by_schema["ClassifyResult"] = boom
+
+
+def test_summary_tells_a_failed_classify_from_an_empty_label():
+    from apps.flows.node_events import summary
+
+    empty_label = {"output": {"label": "", "confidence": 0.9}}  # 모델이 빈 라벨을 준 정상 결과
+    failed = {"output": {"label": "", "confidence": 0.0}, "failed": True, "error": "RuntimeError"}
+
+    assert summary("ai_classify", None, empty_label) == "라벨 없음 · 확신도 0.90"
+    assert summary("ai_classify", None, failed) == "분류 실패 · 확신도 0으로 이어 감"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_shows_badge_and_handoff_note_in_the_test_conversation(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "분류 실패", _graph("shop_support"))
+    events: list[tuple[str, dict]] = []
+
+    result = await services.run_test_turn(
+        tenant.id, flow.id, "배송비는 얼마인가요?", on_node_event=lambda n, d: events.append((n, d))
+    )
+
+    assert result.ran and result.handoff  # 확신도 0 이라 사람 넘김 갈래로 간다
+    badge = next(d["summary"] for n, d in events if n == "node_end" and d["node_id"] == "classify")
+    assert badge == "분류 실패 · 확신도 0으로 이어 감"
+    assert "분류에 실패해 사람 넘김으로 갔습니다" in result.note
+    assert result.note.startswith("사람 넘김 단계에 닿았습니다")
+    classify = next(t for t in result.trace if t["node_id"] == "classify")
+    assert classify["record"]["failed"] is True  # 판단 기록에도 남는다
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_handoff_without_classify_failure_has_no_failure_note(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
+    flow = await adb(services.create_flow)(tenant.id, "정상 넘김", _graph("shop_support"))
+
+    result = await services.run_test_turn(tenant.id, flow.id, "사람이랑 얘기할래요")
+
+    assert result.handoff and "분류에 실패" not in result.note
