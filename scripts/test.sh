@@ -14,7 +14,7 @@
 # - e2e 서비스(api-e2e 등)는 별도 워크플로우이므로 건드리지 않는다.
 #
 # 사용법:
-#   bash scripts/test.sh                  (전체 — xdist 일꾼 4)
+#   bash scripts/test.sh                  (전체)
 #   bash scripts/test.sh tests/test_rag.py
 #   bash scripts/test.sh tests/test_rag.py::test_pdf_normal_text_skips_ocr
 #   TEST_REAL_EMBEDDING=1 bash scripts/test.sh
@@ -60,17 +60,9 @@ if [ "${TEST_REAL_EMBEDDING:-0}" = "1" ]; then
     MSYS_NO_PATHCONV=1 docker compose "${COMPOSE_FILES[@]}" run --rm ollama-test-init || exit 1
 fi
 
-# 전체 시험(대상 없이 부를 때)은 pytest-xdist 일꾼으로 나눠 돈다(#521) — 일꾼 수 기본 4(PYTEST_XDIST_AUTO_NUM_WORKERS 로 덮음),
-# 직렬로 보려면 `scripts/test.sh tests/ -n 0`. 파일·시험 하나를 고른 실행은 직렬이다(일꾼 시작 비용이 더 크다).
-XDIST=()
-if [ "$#" = 0 ] && [ "${TEST_REAL_EMBEDDING:-0}" != "1" ]; then
-    XDIST=(-n auto)
-    export PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}"
-fi
-
 # fake-llm 이미지는 app.py를 구워 넣는다 — 바뀐 것이 있으면 다시 빌드한다(캐시가 맞으면 즉시 끝난다).
 MSYS_NO_PATHCONV=1 docker compose "${COMPOSE_FILES[@]}" build fake-llm >/dev/null || exit 1
 
 MSYS_NO_PATHCONV=1 docker compose "${COMPOSE_FILES[@]}" run --rm \
-    "${RUN_USER[@]}" -e TEST_CPU_LIMIT -e PYTEST_XDIST_AUTO_NUM_WORKERS -v "${HOST_BACKEND}:/app" test \
-    python -m pytest -p no:cacheprovider "${PYTEST_MARK[@]+"${PYTEST_MARK[@]}"}" "${XDIST[@]+"${XDIST[@]}"}" "${TARGET[@]}" -v --tb=short --junitxml=/app/.junit/backend.xml
+    "${RUN_USER[@]}" -e TEST_CPU_LIMIT -v "${HOST_BACKEND}:/app" test \
+    python -m pytest -p no:cacheprovider "${PYTEST_MARK[@]+"${PYTEST_MARK[@]}"}" "${TARGET[@]}" -v --tb=short --junitxml=/app/.junit/backend.xml

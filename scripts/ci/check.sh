@@ -31,7 +31,8 @@ build() { [ -n "${FLOW_IMAGES_PREBUILT:-}" ] || "${T[@]}" build "$@"; }
 cleanup() {
   if [ -n "${nginx_pid:-}" ]; then kill "$nginx_pid" >/dev/null 2>&1 || true; fi
   rm -f "${nginx_log:-}"
-  "${T[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  # -t 1: 버리는 시험 스택이라 SIGTERM 을 안 받는 컨테이너를 10초씩 기다리지 않는다(#561 — CI 에서 정리에 20초 넘게 들었다)
+  "${T[@]}" down -v --remove-orphans -t 1 >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -70,7 +71,7 @@ if want lint; then
   bash scripts/ci/test-check-public-names.sh
   bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
   bash scripts/ci/test-check-playwright-version.sh
-  bash scripts/ci/check-playwright-version.sh  # e2e 이미지의 Playwright 판 = lock 판 — 어긋나면 브라우저 층이 쌓여 이미지 받기가 느려진다(#521)
+  bash scripts/ci/check-playwright-version.sh  # e2e 브라우저 판 = lock 판, 공식 이미지(880MB) 안 씀(#521·#561)
   lap ①
 fi
 
@@ -97,8 +98,7 @@ fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  # 한 job 안에서 pytest-xdist 일꾼으로 나눠 돈다(#521) — job 을 쪼개지 않는다. 일꾼 수 = 실행기 코어 수(PYTEST_XDIST_AUTO_NUM_WORKERS 로 덮음, Redis 논리 DB 16개라 15 이하).
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e PYTEST_XDIST_AUTO_NUM_WORKERS test python -m pytest -p no:cacheprovider tests/ -q -n auto --tb=short --durations=15 --durations-min=0.3
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
   lap ②
 fi
 
