@@ -22,6 +22,35 @@ function serve(role: 'admin' | 'member') {
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); setRole(null) })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('팀원 메뉴(#578)', () => {
+  it('팀원 계정의 메뉴에는 설정·팀원이 없다', async () => {
+    serve('member')
+    render(<MemoryRouter initialEntries={['/tenant']}><App /></MemoryRouter>)
+    await screen.findByRole('heading', { level: 1, name: '상담 콘솔' })
+    const nav = screen.getAllByRole('navigation')[0]
+    expect(within(nav).queryByRole('link', { name: '설정' })).toBeNull()
+    expect(within(nav).queryByRole('link', { name: '팀원' })).toBeNull()
+    expect(within(nav).getByRole('link', { name: /사람 상담/ })).toBeInTheDocument()
+  })
+
+  it('관리자 계정의 메뉴에는 설정·팀원이 있다', async () => {
+    serve('admin')
+    render(<MemoryRouter initialEntries={['/tenant']}><App /></MemoryRouter>)
+    await screen.findByRole('heading', { level: 1, name: '흐름' })
+    const nav = screen.getAllByRole('navigation')[0]
+    expect(await within(nav).findByRole('link', { name: '설정' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: '팀원' })).toBeInTheDocument()
+  })
+})
+
+describe('주소 뿌리(#578)', () => {
+  it('/ 는 운영자가 아니라 고객 쪽으로 간다', async () => {
+    serve('admin')
+    render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
+    expect(await screen.findByRole('heading', { level: 1, name: '흐름' })).toBeInTheDocument()
+  })
+})
+
 describe('고객 첫 화면(#544)', () => {
   it('관리자는 흐름 화면으로 간다', async () => {
     serve('admin')

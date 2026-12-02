@@ -21,7 +21,7 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await shot(page, 'landing-light-1280')
 
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
-  await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
+  await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/operator')
   await expect(page.getByRole('link', { name: /^내 조직 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
   const fee = page.getByRole('region', { name: '요금' }) // #470·#510·#551
   await expect(fee).toContainText('출시 때 안내')

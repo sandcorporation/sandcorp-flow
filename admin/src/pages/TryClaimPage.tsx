@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
+import { carryTriedTurns } from '@/lib/triedTurns'
 import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
 
 const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하고 다시 시도하세요.'
@@ -9,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import FlowMark from '../components/FlowMark'
 import { tenantMark } from '@/lib/tenantMark'
 import TenantOnboarding from './TenantOnboarding'
+import InfoTip from '../components/InfoTip'
 
 type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 type Loaded =
@@ -43,6 +45,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
 
   const moveNow = async (who: string) => {
     const claimed = await claimTryFlow() // failure-ok: 부르는 쪽(afterCreate·addToExisting)이 try 로 받는다
+    carryTriedTurns(claimed.flow_id) // 체험에서 한 시험 대화는 옮긴 흐름의 배포 확인에도 센다(#577)
     onLogin(who)
     nav(`/tenant/flows/${claimed.flow_id}?claimed=1`, { replace: true })
   }
@@ -99,8 +102,9 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
     }
     return (
       <div className="space-y-4 text-sm leading-relaxed">
-        <p className="text-muted-foreground">
-          {who ? `${who}님, ` : ''}체험한 흐름을 <b className="text-ink">새 흐름(초안)</b>으로 옮겨요. 배포하기 전까지 손님에게는 보이지 않아요.
+        <p className="flex items-center gap-1 text-muted-foreground">
+          {who ? `${who}님 · ` : ''}<b className="text-ink">새 흐름(초안)</b>으로 옮기기
+          <InfoTip label="옮기기 안내">배포하기 전까지 손님에게는 보이지 않아요.</InfoTip>
         </p>
         {admins.length > 0 && (
           <fieldset className="space-y-2">

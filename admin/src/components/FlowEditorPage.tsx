@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Code2, Trash2 } from 'lucide-react'
+import { ArrowLeft, Code2, Rocket, Trash2 } from 'lucide-react'
 import type { DeployRequestOut, FlowOut, VersionOut } from '../generated/model'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { HttpError } from '../mutator'
@@ -17,6 +17,7 @@ import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
 import { DecisionLog, TestChat, useTestSession } from './TestPanel'
 import InfoTip from './InfoTip'
+import { carriedTurns } from '@/lib/triedTurns'
 import { useIsNarrow } from '@/lib/useIsNarrow'
 import { useEmbed } from '@/lib/embed'
 import { turnPath, type TestTurn } from '@/lib/testTrace'
@@ -26,6 +27,7 @@ import { Label } from './ui/label'
 import { Textarea } from './ui/textarea'
 import { focusSettled } from '@/lib/focus'
 import { panelProps, tabProps, tabsKeyDown } from '@/lib/tabs'
+import { koreanDetail } from '@/lib/failure'
 
 type SaveState = 'saved' | 'saving' | 'failed'
 const EMPTY: FlowGraph = { nodes: [], edges: [] }
@@ -54,7 +56,11 @@ export default function FlowEditorPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const embed = useEmbed() // 임베드(#180): 뷰포트 비례 높이를 쓰지 않는다(iframe 높이 ↔ 높이 전달 순환 방지)
   const narrow = useIsNarrow() // 폰: 캔버스는 읽기만, 노드 설정·시험 대화는 하단 시트(#38)
-  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && backend.firstTab ? backend.firstTab : 'config') // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터
+  // 시험 대화가 없는 보기(공개 흐름)는 단계 설정부터. 체험에서 옮겨 온 흐름(?claimed=1)은 시험 대화부터 — 가입 직후 바로 확인해 보게(#577).
+  const firstTab = searchParams.get('claimed') === '1' ? 'test' : backend.firstTab
+  const [rightTab, setRightTab] = useState<'test' | 'log' | 'config'>(backend.testChat && firstTab ? firstTab : 'config')
+  const [deployWanted, setDeployWanted] = useState(false) // 머리 「배포」를 눌렀다 — 버전 패널이 받아 저장·확인창으로 이어 간다
+  const deployOpener = useRef<HTMLElement | null>(null)
   const [sheet, setSheet] = useState<'config' | 'test' | 'log' | 'versions' | null>(null)
   const [highlight, setHighlight] = useState<{ nodes: Set<string>; edges: Set<string> } | null>(null)
   const [save, setSave] = useState<{ state: SaveState; message: string }>({ state: 'saved', message: '' })
@@ -159,7 +165,7 @@ export default function FlowEditorPage() {
         pending.current -= 1
         await load().catch(() => {}) // failure-ok: 바로 아래에서 저장 실패를 알린다
         const kept = backend.keepsEditsOnFailure?.() ?? false // 세션 전 첫 저장 거절 — 고친 내용은 화면에 그대로 있다(#196)
-        setSave({ state: 'failed', message: `저장하지 못했습니다${body?.detail ? `: ${body.detail}` : '.'} ${kept ? '고친 내용은 화면에 남아 있고, 다음에 고칠 때 다시 저장해 봅니다.' : '서버의 초안으로 다시 맞췄습니다.'}` })
+        setSave({ state: 'failed', message: `저장하지 못했습니다${koreanDetail(body?.detail, '') ? `: ${body?.detail}` : '.'} ${kept ? '고친 내용은 화면에 남아 있고, 다음에 고칠 때 다시 저장해 봅니다.' : '서버의 초안으로 다시 맞췄습니다.'}` })
       }
     })
   }, [id, load, readOnly, backend])
@@ -196,7 +202,8 @@ export default function FlowEditorPage() {
   const versionsBody = backend.versionsPanel ? (
     <VersionsPanel
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
-      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length}
+      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns(id)}
+      deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)
     />
@@ -283,6 +290,11 @@ export default function FlowEditorPage() {
         {notice && <span role="status" className="hmi-label">{notice}</span>}
         {!isAdmin && <span className="hmi-label border border-line-soft px-1.5 py-0.5">{backend.readOnlyNotice}</span>}
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
+        {backend.versionsPanel && isAdmin && !viewing && (
+          <Button type="button" size="sm" className="h-7" onClick={(e) => { deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
+            <Rocket className="h-4 w-4" />배포
+          </Button>
+        )}
         {backend.embedMenu && flowInfo && (
           <Button type="button" size="sm" variant="outline" className="h-7" aria-expanded={embedOpen} aria-label="사이트에 붙이기 메뉴" onClick={() => setEmbedOpen((o) => !o)}>
             <Code2 className="h-4 w-4" />사이트에 붙이기{flowInfo.is_public ? ' · 기본 흐름' : flowInfo.embed_enabled ? ' · 켬' : ''}
@@ -440,8 +452,8 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
 
   const apply = () => {
     let parsed: unknown
-    try { parsed = JSON.parse(text) } catch (e) { setProblem(`JSON 이 올바르지 않습니다: ${(e as Error).message}`); return }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { setProblem('JSON 이 올바르지 않습니다: 객체({ … })여야 합니다.'); return }
+    try { parsed = JSON.parse(text) } catch (e) { setProblem(`원본 형식이 올바르지 않습니다: ${(e as Error).message}`); return }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { setProblem('원본 형식이 올바르지 않습니다: 객체({ … })여야 합니다.'); return }
     setProblem('')
     commit([{ op: 'upsert_node', id: node.id, config: parsed as Record<string, unknown> }])
   }
@@ -470,7 +482,10 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
         </div>
       )}
       <div className="space-y-1">
-        <Label htmlFor="node-name">이름</Label>
+        <div className="flex items-center gap-1">
+          <Label htmlFor="node-name">이름</Label>
+          {node.name && title !== node.name && <InfoTip label="표시 이름">같은 이름이 여럿이라 목록·캔버스에는 「{title}」로 구분해 보입니다.</InfoTip>}
+        </div>
         <Input
           id="node-name"
           value={nameDraft}
@@ -479,7 +494,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
           onBlur={() => { if (!readOnly && nameDraft !== (node.name ?? '')) commit([{ op: 'upsert_node', id: node.id, name: nameDraft }]) }}
         />
       </div>
-      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '양식')}{tabButton('json', 'JSON')}</div>}
+      {schema !== undefined && <div role="tablist" aria-label="설정 방식" className="flex border-b border-line-soft">{tabButton('form', '양식')}{tabButton('json', '원본')}</div>}
       <div {...(schema !== undefined ? panelProps('node', nodeTab) : {})}>
       {showForm ? (
         <NodeConfigForm
@@ -488,7 +503,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
         />
       ) : (
         <div className="space-y-1">
-          <Label htmlFor="node-config">설정(JSON)</Label>
+          <Label htmlFor="node-config">설정 원본</Label>
           <Textarea id="node-config" className="hmi-code min-h-[180px] w-full" value={text} readOnly={readOnly} onChange={(e) => setText(e.target.value)} spellCheck={false} />
           {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
           {!readOnly && <Button type="button" size="sm" onClick={apply}>설정 적용</Button>}

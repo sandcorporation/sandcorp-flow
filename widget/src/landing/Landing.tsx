@@ -97,7 +97,7 @@ export default function Landing() {
             </li>
           </ul>
           <p className="login-sub">
-            <a href="/admin-ui/">운영자 로그인</a>
+            <a href="/admin-ui/operator">운영자 로그인</a>
             <span>조직과 사용량 관리</span>
           </p>
         </section>

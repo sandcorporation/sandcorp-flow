@@ -51,10 +51,10 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     await screen.findByText(/김모래님/)
 
     await userEvent.type(screen.getByLabelText('조직 이름'), ' 모래 상회! ')
-    expect(screen.getByLabelText('공개 주소')).toHaveValue('모래-상회')
+    expect(screen.getByLabelText('공개 주소')).toHaveValue('morae-sanghoe')
     await userEvent.click(screen.getByRole('button', { name: '조직 만들기' }))
 
-    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회!', '모래-상회')
+    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회!', 'morae-sanghoe')
     expect(onLogin).toHaveBeenCalledWith('김모래', { created: true })
   })
 
@@ -127,6 +127,25 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
 
     expect(api.selectTenant).toHaveBeenCalledWith('t2')
     expect(onLogin).toHaveBeenCalledWith('김고객')
+  })
+
+  it('마지막으로 들어간 조직이 맨 위에 놓이고 초점을 받는다(#578)', async () => {
+    at('?select_tenant=1')
+    localStorage.setItem('flow:last-tenant', 't2')
+    vi.mocked(api.memberTenants).mockResolvedValue({
+      name: '김고객', email: null,
+      tenants: [
+        { tenant_id: 't1', tenant_name: 'Alpha', role: 'admin' },
+        { tenant_id: 't2', tenant_name: 'Beta', role: 'member' },
+      ],
+    })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 't' })
+    render(<TenantLogin onLogin={vi.fn()} />)
+    const buttons = await screen.findAllByRole('button', { name: /Alpha|Beta/ })
+    expect(buttons.map((b) => b.textContent)).toEqual([expect.stringContaining('Beta'), expect.stringContaining('Alpha')])
+    expect(buttons[0]).toHaveFocus()
+    await userEvent.click(buttons[1])
+    expect(localStorage.getItem('flow:last-tenant')).toBe('t1') // 다음엔 이 조직이 먼저다
   })
 
   it('이름이 같은 조직은 공개 주소로 구분해 고른다(#402)', async () => {

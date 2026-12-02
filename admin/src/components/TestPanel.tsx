@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { appsMemoryApiGetSessionDecisionTraces } from '../generated/endpoints/sessions/sessions'
 import { appsTenantsApiGetTrial } from '../generated/endpoints/tenant/tenant'
 import { HttpError } from '../mutator'
+import { euro } from '@/lib/josa'
 import { displayTitles, handleLabel, type FlowError, type FlowGraph } from '@/lib/flowGraph'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
 import { tryRefusal, type TryRefusal } from '@/lib/tryRefusal'
@@ -16,6 +17,8 @@ import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
 import RemainingFree from './RemainingFree'
 import { focusSettled } from '@/lib/focus'
+import { koreanDetail } from '@/lib/failure'
+import { noteTriedTurns } from '@/lib/triedTurns'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -62,6 +65,8 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
       })
     return () => { alive = false }
   }, [flowId, backend, restoreTry])
+  // 체험은 시험 대화 수를 적어 둔다 — 「이 흐름으로 가입」으로 옮긴 흐름의 배포 확인이 그 수를 이어받는다(#577).
+  useEffect(() => { if (!backend.restoreTraces) noteTriedTurns(turns.length) }, [backend, turns.length])
   const retryRestore = useCallback(() => setRestoreTry((n) => n + 1), [])
 
   const patchLast = (f: (t: TestTurn) => TestTurn) => setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? f(t) : t)))
@@ -101,7 +106,7 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
       sent = false
       const status = err instanceof HttpError ? err.status : 0
       const detail = err instanceof HttpError ? (err.body as { detail?: string } | undefined)?.detail : undefined
-      const failure = status === 429 && detail ? `저장하지 못했습니다: ${detail} 쓴 글은 입력창에 남겨 뒀어요.`
+      const failure = status === 429 && koreanDetail(detail, '') ? `저장하지 못했습니다: ${detail} 쓴 글은 입력창에 남겨 뒀어요.`
         : status === 403 ? '시험 대화를 돌릴 권한이 없습니다. 관리자에게 요청하세요.'
         : status === 404 ? '이 흐름을 찾지 못했습니다.' : '시험 대화를 보내지 못했습니다. 잠시 뒤 다시 시도하세요.'
       patchLast((t) => ({ ...t, failure }))
@@ -169,7 +174,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
       </ol>
       <div className="flex items-end gap-2">
         <Textarea
-          ref={areaRef} aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="방문자처럼 말해 보세요"
+          ref={areaRef} aria-label="시험 메시지" rows={2} value={text} disabled={readOnly || closed} placeholder="손님처럼 말해 보세요"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
         />
@@ -184,10 +189,33 @@ const totalsLine = (t: Totals) => `${formatTokens(t.input, t.output)} 토큰 · 
 const short = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 160)
 
 /** 서버 문구 속 「확신도 0.90」은 소수가 아니라 「확신도 90%」로 읽힌다(#539). */
-const reasonText = (v: unknown) => short(v).replace(/확신도\s+(\d+(?:\.\d+)?)/g, (m, n: string) => (Number(n) <= 1 ? `확신도 ${Math.round(Number(n) * 100)}%` : m))
+const reasonText = (v: unknown) => short(v).replace(/확신도\s+(\d+(?:\.\d+)?)(으로|로)?/g, (m, n: string, josa?: string) => (Number(n) <= 1 ? `확신도 ${Math.round(Number(n) * 100)}%${josa ? euro('퍼센트') : ''}` : m))
 
-type Found = { document?: string | null; text?: string | null; entity_type?: string | null }
+type Found = {
+  document?: string | null; text?: string | null; entity_type?: string | null
+  rank?: number | null; sources?: string[] | null; vector_rank?: number | null; similarity?: number | null
+}
+const SOURCE_LABEL: Record<string, string> = { graph: '지식 연결', vector: '의미 검색' }
+/** 근거 한 줄의 순위·출처·유사도(#567). 서버가 합친 단일 점수는 주지 않는다 — 있는 값만 읽는다(옛 기록은 빈 줄). */
+const rankLine = (f: Found): string => {
+  const parts: string[] = []
+  if (typeof f.rank === 'number') parts.push(`순위 ${f.rank}`)
+  const via = (f.sources ?? []).map((s) => SOURCE_LABEL[s] ?? s)
+  if (via.length > 0) parts.push(via.join('·'))
+  if (typeof f.vector_rank === 'number') parts.push(`의미 검색 ${f.vector_rank}위`)
+  if (typeof f.similarity === 'number') parts.push(`유사도 ${f.similarity.toFixed(2)}`)
+  return parts.join(' · ')
+}
 /** 지식 검색이 어느 문서의 어느 조각을 찾았는지(서버가 판단 기록에 싣는다, #533). 옛 기록에는 없다. */
+/** 지식 검색 요약 값(서버가 output 에 싣는다) — 근거 조각 수·지식 건수·관계 수. 없는 옛 기록은 null. */
+const evidenceSummary = (output: unknown): string | null => {
+  const o = output && typeof output === 'object' ? (output as { chunks?: unknown; entities?: unknown; relations?: unknown }) : null
+  if (!o || typeof o.chunks !== 'number') return null
+  const parts = [`근거 조각 ${o.chunks}개`]
+  if (typeof o.entities === 'number') parts.push(`지식 ${o.entities}건`)
+  if (typeof o.relations === 'number' && o.relations > 0) parts.push(`관계 ${o.relations}건`)
+  return parts.join(' · ')
+}
 const foundOf = (output: unknown): Found[] => {
   const f = output && typeof output === 'object' ? (output as { found?: unknown }).found : undefined
   return Array.isArray(f) ? f.filter((x): x is Found => !!x && typeof x === 'object') : []
@@ -235,11 +263,12 @@ export function DecisionLog({ turns, graph, onFocus }: {
                       <div className="space-y-1 px-2 pb-1.5 font-sans text-xs">
                         {found.length > 0 && (
                           <details data-evidence>
-                            <summary className="cursor-pointer text-ink">찾은 지식 {found.length}건 보기</summary>
+                            <summary className="cursor-pointer text-ink">근거 문서 보기{evidenceSummary(rec.output) ? ` — ${evidenceSummary(rec.output)}` : ''}</summary>
                             <ul className="mt-1 space-y-1">
                               {found.map((f, j) => (
                                 <li key={j} className="break-words">
                                   <span className="font-semibold">{f.document || '문서 정보 없음'}</span>
+                                  {rankLine(f) && <span className="block text-ink" data-testid="evidence-rank">{rankLine(f)}</span>}
                                   {f.text && <span className="block text-muted-foreground">{f.text}</span>}
                                 </li>
                               ))}
@@ -248,7 +277,7 @@ export function DecisionLog({ turns, graph, onFocus }: {
                         )}
                         {(rec.input !== undefined || rec.output !== undefined) && (
                           <details>
-                            <summary className="cursor-pointer text-muted-foreground">입력·출력 보기</summary>
+                            <summary className="cursor-pointer text-muted-foreground">원본 보기</summary>
                             {rec.input !== undefined && <span className="mt-1 block break-words font-mono text-muted-foreground">입력 {short(rec.input)}</span>}
                             {rec.output !== undefined && <span className="block break-words font-mono text-muted-foreground">출력 {short(rec.output)}</span>}
                           </details>

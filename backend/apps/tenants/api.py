@@ -792,7 +792,7 @@ def _config_out(config):
 
 
 class TrialOut(Schema):
-    state: Literal["byok", "trial", "exhausted", "unavailable", "platform_default"]
+    state: Literal["byok", "trial", "exhausted", "not_granted", "unavailable", "platform_default"]
     remaining: int
     limit: int
 

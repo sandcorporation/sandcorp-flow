@@ -11,6 +11,8 @@ import type { OperatorUsageOut } from '../generated/model'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import { tenantMark } from '@/lib/tenantMark'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
@@ -25,10 +27,12 @@ export default function OperatorUsageTab() {
   const { data, error, reload } = useLoad<OperatorUsageOut>(() => operatorUsage(days), [days])
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.operatorUsage}</ScreenTitle>
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div role="group" aria-label="기간" className="flex items-center gap-2">
         {PERIODS.map(p => (
-          <Button key={p.d} size="sm" variant={days === p.d ? 'default' : 'outline'} onClick={() => setDays(p.d)}>
+          <Button key={p.d} size="sm" variant={days === p.d ? 'default' : 'outline'} aria-pressed={days === p.d} onClick={() => setDays(p.d)}>
             {p.label}
           </Button>
         ))}
@@ -60,7 +64,7 @@ export default function OperatorUsageTab() {
                 <TableBody>
                   {data.by_tenant.map(t => (
                     <TableRow key={t.tenant_id} data-testid="tenant-row">
-                      <TableCell>{t.tenant_name}<span className="ml-2 text-xs text-muted-foreground">{tenantMark(t.tenant_id)}</span></TableCell>
+                      <TableCell>{t.tenant_name}<span aria-hidden="true" title="같은 이름 조직 구분 표시" className="ml-2 text-xs text-muted-foreground">{tenantMark(t.tenant_id)}</span></TableCell>
                       <TableCell>{t.total_tokens.toLocaleString()}</TableCell>
                       <TableCell>{t.request_count.toLocaleString()}</TableCell>
                       <TableCell><CostCell cost={t.cost_usd} unpriced={t.unpriced_models} /></TableCell>
@@ -68,12 +72,14 @@ export default function OperatorUsageTab() {
                   ))}
                 </TableBody>
               </Table>
-              <ResponsiveContainer width="100%" height={240}>
+              <div aria-hidden="true">
+                <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={data.by_tenant.map(t => ({ ...t, label: `${t.tenant_name} ${tenantMark(t.tenant_id)}` }))}>
                   <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" tickFormatter={(v: string) => { const name = v.replace(/ #[0-9a-f]{8}$/, ''); return name.length > 8 ? `${name.slice(0, 8)}…` : name }} /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Bar dataKey="total_tokens" isAnimationActive={false} fill="hsl(var(--flow-accent))" radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
+              </div>
             </CardContent>
           </Card>
 
@@ -82,16 +88,19 @@ export default function OperatorUsageTab() {
           <Card>
             <CardContent className="space-y-3 pt-6">
               <div className="text-sm font-semibold">일별 추이(전체)</div>
-              <ResponsiveContainer width="100%" height={220}>
+              <div aria-hidden="true">
+                <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={data.daily}>
                   <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="date" /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Line type="monotone" dataKey="total_tokens" stroke="hsl(var(--flow-accent))" strokeWidth={2} dot={trendDots(data.daily.length)} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
+              </div>
             </CardContent>
           </Card>
         </>
       )}
     </div>
+    </>
   )
 }

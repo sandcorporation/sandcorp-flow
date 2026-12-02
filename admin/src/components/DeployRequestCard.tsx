@@ -7,6 +7,7 @@ import { demoStepNames } from '@/lib/deployDemo'
 import DeployConfirm from './DeployConfirm'
 import { Button } from './ui/button'
 import { formatDateTime } from '@/lib/dateFormat'
+import { koreanDetail } from '../lib/failure'
 
 export const fmtTime = formatDateTime
 
@@ -68,7 +69,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
       await (kind === 'approve' ? appsFlowsApiDeployRequestsApprove : appsFlowsApiDeployRequestsReject)(request.id, {})
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
-      setError(body?.detail ?? '처리하지 못했습니다.')
+      setError(koreanDetail(body?.detail, '처리하지 못했습니다.'))
       setBusy(false)
       return
     }

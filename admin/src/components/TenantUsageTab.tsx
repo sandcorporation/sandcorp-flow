@@ -12,6 +12,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CostCell, CostTotal, DailyCostTable, TokenWord } from './UsageCost'
 import { callTypeLabel } from '../lib/usageLabels'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import RemainingFree from './RemainingFree'
 
 // 긴 이름이 툴팁(숨겨져 있어도)으로 390폭 밖까지 밀지 않게(#90)
@@ -26,10 +28,12 @@ export default function TenantUsageTab() {
   const { data, error, reload } = useLoad<TenantUsageOut>(() => tenantUsage(days), [days])
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.usage}</ScreenTitle>
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div role="group" aria-label="기간" className="flex items-center gap-2">
         {PERIODS.map(p => (
-          <Button key={p.d} size="sm" variant={days === p.d ? 'default' : 'outline'} onClick={() => setDays(p.d)}>
+          <Button key={p.d} size="sm" variant={days === p.d ? 'default' : 'outline'} aria-pressed={days === p.d} onClick={() => setDays(p.d)}>
             {p.label}
           </Button>
         ))}
@@ -75,12 +79,14 @@ export default function TenantUsageTab() {
                   ))}
                 </TableBody>
               </Table>
-              <ResponsiveContainer width="100%" height={220}>
+              <div aria-hidden="true">
+                <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={data.by_call_type.map(b => ({ ...b, label: callTypeLabel(b.call_type) }))}>
                   <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" tickFormatter={(v: string) => (v.length > 8 ? `${v.slice(0, 8)}…` : v)} /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Bar dataKey="total_tokens" isAnimationActive={false} fill="hsl(var(--flow-accent))" radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
+              </div>
             </CardContent>
           </Card>
 
@@ -89,16 +95,19 @@ export default function TenantUsageTab() {
           <Card>
             <CardContent className="space-y-3 pt-6">
               <div className="text-sm font-semibold">일별 추이</div>
-              <ResponsiveContainer width="100%" height={220}>
+              <div aria-hidden="true">
+                <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={data.daily}>
                   <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="date" /><YAxis tickFormatter={compactTokens} /><Tooltip wrapperStyle={TOOLTIP_WRAP} contentStyle={TOOLTIP_BOX} />
                   <Line type="monotone" dataKey="total_tokens" stroke="hsl(var(--flow-accent))" strokeWidth={2} dot={trendDots(data.daily.length)} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
+              </div>
             </CardContent>
           </Card>
         </>
       )}
     </div>
+    </>
   )
 }

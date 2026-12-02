@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
-from django.db.models import Max, Q
+from django.db.models import Max, OuterRef, Q, Subquery
 
 from apps.chat import presence
 from apps.chat.models import ChatMessage, ChatSession
@@ -29,6 +29,11 @@ class SessionRow:
     tier: int  # 0 대기 escalation → 1 처리 중 → 2 활성 → 3 나머지
     flow_id: str | None = None  # ChatSession.flow — 옛 세션은 None
     flow_name: str | None = None
+    ended_at: datetime | None = None  # 대화가 끝난 시각 — 다른 상담원이 끝낸 것도 목록이 안다(#576)
+    first_message: str = ""  # 손님의 첫 말(앞 40자) — 같은 손님의 두 줄을 가른다(#576)
+
+
+FIRST_MESSAGE_CHARS = 40
 
 
 def parse_flow_id(value: str | None) -> uuid.UUID | None:
@@ -76,7 +81,12 @@ def list_session_rows(
         ChatSession.objects.filter(tenant_id=tenant_id, is_test=False)
         .filter(window)
         .select_related("flow")
-        .annotate(last_msg=Max("messages__created_at"))
+        .annotate(
+            last_msg=Max("messages__created_at"),
+            first_msg=Subquery(
+                ChatMessage.objects.filter(session=OuterRef("pk"), role=ChatMessage.ROLE_USER).order_by("created_at", "id").values("content")[:1]
+            ),
+        )
     )
     if flow_filter is not None:
         qs = qs.filter(flow_id=flow_filter)
@@ -98,7 +108,8 @@ def list_session_rows(
             continue
         last = getattr(s, "last_msg", None) or s.created_at  # .annotate() 동적 필드
         rows.append(SessionRow(sid, s.visitor_id, s.is_hitl, esc_map.get(sid, ""), sid in active_ids, s.created_at, last, tier(sid),
-                        str(s.flow_id) if s.flow_id else None, s.flow.name if s.flow else None))
+                        str(s.flow_id) if s.flow_id else None, s.flow.name if s.flow else None, s.ended_at,
+                        " ".join((getattr(s, "first_msg", None) or "").split())[:FIRST_MESSAGE_CHARS]))
     rows.sort(key=lambda r: r.last_activity, reverse=True)
     rows.sort(key=lambda r: r.tier)  # stable
     return rows

@@ -23,6 +23,15 @@ describe('TrialBanner — 체험 한도 안내 (#41)', () => {
     expect(screen.getByRole('link', { name: 'AI 모델 키 넣기' })).toHaveAttribute('href', '/tenant/config?section=ai')
   })
 
+  it('처음부터 무료 대화가 없는 조직(두 번째 조직부터)은 「다 썼다」가 아니라 「첫 조직에만」이다(#570)', async () => {
+    vi.mocked(api.getTrial).mockResolvedValue({ state: 'not_granted', remaining: 0, limit: 200 })
+    renderBanner()
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('무료 AI 대화: 첫 조직에만')
+    expect(banner).not.toHaveTextContent('다 썼')
+    expect(screen.getByRole('link', { name: 'AI 모델 키 넣기' })).toHaveAttribute('href', '/tenant/config?section=ai')
+  })
+
   it('다 썼으면 경고 배너로 AI 모델 키를 넣으라고 한다', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'exhausted', remaining: 0, limit: 200 })
     renderBanner()

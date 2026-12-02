@@ -46,6 +46,21 @@ def test_only_the_first_organization_of_an_account_shows_free_turns(client):
 
 
 @pytest.mark.django_db
+def test_second_organization_state_is_not_granted_not_exhausted(client, settings):
+    settings.PLATFORM_OPENAI_API_KEY = "sk-test"
+    settings.PLATFORM_DEFAULT_PROVIDERS_ENABLED = False
+    user = member_user(ISS, "m_TRIAL_STATE")
+    states = []
+    for slug in ("state-first", "state-second"):
+        client.cookies["member_ticket"] = issue_member_ticket(user)
+        made = client.post("/api/auth/member/tenants", {"name": slug, "slug": slug}, content_type="application/json")
+        assert made.status_code == 201, made.content
+        states.append(client.get("/api/tenant/trial/", HTTP_AUTHORIZATION=f"Bearer {made.json()['access_token']}").json()["state"])
+
+    assert states == ["trial", "not_granted"]
+
+
+@pytest.mark.django_db
 def test_an_organization_built_from_a_try_flow_follows_the_same_rule():
     user = member_user(ISS, "m_TRIAL_CLAIM")
     first = onboarding.create_tenant_for(user, "하나", "claim-one", seed_default_flow=False)

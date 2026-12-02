@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { SERVICE_FEE, TEST_CHAT_DEDUCT_TIP, TRIAL_TURNS } from '../lib/pricing'
 import userEvent from '@testing-library/user-event'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
@@ -76,7 +76,7 @@ describe('ConfigTab — 친절 설명', () => {
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
     expect(screen.getByText(/AI 서비스에서 발급받은 비밀 키/)).toBeInTheDocument()
-    expect(screen.getByText(/검색하도록.*바꾸는 엔진/)).toBeInTheDocument()
+    expect(screen.queryByText(/검색하도록.*바꾸는 엔진|숫자 지문/)).toBeNull() // 자기 설명 문장은 걷었다(#574)
   })
 })
 
@@ -98,7 +98,7 @@ describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
     renderConfig('handoff')
     await screen.findByLabelText('사람 상담 사용')
 
-    await userEvent.type(screen.getByLabelText('시간대'), 'Asia/Seoul')
+    await userEvent.selectOptions(screen.getByLabelText('시간대'), 'Asia/Seoul')
     await userEvent.click(screen.getByLabelText('월 영업'))            // 월요일 켜기 → 시간 입력 활성화
     fireEvent.change(screen.getByLabelText('월 시작'), { target: { value: '09:00' } })
     fireEvent.change(screen.getByLabelText('월 종료'), { target: { value: '18:00' } })
@@ -120,7 +120,7 @@ describe('ConfigTab — 영업시간(상담 가능 시간)', () => {
     )
     renderConfig('handoff')
     await screen.findByLabelText('사람 상담 사용')
-    await userEvent.type(screen.getByLabelText('시간대'), 'Mars/Base')
+    await userEvent.selectOptions(screen.getByLabelText('시간대'), 'Asia/Tokyo')
     await save()
     expect(await screen.findByText(/저장 실패 — hitl_timezone 'Mars\/Base'/)).toBeInTheDocument()
   })
@@ -241,7 +241,7 @@ describe('ConfigTab — Embedding 공급자', () => {
     await userEvent.type(screen.getByLabelText('문서 색인 모델 접속 주소'), 'https://api.openai.com/v1')
     await userEvent.type(screen.getByLabelText('문서 색인 모델 API 키'), 'sk-emb')
     await userEvent.type(screen.getByLabelText('문서 색인 모델 직접 입력'), 'text-embedding-3-small')
-    const dim = screen.getByLabelText('문서 색인 모델 차원')
+    const dim = screen.getByLabelText('문서 색인 값 길이')
     await userEvent.clear(dim)
     await userEvent.type(dim, '1536')
     await save()
@@ -306,19 +306,29 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     expect(screen.queryByRole('option', { name: /dev:/ })).toBeNull()
   })
 
+  it('기본 공급자일 때 AI 모델 칸은 플랫폼 기본값 원문 대신 「기본 모델」이다(#578)', async () => {
+    mockConfig({ platform_default_providers_enabled: true, llm_provider_type: '', model_id: 'openrouter/auto' })
+    renderConfig('ai')
+    await userEvent.click(await screen.findByRole('button', { name: /고급 설정/ }))
+    const select = await screen.findByRole('combobox', { name: 'AI 모델' })
+    expect(within(select).getByRole('option', { name: '기본 모델' })).toHaveValue('openrouter/auto')
+    expect(document.body.textContent).not.toContain('openrouter/auto')
+    expect(screen.queryByLabelText('AI 모델 직접 입력')).toBeNull()
+  })
+
   it('LLM Provider 안내 문구도 게이팅된다 — prod면 OpenRouter 폴백 문구 대신 "설정 필수"를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: false })
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
     expect(screen.queryByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeNull()
-    expect(screen.getByText(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '대화 모델 안내' })).toHaveAccessibleDescription(/체험 한도\(대화 횟수\) 안에서 플랫폼 키로 답합니다/)
   })
 
   it('dev(platform_default_providers_enabled=true)면 OpenRouter 폴백 문구를 보인다', async () => {
     mockConfig({ platform_default_providers_enabled: true })
     renderConfig('ai')
     await screen.findByLabelText('대화 모델 공급자 유형')
-    expect(screen.getByText(/플랫폼 기본\(OpenRouter\)을 씁니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '대화 모델 안내' })).toHaveAccessibleDescription(/플랫폼 기본\(OpenRouter\)을 씁니다/)
   })
 
   it('OCR은 플랫폼 기본이 없다 — dev에서도 "(미설정)"과 업로드 차단 안내를 보인다(ADR-0020 보충)', async () => {
@@ -327,7 +337,7 @@ describe('ConfigTab — 플랫폼 기본 Provider 게이팅', () => {
     await screen.findByLabelText('이미지 글자 읽기 공급자 유형')
     expect(screen.queryByRole('option', { name: /PaddleOCR/ })).toBeNull()
     expect(screen.queryByText(/PaddleOCR/)).toBeNull()
-    expect(screen.getByText(/미설정 시 이미지·스캔 문서 업로드는 막힙니다/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '이미지 글자 읽기 안내' })).toHaveAccessibleDescription(/미설정 시 이미지·스캔 문서 업로드는 막힙니다/)
   })
 })
 
@@ -487,14 +497,15 @@ describe('ConfigTab — 역할 게이팅 (issue 210)', () => {
     expect(screen.queryByText('API 키 재발급')).toBeNull()
   })
 
-  it('요금 탭은 이용료·무료 대화 값과 이 조직의 상태를 보여 주고 저장 버튼은 없다 (#41·#551)', async () => {
+  it('요금 탭은 이용료·무료 대화 값을 보여 주고 이 조직의 남은 수는 머리 띠 몫이라 되풀이하지 않으며 저장 버튼은 없다 (#41·#551·#578)', async () => {
     vi.mocked(api.getTrial).mockResolvedValue({ state: 'trial', remaining: 12, limit: 200 })
     renderConfig()
     await userEvent.click(await screen.findByRole('tab', { name: '요금' }))
     expect(screen.getByText(SERVICE_FEE)).toBeInTheDocument()
     expect(screen.getByText(`${TRIAL_TURNS}번(가입 때 한 번)`, { exact: false })).toBeInTheDocument()
-    expect(await screen.findByTestId('pricing-trial-status')).toHaveTextContent('남은 무료 대화 12/200번')
-    expect(screen.getByRole('button', { name: '남은 무료 대화 차감 안내' })).toHaveAccessibleDescription(TEST_CHAT_DEDUCT_TIP)
+    expect(screen.queryByTestId('pricing-trial-status')).toBeNull()
+    expect(screen.queryByText(/이 조직:/)).toBeNull()
+    expect(screen.getByRole('button', { name: '무료 AI 대화 차감 안내' })).toHaveAccessibleDescription(TEST_CHAT_DEDUCT_TIP)
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 })
@@ -628,10 +639,12 @@ describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
 })
 
 describe('ConfigTab — 공개 주소 안내(#463)', () => {
-  it('배포한 버전이 없는 흐름은 위젯에서 「아직 준비 중입니다」로 닫힌다고 알린다', async () => {
+  it('배포한 버전이 없는 흐름은 위젯에서 「아직 준비 중입니다」로 닫힌다는 말은 툴팁에 있다(#574)', async () => {
     mockConfig({ slug: 'myshop' })
     renderConfig('security')
-    expect(await screen.findByTestId('widget-not-ready-note')).toHaveTextContent('배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고')
+    const tip = await screen.findByRole('button', { name: '배포 전 위젯 안내' })
+    expect(tip).toHaveAccessibleDescription(/배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고/)
+    expect(screen.getAllByText('공개 주소를 바꾸면 이미 붙여 둔 코드가 끊깁니다.')).toHaveLength(1) // 두 번 연달아 나오지 않는다
   })
 })
 

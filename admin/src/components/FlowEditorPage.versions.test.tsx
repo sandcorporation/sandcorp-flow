@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -66,6 +66,17 @@ describe('편집기 왼쪽 — 버전 이력', () => {
     await within(screen.getByTestId('flow-canvas')).findByText('옛 답변')
     expect(screen.queryByRole('button', { name: '삭제' })).toBeNull()
     expect(fake.patches()).toEqual([])
+  })
+
+  it('「버전 저장」은 처리 중에 다시 눌러도 한 번만 보낸다(#577)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V })
+    renderEditor()
+    const p = await panel()
+    const save = await p.findByRole('button', { name: '버전 저장' })
+    fireEvent.click(save)
+    fireEvent.click(save) // 첫 요청이 끝나기 전 두 번째 제출
+    await p.findByText(/버전을 저장했습니다/)
+    expect(posts(fake, '/versions/')).toHaveLength(1)
   })
 
   it('버전 저장: note 를 적어 보내면 새 버전이 맨 위에 생긴다', async () => {
@@ -165,6 +176,40 @@ describe('배포·되돌리기', () => {
     await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
     expect(posts(fake, '/deploy/')[0].body).toEqual({ version: 2 })
     await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
+  })
+
+  it('머리의 「배포」는 초안을 새 버전으로 저장하고 같은 확인창을 연다 — 키보드로 확인창까지(#577)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const head = await screen.findByRole('button', { name: '배포' })
+    head.focus()
+    await userEvent.keyboard('{Enter}')
+    const p = await panel()
+    expect(await p.findByText(/v3 배포 전에 확인하세요/)).toBeTruthy()
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+    expect(posts(fake, '/deploy/')).toHaveLength(0)
+    await userEvent.click(p.getByRole('button', { name: '그래도 배포' }))
+    await waitFor(() => expect(posts(fake, '/deploy/')[0]?.body).toEqual({ version: 3 }))
+  })
+
+  it('머리 「배포」: 초안이 마지막 버전과 같으면 새 버전 없이 그 버전으로 확인한다', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, duplicateVersion: true })
+    renderEditor()
+    await userEvent.click(await screen.findByRole('button', { name: '배포' }))
+    expect(await (await panel()).findByText(/v2 배포 전에 확인하세요/)).toBeTruthy()
+    expect(posts(fake, '/versions/')).toHaveLength(1)
+  })
+
+  it('체험에서 가져온 시험 대화가 있으면 배포 확인이 「시험 대화를 한 기록이 없습니다」라고 하지 않는다(#577)', async () => {
+    window.localStorage.setItem('flow-claimed-tested-turns:f1', '3')
+    try {
+      fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+      renderEditor()
+      const p = await panel()
+      await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+      await waitFor(() => expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull())
+      expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull() // 확인할 것이 없어 바로 배포된다
+    } finally { window.localStorage.removeItem('flow-claimed-tested-turns:f1') }
   })
 
   it('확인에서 취소하면 배포하지 않는다', async () => {
@@ -296,8 +341,17 @@ describe('동작 뒤 초점·꺼짐 이유(#475)', () => {
     expect(status).toHaveTextContent('버전을 저장했습니다')
   })
 
-  it('되돌리기 꺼짐 이유가 title 에만 있지 않고 보이는 글이며 단추의 설명이다', async () => {
+  it('더 새 버전(v2)이 있으면 「앞선 버전이 없습니다」는 보이는 글에서 빠진다 — 툴팁에만 남는다(#574)', async () => {
     fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
+    renderEditor()
+    const p = await panel()
+    const b = await p.findByRole('button', { name: '되돌리기' })
+    expect(b).toBeDisabled()
+    expect(p.queryByText(/보다 앞선 버전이 없습니다/)).toBeNull()
+  })
+
+  it('되돌리기 꺼짐 이유가 title 에만 있지 않고 보이는 글이며 단추의 설명이다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V.slice(0, 1), deployedVersion: 1 })
     renderEditor()
     const p = await panel()
     const b = await p.findByRole('button', { name: '되돌리기' })

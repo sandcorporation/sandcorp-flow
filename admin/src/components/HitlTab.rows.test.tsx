@@ -53,6 +53,30 @@ describe('「다른 대화」 행(#536)', () => {
     expect(screen.getByRole('button', { name: '상담 시작 · 손님 · 21:50' })).toBeInTheDocument()
   })
 
+  it('서버 목록이 끝났다고 알린 대화(다른 상담원이 끝냄)에는 처음부터 「끝남」만 있고 상담 시작이 없다(#576)', async () => {
+    sessions = [session('s1', 'anon-aaaa11111'), session('s2', 'visitor-김철수', { ended_at: at(21, 58) })]
+    renderConsole()
+    const row = (await screen.findByText('손님 visitor-김철수')).closest('li') as HTMLElement
+    expect(within(row).getByTestId('ended')).toHaveTextContent('끝남')
+    expect(within(row).queryByRole('button', { name: /^상담 시작/ })).toBeNull()
+    expect(screen.getByRole('button', { name: '상담 시작 · 손님 · 21:50' })).toBeInTheDocument()
+  })
+
+  it('같은 손님의 두 줄은 첫 말로 가려지고, 끝난 대화는 아래·새 대화가 위에 온다(#576)', async () => {
+    sessions = [
+      session('old', 'same-visitor', { ended_at: at(20, 10), last_activity: at(20, 10), first_message: '환불하고 싶어요' }),
+      session('new', 'same-visitor', { last_activity: at(21, 59), first_message: '배송 언제 와요?' }),
+      session('mid', 'other', { last_activity: at(21, 30) }),
+    ]
+    renderConsole()
+    await screen.findAllByTestId('visitor-name')
+    const firsts = screen.getAllByTestId('first-message').map(e => e.textContent)
+    expect(firsts).toEqual(['“배송 언제 와요?”', '“환불하고 싶어요”'])
+    const ids = screen.getAllByRole('listitem').map(li => li.getAttribute('data-visitor-id'))
+    expect(ids).toEqual(['same-visitor', 'other', 'same-visitor']) // new → mid → (끝난) old
+    expect(screen.getAllByTestId('ended')).toHaveLength(1)
+  })
+
   it('이 화면에서 끝낸 대화는 「다른 대화」에 「끝남」으로 남고 상담 시작이 없다', async () => {
     setRole('admin')
     escalations = [{ id: 'e1', session_id: 's1', status: 'claimed', claimed_by_me: true, trigger_type: 'ai', reason: '도움', created_at: at(21, 52), visitor_id: 'anon-aaaa11111' }]

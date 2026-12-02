@@ -46,7 +46,7 @@ test.describe('HTTP 도구 단계 폼 — 실제 스택 (#123)', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
 
     // 새 흐름은 시작 단계로 시작한다(#492) — 따로 더하지 않는다
-    await page.getByRole('button', { name: 'HTTP 도구', exact: true }).click()
+    await page.getByRole('button', { name: '외부 연결', exact: true }).click()
     await expect(page.locator('.react-flow__node')).toHaveCount(2)
     // 실패 갈래 핸들이 캔버스에 있다
     await expect(page.locator('[data-node-id="http_tool_1"] [data-exit="next"]')).toBeVisible()

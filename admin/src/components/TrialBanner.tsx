@@ -16,6 +16,8 @@ export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string; t
       return { tone: 'info', text: `플랫폼 체험 중 — ${REMAINING_FREE_LABEL} ${t.remaining}/${t.limit}번. AI 모델 키를 넣으면 한도 없이 씁니다.`, tip: TEST_CHAT_DEDUCT_TIP }
     case 'exhausted':
       return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 AI 모델 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
+    case 'not_granted':
+      return { tone: 'warn', text: '무료 AI 대화: 첫 조직에만' } // 다 쓴 것이 아니라 처음부터 없다(#570) — 키를 넣으라는 링크는 띠 끝에 있다
     case 'unavailable':
       return { tone: 'warn', text: '플랫폼 체험이 준비되지 않았습니다 — 설정에서 AI 모델 키를 넣으면 바로 쓸 수 있습니다.' }
     default:

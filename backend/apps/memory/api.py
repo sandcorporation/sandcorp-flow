@@ -33,6 +33,8 @@ class SessionListItemOut(Schema):
     last_activity: str
     flow_id: str | None = None    # ChatSession.flow — 옛 세션은 null
     flow_name: str | None = None
+    ended_at: str | None = None    # 대화가 끝난 시각(없으면 진행 중) — 다른 상담원이 끝낸 것도 보인다
+    first_message: str = ""        # 손님의 첫 말 앞부분 — 같은 손님의 줄을 가른다
 
 
 # 콘솔 기본 작업 집합: 최근 N일 세션 + escalation/활성은 창과 무관하게 항상 포함(issue 139).
@@ -60,6 +62,8 @@ def list_sessions(request, limit: int = 50, offset: int = 0, flow_id: str | None
             "last_activity": r.last_activity.isoformat(),
             "flow_id": r.flow_id,
             "flow_name": r.flow_name,
+            "ended_at": r.ended_at.isoformat() if r.ended_at else None,
+            "first_message": r.first_message,
         }
         for r in rows[offset:offset + limit]
     ]

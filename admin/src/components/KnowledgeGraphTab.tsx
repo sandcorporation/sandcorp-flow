@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { runAction } from '@/lib/failure'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import LoadError from './LoadError'
 
 // 백엔드 {nodes,edges} → react-force-graph {nodes:[{id,...}], links:[{source,target,...}]}
@@ -75,6 +77,8 @@ export default function KnowledgeGraphTab() {
   }
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.graph}</ScreenTitle>
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <Input aria-label="낱말 검색" data-testid="kg-search" className="flex-1" placeholder="낱말을 검색하세요 (이름·설명)"
@@ -84,7 +88,7 @@ export default function KnowledgeGraphTab() {
       </div>
 
       {error && <LoadError message={error} onRetry={() => retry.current()} />}
-      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식그래프가 여기에 표시됩니다.</div>}
+      {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식이 여기에 표시됩니다.</div>}
       {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 낱말이 없습니다.</div>}
 
       {searched && nodes.length > 0 && (
@@ -118,5 +122,6 @@ export default function KnowledgeGraphTab() {
         </div>
       )}
     </div>
+    </>
   )
 }

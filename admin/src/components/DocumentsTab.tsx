@@ -64,7 +64,7 @@ export default function DocumentsTab() {
     if (graphFreshness) {
       const prev = seenGraph.current
       seenGraph.current = graphFreshness
-      if (prev !== null && prev !== graphFreshness) parts.push(`지식그래프 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
+      if (prev !== null && prev !== graphFreshness) parts.push(`지식 ${FRESHNESS_LABEL[graphFreshness] || graphFreshness}`)
     }
     if (parts.length) setAnnounce(parts.join(', '))
   }, [docList.data, graphFreshness])
@@ -83,7 +83,7 @@ export default function DocumentsTab() {
   }
 
   const handleRebuildGraph = async () => {
-    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식그래프를 다시 정리하지 못했습니다. 다시 시도하세요.' })
+    const r = await runAction(rebuildGraph, setActionError, { fallback: '지식을 다시 정리하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setGraphFreshness('rebuilding')
     setTimeout(loadGraphStatus, 1500)
@@ -178,11 +178,12 @@ export default function DocumentsTab() {
         <input ref={fileRef} type="file" accept={DOCUMENT_ACCEPT}
           onChange={handleFileSelect} id="file-upload" hidden />
         <Button ref={pickRef} type="button" onClick={() => fileRef.current?.click()}>
-          {uploading ? '업로드 중...' : `📄 문서 업로드 (${DOCUMENT_KINDS})`}
+          {uploading ? '올리는 중...' : '문서 올리기'}
         </Button>
+        <InfoTip label="올릴 수 있는 형식">{DOCUMENT_KINDS}</InfoTip>
         {graphFreshness && (
           <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
-            <span className="text-xs text-muted-foreground">지식그래프</span>
+            <span className="text-xs text-muted-foreground">지식</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
             {graphFreshness === 'stale' && (
               <>

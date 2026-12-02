@@ -19,13 +19,22 @@ import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
 import CopyFailed from './CopyFailed'
+import CopiedStatus from './CopiedStatus'
 import LoadError from './LoadError'
-import { ACTION_FAILED, LOAD_FAILED, failureMessage, settle } from '../lib/failure'
+import { ACTION_FAILED, LOAD_FAILED, failureMessage, koreanDetail, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
 import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import { focusSettled } from '../lib/focus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
+/** 상담 시간 기준 시간대 — 서버에는 IANA 이름을 그대로 보낸다. 목록에 없는 저장값은 그 값이 선택지로 더해진다(#575). */
+const TIMEZONES: [string, string][] = [
+  ['Asia/Seoul', '서울'], ['Asia/Tokyo', '도쿄'], ['Asia/Shanghai', '상하이'], ['Asia/Singapore', '싱가포르'], ['Asia/Bangkok', '방콕'],
+  ['Europe/London', '런던'], ['Europe/Paris', '파리'], ['America/New_York', '뉴욕'], ['America/Los_Angeles', '로스앤젤레스'], ['UTC', '협정 세계시(UTC)'],
+]
+
 const WEEKDAYS: [string, string][] = [
   ['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금'], ['sat', '토'], ['sun', '일'],
 ]
@@ -76,6 +85,7 @@ export default function ConfigTab() {
   const [loadError, setLoadError] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyCopyFailed, setKeyCopyFailed] = useState(false)
+  const [keyCopied, setKeyCopied] = useState(false)
   const newKeyRef = useRef<HTMLElement>(null)
   const [flows, setFlows] = useState<FlowOut[] | undefined>(undefined) // 「내 사이트에 붙이기」 카드의 임베드 켠 흐름(#247)
   const [resetConfirm, setResetConfirm] = useState(false)
@@ -184,7 +194,7 @@ export default function ConfigTab() {
     } catch (e) {
       // 400 은 서버 문구 그대로(상담 시간 형식·Provider 연결 검증 실패처럼 서버가 이유를 구분해 준다). 응답 없음·5xx 는 일반 문구.
       const detail = e instanceof HttpError && e.status === 400 ? (e.body as { detail?: unknown } | undefined)?.detail : undefined
-      setSaveError(`저장 실패 — ${typeof detail === 'string' && detail ? detail : failureMessage(e, ACTION_FAILED)}`)
+      setSaveError(`저장 실패 — ${koreanDetail(detail, '') || failureMessage(e, ACTION_FAILED)}`)
     }
   }
   const handleResetKey = async () => {
@@ -194,12 +204,14 @@ export default function ConfigTab() {
       const data = await resetTenantKey()
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
+      setKeyCopied(false)
       setResetConfirm(false)
     } catch (e) { setResetError(failureMessage(e, '재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {
     const ok = await copyText(key)
+    setKeyCopied(ok)
     setKeyCopyFailed(!ok)
     if (!ok) selectContents(newKeyRef.current)
   }
@@ -217,6 +229,8 @@ export default function ConfigTab() {
   const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.config}</ScreenTitle>
     <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {sections.map(s => (
@@ -243,7 +257,7 @@ export default function ConfigTab() {
             <Label htmlFor="welcome-message">환영 메시지</Label>
             <Textarea id="welcome-message" value={config.welcome_message}
               onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
-              placeholder="위젯이 열릴 때 방문자에게 표시될 메시지 (비워두면 표시 안 함)" />
+              placeholder="위젯이 열릴 때 손님에게 표시될 메시지 (비워두면 표시 안 함)" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="system-prompt">기본 지시문</Label>
@@ -296,9 +310,9 @@ export default function ConfigTab() {
             <div ref={oneShotCardRef} className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
               <div>
                 <h3 className="flex items-center gap-1 text-sm font-semibold">빠른 시작 — OpenAI 키로 한 번에 설정
+                  <InfoTip label="빠른 시작 안내">{config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</InfoTip>
                   <InfoTip label="AI 모델 키란?">AI 모델 키는 OpenAI·Claude 같은 AI 서비스가 내 계정에 발급해 주는 비밀 번호입니다. 해당 서비스 사이트의 계정 메뉴에서 「API 키」를 만들어 붙여 넣으세요. 모르면 담당 개발자와 함께 설정하세요.</InfoTip>
                 </h3>
-                <p className="text-xs text-muted-foreground">OpenAI API 키 하나면 대화·문서 검색·이미지 글자 읽기가 모두 켜집니다. {config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</p>
               </div>
               <Input ref={oneShotKeyRef} type="password" aria-label="OpenAI API 키" value={oneShotKey}
                 aria-invalid={oneShotError ? true : undefined} aria-describedby={oneShotError ? 'oneshot-error' : undefined}
@@ -313,7 +327,7 @@ export default function ConfigTab() {
           {allSameProvider && (
             <div className="rounded-lg border border-border bg-card p-4 text-sm">
               <span className="font-medium">AI 제공자: {providerLabel(llmType)}</span>
-              <span className="ml-2 text-muted-foreground">· 챗 {config.model_id} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
+              <span className="ml-2 text-muted-foreground">· 챗 {config.llm_provider_type ? config.model_id : '기본 모델'} · 임베딩 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
             </div>
           )}
           {/* 고급 설정 토글(섞임이면 항상 펼침이라 토글 숨김) */}
@@ -325,8 +339,9 @@ export default function ConfigTab() {
           <div className={providerAdvancedOpen ? 'space-y-6' : 'hidden'}>
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold">대화 모델 공급자 (비용 부담)</h3>
-              <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">대화 모델 공급자 (비용 부담)
+                <InfoTip label="대화 모델 안내">{config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>대화 모델 공급자 유형</Label>
@@ -361,10 +376,13 @@ export default function ConfigTab() {
             <div className="space-y-2">
               <Label>AI 모델</Label>
               <Select aria-label="AI 모델" value={config.model_id} onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))}>
-                {modelOptions(llmModels, config.model_id).map(m => <option key={m} value={m}>{m}</option>)}
+                {modelOptions(llmModels, config.model_id).map(m => <option key={m} value={m}>{!config.llm_provider_type && m === config.model_id ? '기본 모델' : m}</option>)}
               </Select>
-              <Input aria-label="AI 모델 직접 입력" className="text-xs" value={config.model_id}
-                onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
+              {/* 기본 공급자일 때 모델 이름은 플랫폼 몫 — 원문(openrouter/…)을 보이지 않는다(#578). 직접 쓰려면 공급자를 고른다. */}
+              {config.llm_provider_type && (
+                <Input aria-label="AI 모델 직접 입력" className="text-xs" value={config.model_id}
+                  onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
+              )}
             </div>
             <Button type="button" variant="ghost" size="sm" className="px-0 text-muted-foreground hover:bg-transparent"
               onClick={() => setShowAdvanced(v => !v)}>{showAdvanced ? '▾' : '▸'} 자료 정리 모델</Button>
@@ -385,8 +403,9 @@ export default function ConfigTab() {
 
           <div className="space-y-4 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">문서 색인 모델 공급자</h3>
-              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 「숫자 지문」으로 바꾸는 엔진이에요. 보통 대화 모델과 같은 회사 것을 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">문서 색인 모델 공급자
+                <InfoTip label="문서 색인 모델 안내">{config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>문서 색인 모델 공급자 유형</Label>
@@ -424,17 +443,18 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, embed_model: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
             </div>
             <div className="space-y-2">
-              <Label>문서 색인 모델 차원</Label>
-              <Input type="number" aria-label="문서 색인 모델 차원" className="w-40" value={config.embed_dim ?? 1024}
+              <Label>문서 색인 값 길이</Label>
+              <Input type="number" aria-label="문서 색인 값 길이" className="w-40" value={config.embed_dim ?? 1024}
                 onChange={e => setConfig(c => ({ ...c, embed_dim: Number(e.target.value) }))} />
-              <InfoTip label="차원 안내">모델이 만드는 「숫자 지문」의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
+              <InfoTip label="값 길이 안내">문서를 검색용 값으로 바꿀 때 모델이 만드는 값의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
             </div>
           </div>
 
           <div className="space-y-4 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">이미지 글자 읽기 공급자</h3>
-              <p className="text-xs text-muted-foreground">이미지·스캔 PDF의 글자를 읽어들이는 모델이에요(예: GPT-4o, Claude, Gemini). 미설정 시 이미지·스캔 문서 업로드는 막힙니다(이미지를 쓰면 설정 필요).</p>
+              <h3 className="flex items-center gap-1 text-sm font-semibold">이미지 글자 읽기 공급자
+                <InfoTip label="이미지 글자 읽기 안내">미설정 시 이미지·스캔 문서 업로드는 막힙니다(이미지를 쓰면 설정 필요).</InfoTip>
+              </h3>
             </div>
             <div className="space-y-2">
               <Label>이미지 글자 읽기 공급자 유형</Label>
@@ -511,13 +531,18 @@ export default function ConfigTab() {
           {config.hitl_enabled && (
             <div className="space-y-4 border-t border-border pt-6">
               <div>
-                <h3 className="text-sm font-semibold">상담 가능 시간 (영업시간)</h3>
-                <p className="text-xs text-muted-foreground">상담원이 응대 가능한 요일·시간이에요. 이 시간 외에는 AI만 답하고 상담원 자동 연결은 일어나지 않습니다. 비워두면 24시간 항상 연결돼요.</p>
+                <h3 className="flex items-center gap-1 text-sm font-semibold">상담 가능 시간 (영업시간)
+                  <InfoTip label="상담 가능 시간 안내">이 시간 밖에는 AI만 답하고 상담원 자동 연결은 없습니다. 비워 두면 24시간 연결됩니다.</InfoTip>
+                </h3>
               </div>
               <div className="space-y-2">
                 <Label>시간대</Label>
-                <Input aria-label="시간대" className="w-64" value={config.hitl_timezone || ''}
-                  onChange={e => setConfig(c => ({ ...c, hitl_timezone: e.target.value }))} placeholder="예: Asia/Seoul" />
+                <Select aria-label="시간대" className="w-64" value={config.hitl_timezone || ''}
+                  onChange={e => setConfig(c => ({ ...c, hitl_timezone: e.target.value }))}>
+                  <option value="">선택 안 함</option>
+                  {config.hitl_timezone && !TIMEZONES.some(([v]) => v === config.hitl_timezone) && <option value={config.hitl_timezone}>{config.hitl_timezone}</option>}
+                  {TIMEZONES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label>요일별 시간</Label>
@@ -587,7 +612,11 @@ export default function ConfigTab() {
       {section === 'security' && (
         <div className="space-y-6">
           <div className="space-y-2">
-            <Label>조직 공개 주소</Label>
+            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건은 툴팁으로 알린다 */}
+            <div className="flex items-center gap-1">
+              <Label>조직 공개 주소</Label>
+              <InfoTip label="배포 전 위젯 안내">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</InfoTip>
+            </div>
             {isAdmin ? (
               <>
                 <div className="flex items-center gap-2">
@@ -604,8 +633,6 @@ export default function ConfigTab() {
             ) : (
               <p className={hint}>공개 주소 변경은 관리자만 할 수 있습니다.</p>
             )}
-            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건을 설정 화면에서 알린다 */}
-            <p className={hint} data-testid="widget-not-ready-note">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</p>
             <EmbedGuideCard origin={window.location.origin} slug={slug} isAdmin={isAdmin} flows={flows}
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {
@@ -649,9 +676,10 @@ export default function ConfigTab() {
                   <p className="text-xs font-semibold text-foreground">새 API 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
                   <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => copyNewKey(newKey)}>복사</Button>
+                    <Button size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
                     <Button size="sm" variant="outline" onClick={() => setNewKey(null)}>확인 완료</Button>
                   </div>
+                  <CopiedStatus copied={keyCopied} />
                   {keyCopyFailed && <CopyFailed />}
                 </CardContent>
               </Card>
@@ -681,5 +709,6 @@ export default function ConfigTab() {
         </div>
       )}
     </div>
+    </>
   )
 }

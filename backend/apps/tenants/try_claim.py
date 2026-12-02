@@ -1,7 +1,7 @@
 """「이 흐름으로 가입」 — 체험 사본을 내 테넌트로 옮기기(#42, ADR-0030) — deep module.
 
 ``claim(raw_token, membership)`` 하나. 소유권 증명은 **둘 다**다: 체험 세션 쿠키 원문(서버엔 해시만 — 이 세션을 만든
-브라우저)과 로그인한 고객의 멤버 세션(옮길 테넌트). 옮길 테넌트는 그 멤버십의 테넌트이고 Admin(``flow.edit``)이어야
+브라우저)과 로그인한 고객의 멤버 세션(옮길 테넌트). 옮길 조직은 그 멤버십의 조직이고 관리자(``flow.edit``)여야
 한다. 새 테넌트는 여기서 만들지 않는다 — 기존 온보딩(``onboarding.create_tenant_for``, 이름·slug·한도 그대로)으로
 만든 그 세션으로 부르면 된다.
 
@@ -67,7 +67,7 @@ def _claim(raw_token: str | None, membership: Membership | None) -> Claimed:
     if membership is None:
         raise TryRefused("가입·로그인한 뒤 옮길 수 있어요.", code=LOGIN_REQUIRED)
     if not has_permission(membership, FLOW_EDIT) or try_tenant.is_hidden(membership.tenant_id):
-        raise TryRefused("이 테넌트에는 흐름을 추가할 권한이 없어요(Admin만).", code=FORBIDDEN)
+        raise TryRefused("이 조직에는 관리자만 흐름을 추가할 수 있어요.", code=FORBIDDEN)
     if not raw_token:
         raise TryRefused(_SESSION_GONE, code=NO_SESSION)
     with transaction.atomic():

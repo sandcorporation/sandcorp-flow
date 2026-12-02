@@ -2,7 +2,7 @@
 
 자기 LLM Provider가 없는 테넌트는 체험 턴이 남아 있는 동안 플랫폼 OpenAI 키로 돈다.
 
-- `trial_state(config)`      : 관리 화면에 보일 상태(byok / trial / exhausted / unavailable / platform_default).
+- `trial_state(config)`      : 관리 화면에 보일 상태(byok / trial / exhausted / not_granted / unavailable / platform_default).
 - `admit_turn(config)`       : 방문자 한 턴을 들일지 정한다. 체험 테넌트면 조건부 UPDATE로 1 차감(원자적).
 - `platform_llm(...)`        : 플랫폼 키 LLM Provider. `platform_embedding(dim)`: 플랫폼 키 임베딩.
 - `uses_platform_key(config)`: 이 테넌트의 LLM 호출이 플랫폼 키 경로인가.
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from apps.agent.providers import EmbeddingProvider, LLMProvider
     from apps.tenants.models import TenantConfig
 
-TrialState = Literal["byok", "trial", "exhausted", "unavailable", "platform_default"]
+TrialState = Literal["byok", "trial", "exhausted", "not_granted", "unavailable", "platform_default"]
 
 # 방문자에게 보이는 문구 — 한도·키 같은 내부 사정을 말하지 않는다.
 VISITOR_PAUSED_MESSAGE = "지금은 상담을 준비하고 있어요. 잠시 후 다시 찾아 주세요."
@@ -65,7 +65,11 @@ def trial_state(config: TenantConfig) -> TrialState:
         return "platform_default"
     if not platform_key_ready():
         return "unavailable"
-    return "trial" if remaining(config) > 0 else "exhausted"
+    if remaining(config) > 0:
+        return "trial"
+    # 처음부터 0 인 조직(계정의 두 번째 조직부터, #570)은 「다 썼다」가 아니다.
+    not_granted = Tenant.objects.filter(pk=config.tenant_id, trial_not_granted=True).exists()
+    return "not_granted" if not_granted else "exhausted"
 
 
 def admit_turn(config: TenantConfig) -> bool:

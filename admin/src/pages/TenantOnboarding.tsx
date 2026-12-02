@@ -10,13 +10,24 @@ import InfoTip from '../components/InfoTip'
 // 속한 조직이 없는 사람(?onboarding=1)이 조직을 만든다(#41). 콜백이 심은 member_ticket 쿠키(경로 /api/auth/member)로
 // 서버가 사용자를 알고, 만들면 그 사람이 첫 관리자가 되어 바로 조직 화면으로 들어간다.
 
-// 이름에서 공개 주소 후보를 만든다 — 서버 규칙(완성형 한글·영문·숫자·단일 하이픈)에 맞게 접는다.
+// 한글 음절을 로마자로(국어의 로마자 표기법을 단순화) — 공개 주소 후보에 한글이 그대로 들어가지 않게(#578).
+const INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h']
+const MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i']
+const FINAL = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'p', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't']
+export function romanize(text: string): string {
+  return Array.from(text.normalize('NFC')).map((ch) => {
+    const code = ch.charCodeAt(0) - 0xac00
+    if (code < 0 || code > 11171) return ch
+    return INITIAL[Math.floor(code / 588)] + MEDIAL[Math.floor((code % 588) / 28)] + FINAL[code % 28]
+  }).join('')
+}
+
+// 이름에서 공개 주소 후보를 만든다 — 한글은 로마자로 옮기고, 서버 규칙(영문·숫자·단일 하이픈)에 맞게 접는다. 직접 쓰는 한글 주소(허용 문자)는 칸에서 그대로 된다.
 export function suggestSlug(name: string): string {
-  return name
-    .normalize('NFC')
+  return romanize(name)
     .trim()
     .replace(/\s+/g, '-')
-    .replace(/[^가-힣A-Za-z0-9-]/g, '')
+    .replace(/[^A-Za-z0-9-]/g, '')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 63)
@@ -37,7 +48,11 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState(false)
   const slugRef = useRef<HTMLInputElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+
+  // 시작 화면은 조직 이름 칸에서 시작한다(#571) — 이미 다른 곳에 초점이 있으면 두고.
+  useEffect(() => { focusSettled(nameRef.current, null) }, [])
 
   useEffect(() => {
     memberTenants()
@@ -81,14 +96,14 @@ export default function TenantOnboarding({ onCreated, intro, submitLabel = '조�
   return (
     <form ref={formRef} className="space-y-4 text-sm leading-relaxed" data-testid="tenant-onboarding" onSubmit={submit}>
       {intro ? intro(who) : (
-        <p className="text-muted-foreground">
-          {who ? `${who}님, ` : ''}아직 속한 조직이 없습니다. 조직을 만들면 관리자로 바로 시작합니다.
-          이미 쓰고 있는 팀이 있다면 관리자에게 초대 링크를 받아 합류하세요.
+        <p className="flex items-center gap-1 text-muted-foreground">
+          {who ? `${who}님, ` : ''}아직 속한 조직이 없습니다.
+          <InfoTip label="팀에 합류하려면">이미 쓰고 있는 팀이 있다면 관리자에게 초대 링크를 받아 합류하세요.</InfoTip>
         </p>
       )}
       <div className="space-y-2">
         <Label htmlFor="org-name">조직 이름</Label>
-        <Input id="org-name" value={name} maxLength={255} required autoComplete="organization"
+        <Input id="org-name" ref={nameRef} value={name} maxLength={255} required autoComplete="organization"
           onChange={(e) => onName(e.target.value)} placeholder="예: 모래상회" />
       </div>
       <div className="space-y-2">

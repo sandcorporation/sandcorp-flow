@@ -16,6 +16,8 @@ import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
 import InfoTip from './InfoTip'
 import { useConfirm } from './ConfirmDialog'
+import ScreenTitle from './ScreenTitle'
+import { SCREEN } from '../lib/screenNames'
 import LoadError from './LoadError'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
@@ -26,8 +28,9 @@ type CreatedInvite = Invite & { url: string }
 const formatExpiry = formatDateTime
 
 // 이름 → 이메일 → sub 끝 6자리 순으로 보여 준다(이름·이메일은 sandcorp-auth에서 받은 캐시다).
-function memberLabel(m: MemberOut): string {
-  return m.name || m.email || `계정 …${m.sub_tail}`
+// 이메일은 관리자에게만 — 팀원 화면에는 이름만(없으면 계정 끝자리, #578).
+function memberLabel(m: MemberOut, showEmail = true): string {
+  return m.name || (showEmail ? m.email : null) || `계정 …${m.sub_tail}`
 }
 
 // 팀원(멤버십) 관리 + 초대 링크(#40, #56). 비밀번호 계정은 없다 — 초대 링크로 sandcorp 계정 로그인하면 팀원이 된다.
@@ -141,6 +144,8 @@ export default function AgentsTab() {
   }
 
   return (
+    <>
+      <ScreenTitle>{SCREEN.agents}</ScreenTitle>
     <div className="max-w-3xl space-y-6">
       {isAdmin && (
         <section ref={inviteRef} className="space-y-3">
@@ -153,11 +158,11 @@ export default function AgentsTab() {
             </select>
             <InfoTip label="팀원·관리자 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
             <Button type="submit" disabled={loading}>초대 링크 만들기</Button>
-            <span className="text-xs text-muted-foreground">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</span>
+            <InfoTip label="유효 기간 안내">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</InfoTip>
           </form>
 
           {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}
-          <p role="status" className="sr-only">{created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다. 한 번만 보이니 지금 복사하세요.` : ''}</p>
+          <p role="status" className="sr-only">{copied ? '초대 링크를 복사했습니다.' : created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다. 한 번만 보이니 지금 복사하세요.` : ''}</p>
           {created && (
             <div ref={cardRef}>
             <Card className="border-primary bg-primary/15 border-l-4">
@@ -190,7 +195,7 @@ export default function AgentsTab() {
                       <Badge variant={i.role === 'admin' ? 'default' : 'secondary'}>{ROLE_LABEL[i.role] ?? i.role}</Badge>
                       <span className="ml-2 text-xs text-muted-foreground">{formatExpiry(i.expires_at)}까지</span>
                     </span>
-                    <Button size="sm" variant="outline" disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
+                    <Button size="sm" variant="outline" aria-label={`${ROLE_LABEL[i.role] ?? i.role} 초대 취소`} disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
                   </li>
                 ))}
               </ul>
@@ -214,8 +219,8 @@ export default function AgentsTab() {
             {members.map(m => (
               <TableRow key={m.id}>
                 <TableCell>
-                  <div className="font-medium">{memberLabel(m)}{m.id === myId && <span className="ml-1 text-xs font-normal text-muted-foreground">(나)</span>}</div>
-                  {m.name && m.email && <div className="text-xs text-muted-foreground">{m.email}</div>}
+                  <div className="font-medium">{memberLabel(m, isAdmin)}{m.id === myId && <span className="ml-1 text-xs font-normal text-muted-foreground">(나)</span>}</div>
+                  {isAdmin && m.name && m.email && <div className="text-xs text-muted-foreground">{m.email}</div>}
                 </TableCell>
                 <TableCell><Badge className="whitespace-nowrap" variant={m.role === 'admin' ? 'default' : 'secondary'}>{ROLE_LABEL[m.role] ?? m.role}</Badge></TableCell>
                 <TableCell><Badge className="whitespace-nowrap" variant={m.is_active ? 'success' : 'secondary'}>{m.is_active ? '활성' : '내보냄'}</Badge></TableCell>
@@ -223,12 +228,12 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m, isAdmin)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
+                        <Button size="sm" variant="destructive" aria-label={`${memberLabel(m, isAdmin)} 내보내기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
                           // 확인은 행 잠금(runRow) 밖에서 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542)
-                          if (await confirm(e.currentTarget, { title: `${memberLabel(m)}님 내보내기`, message: `${memberLabel(m)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void runRow(m.id, () => handleRemove(m))
+                          if (await confirm(e.currentTarget, { title: `${memberLabel(m, isAdmin)}님 내보내기`, message: `${memberLabel(m, isAdmin)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void runRow(m.id, () => handleRemove(m))
                         }}>내보내기</Button>
                         {lastAdmin(m) && <p id={`last-admin-${m.id}`} className="w-full text-xs text-muted-foreground">마지막 관리자라 바꾸거나 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.</p>}
                       </div>
@@ -242,5 +247,6 @@ export default function AgentsTab() {
       </section>
       {dialog}
     </div>
+    </>
   )
 }

@@ -277,7 +277,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
 
         {isClaimed && !canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
         {canSend && <div className="flex gap-2">
-          <Input ref={inputRef} aria-label="손님에게 보낼 답" className="flex-1" value={msg} onChange={handleMsgChange}
+          <Input ref={inputRef} aria-label={many ? `${visitorName}에게 보낼 답` : '손님에게 보낼 답'} className="flex-1" value={msg} onChange={handleMsgChange}
             placeholder="손님에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
           <Button onClick={handleSend} {...busyProps(sending || !msg.trim())}>전송</Button>
         </div>}
@@ -325,7 +325,7 @@ export default function HitlTab() {
   const [flowId, setFlowId] = useState('')
   const [incomingBySession, setIncomingBySession] = useState<Record<string, ChatMsg>>({})
   const [takingOver, setTakingOver] = useState<string | null>(null)
-  // 끝난 대화(서버 목록은 끝남을 알려 주지 않는다): 이 화면에서 끝냈거나 상담 시작이 「끝난 대화」(410)로 거절된 세션.
+  // 끝난 대화: 서버 목록의 `ended_at`(다른 상담원이 끝낸 것 포함, #576)에 더해, 이 화면에서 방금 끝냈거나 상담 시작이 「끝난 대화」(410)로 거절된 세션.
   // 「다른 대화」에서 「끝남」 배지만 달고 상담 시작 단추는 없앤다(#536).
   const [endedSessions, setEndedSessions] = useState<Set<string>>(new Set())
   const markEnded = (sessionId: string) => setEndedSessions(prev => (prev.has(sessionId) ? prev : new Set(prev).add(sessionId)))
@@ -336,6 +336,17 @@ export default function HitlTab() {
   const takingOverRef = useRef(false)
   // 상담 시작이 남에게 앞질러졌을 때 같은 상태 알림(브라우저 alert() 대신, #506).
   const [consoleNotice, setConsoleNotice] = useState('')
+  // 상담 시작이 409·410 으로 끝나면 누른 단추가 그대로이거나(409) 사라진다(410) — 초점은 알림 칸으로(#571). 알림이 그려진 뒤에 옮긴다.
+  const consoleNoticeRef = useRef<HTMLParagraphElement>(null)
+  const noticeFocusBtn = useRef<HTMLElement | null>(null)
+  const [noticeFocusTick, setNoticeFocusTick] = useState(0)
+  const notifyConsole = (text: string, btn: HTMLElement) => { setConsoleNotice(text); noticeFocusBtn.current = btn; setNoticeFocusTick(n => n + 1) }
+  useEffect(() => {
+    const btn = noticeFocusBtn.current
+    if (!btn) return
+    noticeFocusBtn.current = null
+    focusSettled(consoleNoticeRef.current, btn)
+  }, [noticeFocusTick])
   const [historyOpen, setHistoryOpen] = useState<Set<string>>(new Set())
   const esRef = useRef<StreamHandle | null>(null)
   const [streamDown, setStreamDown] = useState(false)
@@ -447,9 +458,12 @@ export default function HitlTab() {
     .sort((a, b) => Date.parse(lastActivityOf(a)) - Date.parse(lastActivityOf(b)))
   visibleIdsRef.current = visibleEsc.map(e => e.id)
   // 다른 대화 = 진행 중 상담이 없는 세션. 활성(SSE) 먼저, 그다음 최근순.
+  // 끝난 대화는 아래로, 나머지는 새 대화가 위로(오래 쌓인 줄에 새 대화가 묻히지 않게, #576).
+  const isEnded = (s: { session_id: string; ended_at?: string | null }) => !!s.ended_at || endedSessions.has(s.session_id)
   const otherSessions = escalationId ? [] : sessions
     .filter(s => !escSessionIds.has(s.session_id))
     .sort((a, b) =>
+      (Number(isEnded(a)) - Number(isEnded(b))) ||
       (Number(activeIds.has(b.session_id)) - Number(activeIds.has(a.session_id))) ||
       b.last_activity.localeCompare(a.last_activity))
 
@@ -469,8 +483,8 @@ export default function HitlTab() {
     try {
       const r = await takeoverSession(sessionId)
       setTakingOver(null)
-      if (r.status === 409) { setConsoleNotice('이미 다른 상담원이 상담 중인 대화입니다.'); focusSettled(btn, btn); return }
-      if (r.status === 410) { markEnded(sessionId); setConsoleNotice('이미 끝난 대화입니다.'); await refresh(); focusSettled(btn, btn); return }
+      if (r.status === 409) { notifyConsole('이미 다른 상담원이 상담 중인 대화입니다.', btn); return }
+      if (r.status === 410) { markEnded(sessionId); await refresh(); notifyConsole('이미 끝난 대화입니다.', btn); return }
       if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
       if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
       await refresh()
@@ -485,7 +499,7 @@ export default function HitlTab() {
       {header}
       {/* 목록을 받은 뒤 다시 받기(새로고침·15초 재조회)가 실패하면 지금 목록이 낡았음을 알린다. */}
       {lists.error && <LoadError className="mb-3" message={lists.error} onRetry={refresh} />}
-      {consoleNotice && <p role="status" className="mb-3 text-sm text-muted-foreground">{consoleNotice}</p>}
+      {consoleNotice && <p ref={consoleNoticeRef} tabIndex={-1} role="status" className="mb-3 text-sm text-muted-foreground focus:outline-none">{consoleNotice}</p>}
 
       {/* ── 진행 중 상담(escalation) ── */}
       {visibleEsc.length === 0 ? (
@@ -513,7 +527,7 @@ export default function HitlTab() {
               {otherSessions.map(s => {
                 const isActive = activeIds.has(s.session_id)
                 const open = historyOpen.has(s.session_id)
-                const ended = endedSessions.has(s.session_id)
+                const ended = isEnded(s)
                 const name = names.get(s.session_id) ?? ''
                 return (
                   <li key={s.session_id} data-visitor-id={s.visitor_id}
@@ -526,6 +540,7 @@ export default function HitlTab() {
                       <span className="min-w-0 max-w-full break-words text-xs text-muted-foreground" data-testid="flow-name">{s.flow_name ?? '—'}</span>
                       <span className="text-xs text-muted-foreground sm:ml-auto">{formatDateTime(s.last_activity)}</span>
                     </div>
+                    {s.first_message && <p className="mt-1 break-words text-xs text-ink" data-testid="first-message">“{s.first_message}”</p>}
                     {/* 단추는 행 끝에 같은 폭으로 모인다 — 390 에서도 행마다 같은 자리다. 이름에 손님이 들어가 단추 목록에서 가른다. */}
                     <div className="mt-1.5 flex justify-end gap-2">
                       <Button size="sm" variant="ghost" className="min-w-24" aria-label={`${open ? '내역 닫기' : '내역 보기'} · ${name}`} onClick={() => toggleHistory(s.session_id)}>

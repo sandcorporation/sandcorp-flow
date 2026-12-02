@@ -43,8 +43,8 @@ trap 'exit 130' INT TERM
 node_run() {
   local cache=(); [ -n "${FLOW_NPM_CACHE:-}" ] && cache=(-v "$FLOW_NPM_CACHE:/root/.npm")
   # macos(bsdtar)는 확장 속성을 ._<파일> 로 끼워 넣어 vitest 가 그것까지 시험 파일로 읽는다 — COPYFILE_DISABLE·._* 제외.
-  # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도 넣는다.
-  extra=(); [ "$1" = admin ] && extra=(widget/src)
+  # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도(정적 html 4개 포함) 넣는다.
+  extra=(); [ "$1" = admin ] && extra=(widget/src widget/index.html widget/landing.html widget/privacy.html widget/terms.html)
   COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
     | docker run -i --rm ${cache[@]+"${cache[@]}"} node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
         && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --prefer-offline --no-audit --no-fund --loglevel=error && $2"

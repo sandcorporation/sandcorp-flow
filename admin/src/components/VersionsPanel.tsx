@@ -11,9 +11,10 @@ import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import LoadError from './LoadError'
+import { koreanDetail } from '@/lib/failure'
 
 /** 왼쪽 아래 「버전 이력」: 저장(note) · 보기 · 배포(또는 배포 요청) · 되돌리기 · 이 흐름의 승인 대기 요청. */
-export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged }: {
+export default function VersionsPanel({ flowId, versions, deployedVersion, pending, requiresApproval, canDeploy, me, testedTurns, viewing, onView, onChanged, deployRequest, onDeployRequest, flush, deployOpener }: {
   flowId: string
   versions: VersionOut[]
   deployedVersion: number | null
@@ -26,6 +27,12 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   onView: (n: number) => void
   /** 동작 뒤 목록을 다시 받는다. 실패하면 거절(reject) 해 패널이 알린다(#473). */
   onChanged: () => void | Promise<unknown>
+  /** 머리의 「배포」 단추가 눌렸다(#577) — 초안을 저장해 새 버전을 만들고 같은 확인창으로 이어 간다. 받으면 `onDeployRequest` 로 거둔다. */
+  deployRequest?: boolean
+  onDeployRequest?: () => void
+  /** 편집 중인 초안 저장이 끝나길 기다린다. */
+  flush?: () => Promise<void>
+  deployOpener?: { current: HTMLElement | null }
 }) {
   const [note, setNote] = useState('')
   // 배포 확인창: 시험 대화가 없었거나(untested) 예제용 가짜 API 를 부르는 단계(demo)가 있으면 눌러서 한 번 더 확인한다(#502).
@@ -64,7 +71,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       if (msg) setInfo(msg)
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
-      setError(body?.detail ?? fail)
+      setError(koreanDetail(body?.detail, fail))
       setBusy(false)
       setFinished((n) => n + 1)
       return
@@ -108,6 +115,30 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     if (untested || demo.length > 0) setConfirming({ version, untested, demo })
     else void deploy(version)
   }
+  // 머리 「배포」: 초안을 저장하고(같으면 새 버전 없이 마지막 버전) 그 버전으로 배포 확인을 연다.
+  useEffect(() => {
+    if (!deployRequest) return
+    onDeployRequest?.()
+    void (async () => {
+      const opener = deployOpener?.current ?? null
+      setBusy(true); setError(''); setInfo('')
+      try {
+        await flush?.()
+        const r = await appsFlowsApiFlowsSaveVersion(flowId, { note: null }) // failure-ok: 아래 catch 가 문구를 보인다
+        const version = (r.data as unknown as { version: { number: number } }).version.number
+        await refresh()
+        setBusy(false)
+        if (version === deployedVersion) { setInfo(`v${version} 이 이미 배포 중입니다. 고친 내용이 없습니다.`); setFinished((n) => n + 1); return }
+        await askDeploy(version, opener ?? document.body)
+      } catch (err) {
+        const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
+        setError(koreanDetail(body?.detail, '배포하지 못했습니다.'))
+        setBusy(false)
+        setFinished((n) => n + 1)
+      }
+    })()
+  }, [deployRequest]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // 취소·Esc 는 확인창을 연 단추로 초점을 돌려놓는다. 단추가 사라졌으면(그 사이 목록이 바뀜) 결과 알림 쪽 규칙이 받는다.
   const cancelConfirm = () => {
     setConfirming(null)
@@ -120,21 +151,23 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
 
   const rb = rollbackState(versions, deployedVersion)
   const rbReason = !canDeploy ? '되돌리기는 관리자만 할 수 있습니다.' : rb.reason
+  // 「앞선 버전이 없다」는 이 버전이 정말 처음이자 마지막일 때만 보인다 — 더 새 버전이 있으면 단추가 꺼진 까닭이 아니라 잡음이다(#574). 툴팁에는 남는다.
+  const rbShown = rb.target === null && deployedVersion !== null && versions.some((v) => v.number > deployedVersion) ? '' : rbReason
 
   return (
     <section ref={rootRef} aria-label="버전 이력" className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h2 className="hmi-label">버전 이력</h2>
         <span title={rbReason}>
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={!canDeploy || rb.disabled} aria-disabled={busy || undefined} aria-describedby={rbReason ? 'rollback-reason' : undefined} onClick={() => { if (!busy) void rollback() }}>
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={!canDeploy || rb.disabled} aria-disabled={busy || undefined} aria-describedby={rbShown ? 'rollback-reason' : undefined} onClick={() => { if (!busy) void rollback() }}>
             <RotateCcw className="h-3.5 w-3.5" />되돌리기
           </Button>
         </span>
       </div>
       {/* 꺼진 이유는 title(마우스 올림)에만 두지 않는다 — 보이는 글이고 단추의 설명이다(#475) */}
-      {rbReason && <p id="rollback-reason" className="text-xs text-muted-foreground">{rbReason}</p>}
+      {rbShown && <p id="rollback-reason" className="text-xs text-muted-foreground">{rbShown}</p>}
       {canDeploy && (
-        <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveVersion() }}>
+        <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); if (!busy) void saveVersion() }}>
           <Input aria-label="버전 메모" value={note} onChange={(e) => setNote(e.target.value)} placeholder="이 버전의 메모(선택)" maxLength={500} />
           <Button type="submit" size="sm" variant="secondary" className="w-full" aria-disabled={busy || undefined}>버전 저장</Button>
         </form>
@@ -166,7 +199,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
                   {v.number === deployedVersion && <span className="hmi-label flex items-center gap-1"><span className="lamp lamp-ok" />배포 중</span>}
                 </div>
                 {v.note && <p className="break-all text-xs text-ink">{v.note}</p>}
-                <p className="break-all text-xs text-muted-foreground">{v.created_by_name ?? '알 수 없음'} · {fmtTime(v.created_at)}</p>
+                <p className="text-xs text-muted-foreground"><span className="break-all">{v.created_by_name ?? '알 수 없음'}</span> · <span className="whitespace-nowrap">{fmtTime(v.created_at)}</span></p>
                 <div className="flex flex-wrap gap-1">
                   <Button type="button" size="sm" variant="outline" className="h-7 px-2" aria-label={`v${v.number} 보기`} onClick={() => onView(v.number)}>
                     <Eye className="h-3.5 w-3.5" />보기

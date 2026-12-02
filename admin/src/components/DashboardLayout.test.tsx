@@ -26,6 +26,15 @@ function renderAt(initial: string) {
   )
 }
 
+describe('DashboardLayout — 탭 제목(#572)', () => {
+  it('화면 이름 · 조직 이름 꼴이고, 메뉴로 옮기면 따라 바뀐다', async () => {
+    renderAt('/tenant/config')
+    expect(document.title).toBe('설정 · 조직')
+    await userEvent.click(screen.getAllByRole('link', { name: '문서' })[0])
+    expect(document.title).toBe('문서 · 조직')
+  })
+})
+
 describe('DashboardLayout — 셸 + 중첩 라우트', () => {
   it('머리에 Flow 아이콘(마크)이 보인다 — 옛 그라데이션 네모가 아니다 (#142)', () => {
     const { container } = renderAt('/tenant/config')

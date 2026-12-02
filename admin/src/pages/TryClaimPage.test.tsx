@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -46,6 +46,15 @@ describe('TryClaimPage — 제목(#496)', () => {
   })
 })
 
+describe('TryClaimPage — 초점(#571)', () => {
+  it('시작 화면은 조직 이름 칸에 초점이 있다', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [] })
+    renderClaim()
+    const name = await screen.findByLabelText('조직 이름')
+    await waitFor(() => expect(name).toHaveFocus())
+  })
+})
+
 describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
   it('Admin 조직이 없으면 이름만 받아 새 조직을 만들고 옮긴 뒤 그 편집기로 간다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [{ tenant_id: 't1', tenant_name: '남의 가게', role: 'member' }] })
@@ -56,7 +65,7 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(screen.queryByRole('radio')).toBeNull() // 고를 기존 테넌트가 없다(Member 뿐)
     await userEvent.click(screen.getByRole('button', { name: '만들고 흐름 옮기기' }))
 
-    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회', '모래-상회')
+    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회', 'morae-sanghoe')
     expect(api.claimTryFlow).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('편집기')).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('/tenant/flows/f9?claimed=1')

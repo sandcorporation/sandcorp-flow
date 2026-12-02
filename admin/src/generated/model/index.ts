@@ -172,6 +172,7 @@ export * from './secretIn';
 export * from './secretOut';
 export * from './selectTenantIn';
 export * from './sessionListItemOut';
+export * from './sessionListItemOutEndedAt';
 export * from './sessionListItemOutFlowId';
 export * from './sessionListItemOutFlowName';
 export * from './sessionMessageOut';

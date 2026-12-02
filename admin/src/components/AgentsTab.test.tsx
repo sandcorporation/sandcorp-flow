@@ -46,13 +46,29 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('초대 목록을 불러오지 못했습니다.')
   })
 
+  it('초대 링크 7일·한 사람 안내는 보이는 글이 아니라 ⓘ 툴팁이다(#574)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    await screen.findByText('bob@example.com')
+    expect(screen.getByRole('button', { name: '유효 기간 안내' })).toHaveAccessibleDescription('링크는 7일 동안, 한 사람만 쓸 수 있습니다.')
+  })
+
+  it('행 단추 이름에 누구 것인지가 들어 있다 — 「<이름> 관리자로 바꾸기」·「<이름> 내보내기」(#573)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    render(<AgentsTab />)
+    await screen.findByText('bob@example.com')
+    expect(screen.getByRole('button', { name: 'bob@example.com 관리자로 바꾸기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'bob@example.com 내보내기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '김관리 팀원으로 바꾸기' })).toBeInTheDocument()
+  })
+
   it('관리자는 팀원을 관리자로 올릴 수 있다', async () => {
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     vi.mocked(api.changeMemberRole).mockResolvedValue({} as any)
     render(<AgentsTab />)
 
     const row = (await screen.findByText('bob@example.com')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: '관리자로' }))
+    await userEvent.click(within(row).getByRole('button', { name: /관리자로 바꾸기$/ }))
     expect(api.changeMemberRole).toHaveBeenCalledWith('a2', 'admin')
   })
 
@@ -66,7 +82,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     render(<AgentsTab />)
 
     const row = (await screen.findByText('김관리')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: '팀원으로' }))
+    await userEvent.click(within(row).getByRole('button', { name: /팀원으로 바꾸기$/ }))
     expect(await screen.findByText(/마지막 관리자는 팀원으로 바꿀 수 없습니다/)).toBeInTheDocument()
   })
 
@@ -77,7 +93,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     render(<AgentsTab />)
 
     const row = (await screen.findByText('김관리')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    await userEvent.click(within(row).getByRole('button', { name: /내보내기$/ }))
     const dialog = await screen.findByRole('alertdialog', { name: '김관리님 내보내기' })
     expect(dialog).toHaveTextContent('김관리님을 이 조직에서 내보낼까요?')
     expect(api.deactivateMember).not.toHaveBeenCalled()
@@ -94,7 +110,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     expect(await screen.findByText('김관리')).toBeInTheDocument()
     expect(screen.getByText('팀원 관리는 관리자만 할 수 있습니다.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '초대 링크 만들기' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '내보내기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /내보내기$/ })).toBeNull()
     expect(api.listInvites).not.toHaveBeenCalled()
   })
 
@@ -118,6 +134,16 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     await userEvent.click(screen.getByRole('button', { name: '복사' }))
     expect(writeText).toHaveBeenCalledWith('http://flow/api/auth/authorize/member?invite=tok')
     expect(await screen.findByRole('button', { name: '복사됨' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('초대 링크를 복사했습니다.') // 낭독기에 결과가 읽힌다(#578)
+  })
+
+  it('팀원 계정에는 팀원 목록의 이메일이 보이지 않는다 — 이름·계정 끝자리만(#578)', async () => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('member')
+    render(<AgentsTab />)
+    expect(await screen.findByText('김관리')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('kim@example.com')
+    expect(document.body.textContent).not.toContain('bob@example.com')
+    expect(screen.getByText('계정 …BBBBBB')).toBeInTheDocument()
   })
 
   it('초대 링크 복사가 거부되면 실패 문구를 보이고 링크 칸을 선택해 둔다', async () => {
@@ -147,7 +173,7 @@ describe('AgentsTab — 팀원(멤버십)·초대 링크 (#40, #56)', () => {
     vi.mocked(api.revokeInvite).mockResolvedValue(undefined)
     render(<AgentsTab />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '초대 취소' }))
+    await userEvent.click(await screen.findByRole('button', { name: /초대 취소$/ }))
     expect(api.revokeInvite).toHaveBeenCalledWith('i9')
     expect(await screen.findByText('대기 중인 초대가 없습니다.')).toBeInTheDocument()
   })
@@ -174,7 +200,7 @@ describe('AgentsTab — 초대 목록 낙관 갱신(#542)', () => {
     await userEvent.click(screen.getByRole('button', { name: '초대 링크 만들기' }))
     await screen.findByRole('textbox', { name: '초대 링크' })
     expect(screen.queryByText('대기 중인 초대가 없습니다.')).toBeNull()
-    expect(screen.getByRole('button', { name: '초대 취소' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /초대 취소$/ })).toBeInTheDocument()
     later.resolve([{ id: 'i1', role: 'member', expires_at: '2026-10-31T00:00:00Z', created_at: '' }])
   })
 })
@@ -197,7 +223,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     const list = await api.listMembers()
     vi.mocked(api.listMembers).mockReturnValue(reload.promise)
 
-    await userEvent.click(within(row).getByRole('button', { name: '관리자로' }))
+    await userEvent.click(within(row).getByRole('button', { name: /관리자로 바꾸기$/ }))
     buttons(row).forEach((b) => expect(b).toBeDisabled())
     buttons(await rowOf('김관리')).forEach((b) => expect(b).toBeEnabled())
 
@@ -216,7 +242,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     render(<AgentsTab />)
     const row = await rowOf('bob@example.com')
 
-    await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    await userEvent.click(within(row).getByRole('button', { name: /내보내기$/ }))
     await confirmRemove()
     buttons(row).forEach((b) => expect(b).toBeDisabled())
 
@@ -230,7 +256,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     vi.mocked(api.revokeInvite).mockReturnValue(deferred<void>().promise)
     render(<AgentsTab />)
 
-    const button = await screen.findByRole('button', { name: '초대 취소' })
+    const button = await screen.findByRole('button', { name: /초대 취소$/ })
     await userEvent.click(button)
     expect(button).toBeDisabled()
   })
@@ -241,7 +267,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     render(<AgentsTab />)
     const row = (await screen.findByText('bob@example.com')).closest('tr')!
     vi.mocked(api.listMembers).mockRejectedValueOnce(new HttpError(500, '/x'))
-    await userEvent.click(within(row).getByRole('button', { name: '관리자로' }))
+    await userEvent.click(within(row).getByRole('button', { name: /관리자로 바꾸기$/ }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('역할은 바꿨습니다')
@@ -258,7 +284,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     render(<AgentsTab />)
     const row = (await screen.findByText('bob@example.com')).closest('tr')!
     vi.mocked(api.listMembers).mockRejectedValueOnce(new Error('Failed to fetch'))
-    await userEvent.click(within(row).getByRole('button', { name: '내보내기' }))
+    await userEvent.click(within(row).getByRole('button', { name: /내보내기$/ }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '내보내기' }))
     expect(await screen.findByText(/내보냈습니다\. 목록은 새로 불러오지 못했습니다/)).toBeInTheDocument()
     expect(screen.queryByText('내보내지 못했습니다.')).toBeNull()
@@ -324,14 +350,14 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     vi.mocked(api.currentAgentRole).mockReturnValue('admin')
     render(<AgentsTab />)
     const row = (await screen.findByText('김관리')).closest('tr')!
-    const demote = within(row).getByRole('button', { name: '팀원으로' })
+    const demote = within(row).getByRole('button', { name: /팀원으로 바꾸기$/ })
     expect(demote).toBeDisabled()
-    expect(within(row).getByRole('button', { name: '내보내기' })).toBeDisabled()
+    expect(within(row).getByRole('button', { name: /내보내기$/ })).toBeDisabled()
     expect(demote).toHaveAccessibleDescription(/마지막 관리자/)
     expect(within(row).getByText(/마지막 관리자라 바꾸거나 내보낼 수 없습니다/)).toBeVisible()
     // 다른 사람 줄은 그대로 켜져 있다
     const other = (await screen.findByText('bob@example.com')).closest('tr')!
-    expect(within(other).getByRole('button', { name: '관리자로' })).toBeEnabled()
+    expect(within(other).getByRole('button', { name: /관리자로 바꾸기$/ })).toBeEnabled()
   })
 
   it('관리자가 둘이면 어느 쪽도 막지 않는다', async () => {
@@ -342,7 +368,7 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     ] as any)
     render(<AgentsTab />)
     const row = (await screen.findByText('김관리')).closest('tr')!
-    expect(within(row).getByRole('button', { name: '팀원으로' })).toBeEnabled()
+    expect(within(row).getByRole('button', { name: /팀원으로 바꾸기$/ })).toBeEnabled()
   })
 
   it('역할을 읽는 동안에는 「관리자만 할 수 있습니다」를 보이지 않고, 팀원이면 보인다(#477)', async () => {

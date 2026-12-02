@@ -67,7 +67,8 @@ describe('문서 업로드 형식·상태 표시', () => {
     // backend/apps/rag/ingesters.py 의 MIME_TO_INGESTER 에 대응하는 확장자
     expect(fileInput().accept.split(',').sort()).toEqual(
       ['.jpeg', '.jpg', '.pdf', '.png', '.txt', '.webp', '.xls', '.xlsx'])
-    expect(screen.getByText(/문서 업로드 \(PDF\/TXT\/이미지\/Excel\)/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '문서 올리기' })).toBeInTheDocument() // 이모지·확장자가 단추 이름에 읽히지 않는다(#575)
+    expect(screen.getByRole('button', { name: '올릴 수 있는 형식' })).toHaveAccessibleDescription('PDF/TXT/이미지/Excel')
   })
 
   it('상태 배지는 한국어 이름이다', async () => {
@@ -81,13 +82,13 @@ describe('문서 업로드 형식·상태 표시', () => {
 })
 
 describe('문서 업로드 키보드 진입(#396)', () => {
-  it('Tab 으로 「문서 업로드」 버튼에 닿고 Enter·Space 로 파일 고르기를 연다', async () => {
+  it('Tab 으로 「문서 올리기」 버튼에 닿고 Enter·Space 로 파일 고르기를 연다', async () => {
     stubServer()
     render(<DocumentsTab />)
     const picker = vi.spyOn(fileInput(), 'click') // 파일 고르기 창은 브라우저 경계
     const user = userEvent.setup()
     await user.tab()
-    expect(screen.getByRole('button', { name: /문서 업로드/ })).toHaveFocus()
+    expect(screen.getByRole('button', { name: /문서 올리기/ })).toHaveFocus()
     await user.keyboard('{Enter}')
     await user.keyboard(' ')
     expect(picker).toHaveBeenCalledTimes(2)
@@ -159,7 +160,7 @@ describe('문서 업로드 — 초점(#475)', () => {
     stubServer()
     await uploadFile()
     await vi.waitFor(() => expect(screen.queryByTestId('upload-modal')).toBeNull())
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: /문서 업로드/ })).toHaveFocus())
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /문서 올리기/ })).toHaveFocus())
   })
 
   it('레이블 수정 단추는 키보드 초점 표시(focus-visible)를 가진다', async () => {
@@ -173,7 +174,7 @@ describe('DocumentsTab — 자기 설명 문구 없음(#498)', () => {
   it('「3초마다 상태 자동 갱신」이 없다', async () => {
     stubServer()
     render(<DocumentsTab />)
-    expect(await screen.findByRole('button', { name: /문서 업로드/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /문서 올리기/ })).toBeInTheDocument()
     expect(screen.queryByText(/3초마다|자동 갱신/)).toBeNull()
   })
 })
@@ -263,7 +264,7 @@ describe('문서 화면 낱말·상태 낭독(#500)', () => {
     state.freshness = 'stale'
     await poll()
     expect(status).toHaveTextContent('d1.txt 사용 가능')
-    expect(status).toHaveTextContent('지식그래프 정리 필요')
+    expect(status).toHaveTextContent('지식 정리 필요')
   })
 
   it('제목(h1)은 「문서」이고, 삭제는 문서 이름이 든 화면 안 확인을 거친다 — 취소하면 삭제 단추로 초점이 돌아온다', async () => {
