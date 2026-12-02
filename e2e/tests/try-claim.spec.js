@@ -139,3 +139,28 @@ test('기존 Admin 조직에 추가: 「기존 조직에 추가」를 골라 그
   await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
   await expect(page.getByTestId('claimed-notice')).toBeVisible()
 })
+
+test('체험에서 시험 대화를 한 뒤 옮기면 머리 「배포」 확인에 「시험 기록 없음」 경고가 없다(#601)', async ({ page, context }) => {
+  await startTry(page, 1600)
+  const aside = page.locator('aside#editor-panel')
+  await aside.getByRole('tab', { name: '시험 대화' }).click()
+  await aside.getByLabel('시험 메시지').fill('안녕하세요')
+  await aside.getByRole('button', { name: '보내기' }).click()
+  await expect(aside.getByRole('region', { name: '시험 대화' }).locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
+  const ticket = await takeOnboardingTicket()
+  await signUpVia(page, () => context.addCookies([
+    { name: 'member_ticket', value: ticket, domain: new URL(ADMIN_URL).hostname, path: '/api/auth/member' },
+  ]))
+  await page.getByLabel('조직 이름').fill(`E2E 시험수 ${Date.now().toString(36)}`)
+  await page.getByRole('button', { name: '만들고 흐름 옮기기' }).click()
+  await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
+  await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
+
+  const head = page.getByRole('button', { name: '배포', exact: true })
+  await head.focus()
+  await page.keyboard.press('Enter')
+  const confirm = page.getByRole('group', { name: '배포 확인' })
+  await expect(confirm).toBeVisible() // 가짜 API 경고는 남는다
+  await expect(confirm).toContainText('가짜 API')
+  await expect(confirm).not.toContainText('시험 대화를 한 기록이 없습니다')
+})

@@ -18,7 +18,6 @@ import LoadError from './LoadError'
 import RemainingFree from './RemainingFree'
 import { focusSettled } from '@/lib/focus'
 import { koreanDetail } from '@/lib/failure'
-import { noteTriedTurns } from '@/lib/triedTurns'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -65,8 +64,6 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
       })
     return () => { alive = false }
   }, [flowId, backend, restoreTry])
-  // 체험은 시험 대화 수를 적어 둔다 — 「이 흐름으로 가입」으로 옮긴 흐름의 배포 확인이 그 수를 이어받는다(#577).
-  useEffect(() => { if (!backend.restoreTraces) noteTriedTurns(turns.length) }, [backend, turns.length])
   const retryRestore = useCallback(() => setRestoreTry((n) => n + 1), [])
 
   const patchLast = (f: (t: TestTurn) => TestTurn) => setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? f(t) : t)))

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
-import { carryTriedTurns } from '@/lib/triedTurns'
 import { LOAD_FAILED, failureMessage, settle } from '@/lib/failure'
 
 const CLAIM_FAILED = '흐름을 옮기지 못했습니다. 연결을 확인하고 다시 시도하세요.'
@@ -45,7 +44,6 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
 
   const moveNow = async (who: string) => {
     const claimed = await claimTryFlow() // failure-ok: 부르는 쪽(afterCreate·addToExisting)이 try 로 받는다
-    carryTriedTurns(claimed.flow_id) // 체험에서 한 시험 대화는 옮긴 흐름의 배포 확인에도 센다(#577)
     onLogin(who)
     nav(`/tenant/flows/${claimed.flow_id}?claimed=1`, { replace: true })
   }

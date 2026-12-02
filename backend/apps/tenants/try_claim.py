@@ -24,7 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.flows import services
-from apps.flows.models import Flow, FlowDraft
+from apps.flows.models import DecisionTrace, Flow, FlowDraft
 from apps.tenants import try_tenant
 from apps.tenants.models import Membership, TrySession
 from apps.tenants.permissions import FLOW_EDIT, has_permission
@@ -84,6 +84,9 @@ def _claim(raw_token: str | None, membership: Membership | None) -> Claimed:
         # 이미 흐름이 있는 조직은 기본 흐름을 바꾸지 않는다. 배포 전이면 공개 주소는 「아직 준비 중」으로 닫힌다(#463).
         is_first_flow = not Flow.objects.filter(tenant_id=membership.tenant_id, archived_at__isnull=True).exists()
         flow = services.create_flow(membership.tenant_id, _free_name(membership.tenant_id, source.name), graph)
+        # 체험에서 한 시험 대화 차례 수를 흐름에 남긴다 — 배포 확인의 「시험 기록 없음」이 기기·브라우저와 무관하게 맞는다(#601)
+        flow.carried_test_turns = DecisionTrace.objects.filter(tenant_id=session.tenant_id, is_test=True).count()
+        flow.save(update_fields=["carried_test_turns", "updated_at"])
         if is_first_flow:
             flow = services.adopt_first_flow_as_default(membership.tenant_id, flow.id)
         try_tenant.delete_try_tenant(session.tenant_id)

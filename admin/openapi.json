@@ -898,6 +898,11 @@
       },
       "FlowOut": {
         "properties": {
+          "carried_test_turns": {
+            "default": 0,
+            "title": "Carried Test Turns",
+            "type": "integer"
+          },
           "deployed_version": {
             "anyOf": [
               {

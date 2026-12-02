@@ -17,7 +17,6 @@ import ClaimedNotice from './ClaimedNotice'
 import FlowEmbedPanel from './FlowEmbedPanel'
 import { DecisionLog, TestChat, useTestSession } from './TestPanel'
 import InfoTip from './InfoTip'
-import { carriedTurns } from '@/lib/triedTurns'
 import { useIsNarrow } from '@/lib/useIsNarrow'
 import { useEmbed } from '@/lib/embed'
 import { turnPath, type TestTurn } from '@/lib/testTrace'
@@ -47,6 +46,7 @@ export default function FlowEditorPage() {
   const [me, setMe] = useState<Me>(null)
   const [name, setName] = useState('')
   const [flowInfo, setFlowInfo] = useState<FlowOut | null>(null) // 임베드 칸(키·켬·기본 흐름)
+  const [carriedTurns, setCarriedTurns] = useState(0) // 체험에서 옮겨 온 시험 차례 — 서버가 세어 남기고 첫 배포가 끝나면 0(#601)
   const [embedOpen, setEmbedOpen] = useState(false)
   const [graph, setGraph] = useState<FlowGraph>(EMPTY)
   const [errors, setErrors] = useState<FlowError[]>([])
@@ -107,6 +107,7 @@ export default function FlowEditorPage() {
     if (stale?.()) return // 더 새 불러오기가 있다 — 늦은 응답이 그 사이 편집을 덮지 않게 버린다(#167)
     setName(d.flow.name)
     setFlowInfo(d.flow)
+    setCarriedTurns(d.flow.carried_test_turns ?? 0)
     const raw = d.draft.graph as unknown as Partial<FlowGraph>
     setGraph({ nodes: raw.nodes ?? [], edges: raw.edges ?? [] })
     setErrors(d.draft.errors as FlowError[])
@@ -118,6 +119,7 @@ export default function FlowEditorPage() {
   /** 버전·배포 상태만 다시 받는다(초안 그래프는 건드리지 않는다 — 줄 선 저장과 부딪히지 않게). */
   const reloadMeta = useCallback(async () => {
     const d = await backend.loadFlow(id) // failure-ok: 부르는 쪽이 .catch 로 받는다
+    setCarriedTurns(d.flow.carried_test_turns ?? 0)
     setVersions(d.versions)
     setDeployedVersion(d.flow.deployed_version ?? null)
     setPendingRequest(d.pending_request ?? null)
@@ -202,7 +204,7 @@ export default function FlowEditorPage() {
   const versionsBody = backend.versionsPanel ? (
     <VersionsPanel
       flowId={id} versions={versions} deployedVersion={deployedVersion} pending={pendingRequest}
-      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns(id)}
+      requiresApproval={requiresApproval} canDeploy={isAdmin} me={me} testedTurns={testSession.turns.length + carriedTurns}
       deployRequest={deployWanted} onDeployRequest={() => setDeployWanted(false)} flush={() => queue.current} deployOpener={deployOpener}
       viewing={viewing?.number ?? null} onView={(n) => { viewVersion(n); setSheet(null) }}
       onChanged={() => { loadAccount(); return reloadMeta() }} // 거절되면 패널이 「처리는 됐지만 목록을 못 불러왔어요」로 알린다(#473)

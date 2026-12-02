@@ -394,3 +394,48 @@ def test_first_claimed_flow_becomes_default_through_the_locked_service_and_clear
     assert r.status_code == 201, r.content
     assert [f.is_public for f in _flows(tenant.id)] == [True]
     assert not _redis().exists(key)
+
+
+# ── 시험 대화 차례 수를 서버가 세어 옮긴다(#601) ─────────────────────────────
+
+
+def _record_test_turns(started: dict, n: int) -> None:
+    """체험 편집기의 시험 대화 n 차례가 남긴 판단 기록(시험 세션·판단 기록 행)을 만든다."""
+    from apps.chat.models import ChatSession
+    from apps.flows.models import DecisionTrace
+    from apps.tenants.models import TrySession
+
+    tenant_id = TrySession.objects.get(flow_id=started["flow_id"]).tenant_id
+    session = ChatSession.objects.create(tenant_id=tenant_id, visitor_id="flow-test:x", is_test=True)
+    for _ in range(n):
+        DecisionTrace.objects.create(tenant_id=tenant_id, session=session, is_test=True)
+
+
+@pytest.mark.django_db
+def test_claim_carries_the_tried_turn_count_onto_the_flow_until_first_deploy() -> None:
+    from apps.flows import services
+
+    tenant, token = _admin()
+    browser = Client()
+    started = _try(browser)
+    _record_test_turns(started, 3)
+    # 브라우저가 달라도(저장소가 없어도) 서버가 센 수가 흐름에 남는다
+    body = _claim(browser, token).json()
+    out = Client().get(f"/api/tenant/flows/{body['flow_id']}/", headers={"Authorization": f"Bearer {token}"}).json()
+    assert out["flow"]["carried_test_turns"] == 3
+
+    # 첫 배포가 끝나면 0 — 그 뒤 고친 흐름은 다시 시험 확인을 받는다
+    version = services.save_version(tenant.id, body["flow_id"], note="").version
+    services.deploy_version(tenant.id, body["flow_id"], version.number)
+    out = Client().get(f"/api/tenant/flows/{body['flow_id']}/", headers={"Authorization": f"Bearer {token}"}).json()
+    assert out["flow"]["carried_test_turns"] == 0
+
+
+@pytest.mark.django_db
+def test_claim_without_any_tried_turn_carries_zero() -> None:
+    tenant, token = _admin()
+    browser = Client()
+    started = _try(browser)
+    body = _claim(browser, token).json()
+    out = Client().get(f"/api/tenant/flows/{body['flow_id']}/", headers={"Authorization": f"Bearer {token}"}).json()
+    assert out["flow"]["carried_test_turns"] == 0

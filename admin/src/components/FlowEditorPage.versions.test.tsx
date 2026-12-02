@@ -200,16 +200,24 @@ describe('배포·되돌리기', () => {
     expect(posts(fake, '/versions/')).toHaveLength(1)
   })
 
-  it('체험에서 가져온 시험 대화가 있으면 배포 확인이 「시험 대화를 한 기록이 없습니다」라고 하지 않는다(#577)', async () => {
-    window.localStorage.setItem('flow-claimed-tested-turns:f1', '3')
-    try {
-      fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
-      renderEditor()
-      const p = await panel()
-      await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
-      await waitFor(() => expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull())
-      expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull() // 확인할 것이 없어 바로 배포된다
-    } finally { window.localStorage.removeItem('flow-claimed-tested-turns:f1') }
+  it('체험에서 옮겨 온 시험 대화가 서버에 있으면 배포 확인이 「시험 대화를 한 기록이 없습니다」라고 하지 않는다(#601)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, carriedTestTurns: 3 })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    await waitFor(() => expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull())
+    expect(p.queryByRole('group', { name: '배포 확인' })).toBeNull() // 확인할 것이 없어 바로 배포된다
+  })
+
+  it('옮겨 온 시험 수는 첫 배포까지만 센다 — 배포가 끝난 뒤 다음 배포는 다시 시험 기록을 확인한다(#601)', async () => {
+    const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1, carriedTestTurns: 3 })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
+    await waitFor(() => expect(within(p.getAllByRole('listitem')[0]).getByText('배포 중')).toBeTruthy())
+    await userEvent.click(await p.findByRole('button', { name: 'v1 배포' }))
+    expect(await p.findByText(/이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
   })
 
   it('확인에서 취소하면 배포하지 않는다', async () => {
