@@ -598,6 +598,8 @@ export default function ConfigTab() {
             ) : (
               <p className={hint}>Slug 변경은 Admin만 할 수 있습니다.</p>
             )}
+            {/* 배포 전 흐름은 플랫폼 기본 흐름으로 답하지 않는다(#463) — 위젯이 닫히는 조건을 설정 화면에서 알린다 */}
+            <p className={hint} data-testid="widget-not-ready-note">배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고 입력도 막혀요. 공개 주소가 띄우는 기본 흐름도 배포해야 손님이 대화할 수 있습니다.</p>
             <EmbedGuideCard origin={window.location.origin} slug={slug} isAdmin={isAdmin} flows={flows}
               embedOrigins={config.embed_origins ?? []}
               onSaveOrigins={async (origins) => {

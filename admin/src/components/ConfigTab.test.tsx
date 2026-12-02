@@ -621,3 +621,11 @@ describe('ConfigTab — 접근성 이름·저장 알림 (#397)', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('설정을 저장했습니다.'))
   })
 })
+
+describe('ConfigTab — 공개 주소 안내(#463)', () => {
+  it('배포한 버전이 없는 흐름은 위젯에서 「아직 준비 중입니다」로 닫힌다고 알린다', async () => {
+    mockConfig({ slug: 'myshop' })
+    renderConfig('security')
+    expect(await screen.findByTestId('widget-not-ready-note')).toHaveTextContent('배포한 버전이 없는 흐름은 손님 위젯에서 「아직 준비 중입니다」로 닫히고')
+  })
+})
