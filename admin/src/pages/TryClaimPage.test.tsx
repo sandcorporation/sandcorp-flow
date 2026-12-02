@@ -129,6 +129,17 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(alert.textContent).not.toMatch(/Failed to fetch|HTTP \d{3}/)
   })
 
+  it('이름이 같은 조직 둘이 서로 다른 표시로 구분된다(#478)', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [
+      { tenant_id: 'aaaaaaaa-1111', tenant_name: '모래상회', tenant_slug: 'sand-a', role: 'admin' },
+      { tenant_id: 'bbbbbbbb-2222', tenant_name: '모래상회', tenant_slug: null, role: 'admin' },
+    ] })
+    renderClaim()
+    await userEvent.click(await screen.findByLabelText('기존 테넌트에 추가'))
+    expect(screen.getByText('/sand-a')).toBeInTheDocument()
+    expect(screen.getByText('#bbbbbbbb')).toBeInTheDocument()
+  })
+
   it('옮기기가 거절되면 서버 문구를 보인다', async () => {
     vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [{ tenant_id: 't1', tenant_name: '내 가게', role: 'admin' }] })
     vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 'a' })

@@ -100,7 +100,7 @@ describe('방문 즉시 편집기 — 첫 쓰기에 세션', () => {
   it('첫 노드 설정 변경이 세션을 한 번 만들고, 고친 지역 그래프를 그 POST 에 실어 보낸다(연산 PATCH 없음)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderAt('/try?template=home')
-    expect(await screen.findByText('첫 저장 때 체험이 시작돼요')).toBeInTheDocument() // 세션 전 머리줄 — 「초안 저장됨」이 아니다
+    expect(await screen.findByText('처음 고치면 체험이 시작돼요')).toBeInTheDocument() // 세션 전 머리줄 — 「초안 저장됨」이 아니다
     expect(screen.queryByText('초안 저장됨')).toBeNull()
     await rename('답변', '새 답변')
     await waitFor(() => expect(posts(fake)).toHaveLength(1))

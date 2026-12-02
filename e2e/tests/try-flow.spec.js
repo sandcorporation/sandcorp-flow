@@ -50,7 +50,7 @@ test('/try?template=home → 곧바로 편집기(세션 없음) → 노드 설�
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /고쳐 보기/ })).toHaveCount(0)
   expect(await sessionNow()).toBeNull()
-  await expect(page.getByText('첫 저장 때 체험이 시작돼요')).toBeVisible()
+  await expect(page.getByText('처음 고치면 체험이 시작돼요')).toBeVisible()
   await expect(page.getByText('버전 이력')).toHaveCount(0)
   expect(statuses.filter((s) => s >= 400)).toEqual([]) // 무세션 편집기는 401 try_no_session 을 받지 않는다
   await shot(page, 'try-lazy-1600')

@@ -108,7 +108,7 @@ describe('배포·되돌리기', () => {
     const p = await panel()
     await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
     expect(posts(fake, '/deploy/')).toHaveLength(0)
-    expect(p.getByText(/시험 대화 없이/)).toBeTruthy()
+    expect(p.getByText(/v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다/)).toBeTruthy()
     await userEvent.click(p.getByRole('button', { name: '그래도 배포' }))
     await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
     expect(posts(fake, '/deploy/')[0].body).toEqual({ version: 2 })
@@ -122,7 +122,7 @@ describe('배포·되돌리기', () => {
     await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
     await userEvent.click(p.getByRole('button', { name: '취소' }))
     expect(posts(fake, '/deploy/')).toHaveLength(0)
-    expect(p.queryByText(/시험 대화 없이/)).toBeNull()
+    expect(p.queryByText(/시험 대화를 한 기록이 없습니다/)).toBeNull()
   })
 
   it('되돌리기는 한 번 눌러 바로 앞 버전으로 간다', async () => {

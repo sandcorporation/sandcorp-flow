@@ -276,7 +276,7 @@ export function lazyTryBackend(template: string, hooks: LazyTryHooks = {}): Lazy
       const id = await ensureSession()
       try { await streamTestTurn(id, message, sessionId, onEvent, undefined, '/api/try') } catch (e) { if (sessionGone(e)) expire(); throw e }
     },
-    savedLabel: () => (flowId ? null : '첫 저장 때 체험이 시작돼요'),
+    savedLabel: () => (flowId ? null : '처음 고치면 체험이 시작돼요'),
     keepsEditsOnFailure: () => !flowId,
   }
 }

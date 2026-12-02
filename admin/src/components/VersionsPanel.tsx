@@ -103,7 +103,9 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       {canDeploy && (
         <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void saveVersion() }}>
           <Input aria-label="버전 메모" value={note} onChange={(e) => setNote(e.target.value)} placeholder="이 버전의 메모(선택)" maxLength={500} />
-          <Button type="submit" size="sm" variant="secondary" className="w-full" disabled={busy}>버전 저장</Button>
+          <Button type="submit" size="sm" variant="secondary" className="w-full" disabled={busy} aria-describedby={versions.length === 0 ? 'save-version-hint' : undefined}>버전 저장</Button>
+          {/* 배포 단추는 저장한 버전마다 생긴다 — 첫 버전을 저장하기 전에는 보이지 않으니 길을 저장 단추 곁에 둔다(#478) */}
+          {versions.length === 0 && <p id="save-version-hint" className="text-xs text-muted-foreground">시험한 초안을 「버전 저장」하면 그 버전을 배포할 수 있습니다.</p>}
         </form>
       )}
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-xs text-destructive">{error}</p>}
@@ -113,7 +115,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       {pending && <DeployRequestCard request={pending} canApprove={canDeploy} me={me} onDecided={onChanged} />}
       {confirming !== null && (
         <div role="group" aria-label="배포 확인" className="space-y-1.5 border border-alarm bg-raised p-2 text-sm">
-          <p>시험 대화 없이 v{confirming}을(를) {requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '요청' : '배포'}합니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
+          <p>v{confirming} {requiresApproval === null ? '배포 또는 요청' : requiresApproval ? '배포 요청' : '배포'} — 이 편집기에서 시험 대화를 한 기록이 없습니다. 시험해 보지 않은 흐름이 방문자 대화에 적용될 수 있습니다.</p>
           <div className="flex flex-wrap gap-1.5">
             <Button type="button" size="sm" disabled={busy} onClick={() => deploy(confirming)}>{requiresApproval === null ? '그래도 배포 또는 요청' : requiresApproval ? '그래도 배포 요청' : '그래도 배포'}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(null)}>취소</Button>
@@ -121,7 +123,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
         </div>
       )}
       {versions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">아직 저장한 버전이 없습니다. 시험한 초안을 「버전 저장」하면 배포할 수 있습니다.</p>
+        <p className="text-xs text-muted-foreground">아직 저장한 버전이 없습니다.</p>
       ) : (
         <ul className="space-y-1.5">
           {[...versions].sort((a, b) => b.number - a.number).map((v) => {

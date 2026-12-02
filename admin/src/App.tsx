@@ -26,6 +26,7 @@ import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh } from './auth'
 import { setRole, reloadRole } from './roleStore'
 import { SESSION_ENDED } from './mutator'
+import { tenantMark } from './lib/tenantMark'
 import JoinedNotice from './components/JoinedNotice'
 import { failureMessage, settle } from './lib/failure'
 import LogoutFailedNotice from './components/LogoutFailedNotice'
@@ -63,6 +64,7 @@ export default function App() {
   const [agentUsername, setAgentUsername] = useState(() => localStorage.getItem('agent_username'))
   const [tenantName, setTenantName] = useState<string | null>(null)
   const [myRole, setMyRole] = useState<string | null>(null)
+  const [tenantId, setTenantId] = useState<string | null>(null)
   const endAgentSessionRef = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -96,6 +98,7 @@ export default function App() {
       .then((me) => {
         setTenantName(me.tenant_name)
         setMyRole(me.role)
+        setTenantId(me.tenant_id)
         if (me.role === 'admin' || me.role === 'member') setRole(me.role)
         const who = me.name || me.email
         if (who) { localStorage.setItem('agent_username', who); setAgentUsername(who) }
@@ -138,6 +141,7 @@ export default function App() {
     setAgentUsername(null)
     setTenantName(null)
     setMyRole(null)
+    setTenantId(null)
   }
   endAgentSessionRef.current = endAgentSession
   // 조직 바꾸기: 이 세션을 닫고 고객 진입으로 다시 간다. sandcorp 계정 세션이 살아 있어 곧장 조직 선택으로 돌아온다.
@@ -179,7 +183,7 @@ export default function App() {
   const tenantEl = agentBooting
     ? <div aria-busy="true" />
     : agentAuthed
-      ? <DashboardLayout brand={tenantName ?? '내 조직'} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
+      ? <DashboardLayout brand={tenantName ?? '내 조직'} brandMark={tenantId ? tenantMark(tenantId) : undefined} navItems={tenantNav} user={agentUsername} accountHref={ACCOUNT_URL} onSwitch={handleTenantSwitch} onLogout={handleTenantLogout} onLogoutAll={handleTenantLogoutAll} banner={<>{joined && tenantName && myRole && <JoinedNotice tenantName={tenantName} role={myRole} onClose={() => setJoined(false)} />}<TrialBanner /></>} alert={agentAlert} />
       : <>{agentLogoutLeft && <LogoutFailedNotice message={LOGOUT_FAILED_LEFT} onRetry={retryAgentLogout} />}{sessionEnded === 'agent' && <SessionEndedNotice />}<TenantLogin onLogin={handleTenantLogin} /></>
 
   return (
