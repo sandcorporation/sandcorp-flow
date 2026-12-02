@@ -398,8 +398,11 @@ async function escalationAction(call: () => Promise<{ status: number }>): Promis
   const r = await settle(call)
   return { status: r.status, ok: r.ok }
 }
-export async function sendEscalationMessage(escalationId: string, content: string) {
-  return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))
+/** 보낸 말의 id(`messageId`)도 돌려준다 — 대화 재조회와 id 로 합친다(#507). */
+export async function sendEscalationMessage(escalationId: string, content: string): Promise<{ status: number; ok: boolean; messageId?: string }> {
+  const r = await settle(() => appsEscalationApiSendMessage(escalationId, { content }))
+  const body = r.ok ? (r.value as { data?: { message_id?: string } }).data : undefined
+  return { status: r.status, ok: r.ok, messageId: body?.message_id || undefined }
 }
 export async function resolveEscalation(escalationId: string) {
   return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))

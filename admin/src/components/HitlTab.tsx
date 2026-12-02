@@ -45,10 +45,16 @@ type ChatMsg = { id?: string; role: string; content: string; created_at?: string
 let nextLocalId = 0
 const newLocalId = () => ++nextLocalId
 
-/** 서버 대화에 화면이 받아 둔 말(SSE 로 온 방문자 말·내가 보낸 말)을 합친다. 서버가 이미 같은 말을 갖고 있으면(role·내용이 같은 것 하나당 하나) 중복으로 보지 않는다. */
+/**
+ * 서버 대화에 화면이 받아 둔 말(SSE 로 온 방문자 말·내가 보낸 말)을 합친다(#507).
+ * 받아 둔 말에 메시지 id 가 있으면 id 로만 짝짓는다 — 같은 문장을 다시 보내도 새 말이다. id 가 없는 옛 이벤트만
+ * 서버가 같은 말을 이미 갖고 있으면(role·내용이 같은 것 하나당 하나) 중복으로 본다.
+ */
 export function mergeMessages(server: ChatMsg[], local: ChatMsg[]): ChatMsg[] {
   const used = new Set<number>()
+  const serverIds = new Set(server.map(s => s.id).filter(Boolean))
   const extra = local.filter(l => {
+    if (l.id) return !serverIds.has(l.id)
     const i = server.findIndex((s, idx) => !used.has(idx) && s.role === l.role && s.content === l.content)
     if (i < 0) return true
     used.add(i)
@@ -130,7 +136,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   }, [esc.id])
   // 서버에서 받은 대화 + 화면이 따로 받아 둔 말. 재조회 응답이 늦게 와도 받아 둔 말이 사라지지 않는다(#418).
   const [local, setLocal] = useState<ChatMsg[]>([])
-  const addLocal = (m: ChatMsg) => setLocal(prev => (m.localId !== undefined && prev.some(p => p.localId === m.localId) ? prev : [...prev, m]))
+  const addLocal = (m: ChatMsg) => setLocal(prev => (prev.some(p => (m.localId !== undefined && p.localId === m.localId) || (!!m.id && p.id === m.id)) ? prev : [...prev, m]))
   const messages = useMemo(() => mergeMessages(history.data ?? [], local), [history.data, local])
   // 재연결·15초 재조회 때 서버의 대화로 다시 채운다(#414). 처음 그릴 때는 위 useLoad 가 받는다.
   const reloadHistory = history.reload
@@ -191,7 +197,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
       onUpdate()
       return
     }
-    addLocal({ role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
+    addLocal({ id: res.messageId, role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
   }
 
   // 끝내기·넘기기로 카드가 사라지면 초점이 갈 곳이 없다 — 부모가 다음 카드·제목으로 옮긴다(#504). 실패하면 누른 단추로.
@@ -344,7 +350,7 @@ export default function HitlTab() {
     const reconcile = setInterval(resync, 15000)
     esRef.current = openEscalationStream((event) => {
       if (event.type === 'visitor_message') {
-        const msg: ChatMsg = { role: 'user', content: event.content, created_at: new Date().toISOString(), localId: newLocalId() }
+        const msg: ChatMsg = { id: event.message_id || undefined, role: 'user', content: event.content, created_at: new Date().toISOString(), localId: newLocalId() }
         setIncomingBySession(prev => ({ ...prev, [event.session_id]: msg }))
       } else if (event.type === 'session_connected') {
         setActive(event.session_id, true)
