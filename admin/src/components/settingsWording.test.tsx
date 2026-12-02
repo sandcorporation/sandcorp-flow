@@ -53,7 +53,7 @@ describe('설정 화면 낱말(#499)', () => {
     renderConfig('security')
     expect(await screen.findByLabelText('조직 공개 주소')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '공개 주소 저장' })).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: '방문자 신원 확인 요구' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '손님 신원 확인 요구' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'API 키 재발급' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '주소 복사' })).toBeInTheDocument()
   })
@@ -65,7 +65,7 @@ describe('설정 화면 낱말(#499)', () => {
     expect(await screen.findByLabelText('OpenAI API 키')).toBeInTheDocument()
     expect(screen.getAllByText(/이미지 글자 읽기/).length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: '▸ 고급 설정 (공급자 상세)' }))
-    expect(screen.getByLabelText('LLM 공급자 유형')).toBeInTheDocument()
+    expect(screen.getByLabelText('대화 모델 공급자 유형')).toBeInTheDocument()
     expect(screen.getByLabelText('이미지 글자 읽기 공급자 유형')).toBeInTheDocument()
   })
 
@@ -93,5 +93,42 @@ describe('「설정 > …」 안내는 있는 탭 이름을 가리킨다(#499)',
     expect(target).toBeTruthy()
     renderConfig('general')
     expect(await screen.findByRole('tab', { name: target! })).toBeInTheDocument()
+  })
+})
+
+describe('설정 화면 설명 문장·툴팁(#540)', () => {
+  const GONE = [
+    '위젯 상단에 보일 가게/서비스 이름이에요', '위젯이 열릴 때 손님에게 보여줄 첫인사예요', '사람 상담원으로 전환됐을 때 손님에게 보일 이름이에요',
+    '켜면 봇이 아래', '손님이 접속하는 공개 챗봇 주소의 일부예요', 'OpenAI API 키 하나면 챗', '서버 연동용 비밀 키예요', '시간을 어느 지역 기준으로 볼지예요',
+  ]
+  it.each(['general', 'ai', 'handoff', 'security'])('%s 탭에 칸마다 달던 자기 설명 문장이 없다', async (section) => {
+    const { container } = renderConfig(section)
+    await screen.findByRole('tabpanel')
+    await screen.findByText('저장')
+    if (section === 'ai') await userEvent.click(screen.getByRole('button', { name: /고급 설정/ }))
+    for (const g of GONE) expect(container.textContent).not.toContain(g)
+    expect(container.textContent).not.toMatch(/stream_options|LLM|Embedding|타임존|웹훅|dev:|vision|Custom|읽기이|박아둔/)
+  })
+
+  it('필요한 한마디는 ⓘ 단추에 있다 — 초점을 받고 설명으로 읽힌다(title 이 아니다)', async () => {
+    renderConfig('security')
+    const tip = await screen.findByRole('button', { name: '신원 확인 안내' })
+    expect(tip).toHaveAccessibleDescription(/내 서버가 만든 확인 값/)
+    expect(tip.closest('[title]')).toBeNull()
+    tip.focus()
+    expect(tip).toHaveFocus()
+  })
+
+  it('AI 모델 탭 첫 화면에 「AI 모델 키란?」 안내가 있고 어디서 받는지 알려 준다', async () => {
+    renderConfig('ai')
+    const tip = await screen.findByRole('button', { name: 'AI 모델 키란?' })
+    expect(tip).toHaveAccessibleDescription(/OpenAI·Claude 같은 AI 서비스.*API 키/)
+  })
+
+  it('탭 이름은 「사람 상담 넘김」, 칸 이름은 「시간대」다', async () => {
+    renderConfig('handoff')
+    expect(await screen.findByRole('tab', { name: '사람 상담 넘김' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('시간대')).toBeInTheDocument()
+    expect(screen.getByText('알림 주소 종류')).toBeInTheDocument()
   })
 })

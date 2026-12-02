@@ -283,11 +283,7 @@ export async function updateTenantSlug(slug: string) {
   }
 }
 export async function resetTenantKey() {
-  try {
-    return (await appsTenantsApiResetTenantKey()).data
-  } catch (e) {
-    throw new Error('재발급 실패')
-  }
+  return (await appsTenantsApiResetTenantKey()).data // 실패 문구는 부르는 쪽이 정한다(로그인 만료·권한 없음은 그대로, 그 밖은 일반 문구, #540)
 }
 
 // provider의 사용가능 모델 목록을 폼 현재 값으로 조회한다(어드민 "모델 불러오기").

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import PricingSection from './PricingSection'
 import SecretsSection from './SecretsSection'
 import AuditSection from './AuditSection'
+import InfoTip from './InfoTip'
 import EmbedGuideCard from './EmbedGuideCard'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { HttpError } from '../mutator'
@@ -44,7 +45,7 @@ const WEBHOOK_TYPES = [
 const SECTIONS: { id: string; label: string; tip?: string }[] = [
   { id: 'general', label: '일반' },
   { id: 'ai', label: 'AI 모델', tip: '모르면 담당 개발자와 함께 설정하세요' },
-  { id: 'handoff', label: '상담 전환' },
+  { id: 'handoff', label: '사람 상담 넘김' },
   { id: 'deploy', label: '배포' },
   { id: 'security', label: '공개 주소·보안' },
   { id: 'secrets', label: '비밀·허용 도메인' },
@@ -117,13 +118,13 @@ export default function ConfigTab() {
     setLlmModelError('')
     try {
       setLlmModels(await fetchProviderModels('llm', config.llm_provider_type, config.llm_base_url, config.llm_api_key, config.model_id))
-    } catch { setLlmModelError('LLM 모델 조회 실패 — 접속 주소 / API 키를 확인하세요') }
+    } catch { setLlmModelError('대화 모델 목록을 불러오지 못했습니다 — 접속 주소와 API 키를 확인하세요') }
   }
   const loadEmbedModels = async () => {
     setEmbedModelError('')
     try {
       setEmbedModels(await fetchProviderModels('embed', config.embed_provider_type, config.embed_base_url, config.embed_api_key, config.embed_model))
-    } catch { setEmbedModelError('Embedding 모델 조회 실패 — 접속 주소 / API 키를 확인하세요') }
+    } catch { setEmbedModelError('문서 색인 모델 목록을 불러오지 못했습니다 — 접속 주소와 API 키를 확인하세요') }
   }
   const loadOcrModels = async () => {
     setOcrModelError('')
@@ -131,7 +132,7 @@ export default function ConfigTab() {
       setOcrModels(await fetchProviderModels('ocr', config.ocr_provider_type, config.ocr_base_url, config.ocr_api_key, config.ocr_model))
     } catch { setOcrModelError('이미지 글자 읽기 모델 조회 실패 — 접속 주소 / API 키를 확인하세요') }
   }
-  // OpenAI 키 1개로 3종(LLM·Embedding·OCR)을 기본값으로 한 번에 설정한다(한방).
+  // OpenAI 키 1개로 3종(대화·문서 색인·이미지 글자 읽기)을 기본값으로 한 번에 설정한다(한방).
   const handleQuickSetup = async () => {
     if (oneShotBusy) return // 처리 중 단추는 disabled 가 아니라 aria-disabled — 초점이 body 로 빠지지 않게(#495)
     setOneShotError(''); setOneShotBusy(true)
@@ -171,9 +172,9 @@ export default function ConfigTab() {
 
   const handleSave = async () => {
     setSaveError(''); setScopeError('')
-    // 주제범위 제어를 켜려면 응대 범위가 있어야 한다(빈 채로 켜면 백엔드가 400으로 막는다 — 미리 안내).
+    // 주제 범위 제어를 켜려면 응대 범위가 있어야 한다(빈 채로 켜면 백엔드가 400으로 막는다 — 미리 안내).
     if (config.topic_scope_enabled && !(config.scope_description || '').trim()) {
-      setScopeError('주제범위 제어를 켜려면 응대 범위를 입력하세요.')
+      setScopeError('주제 범위 제어를 켜려면 응대 범위를 입력하세요.')
       return
     }
     try {
@@ -194,7 +195,7 @@ export default function ConfigTab() {
       setNewKey(data.new_tenant_key)
       setKeyCopyFailed(false)
       setResetConfirm(false)
-    } catch (e) { setResetError(`재발급에 실패했습니다. ${failureMessage(e, ACTION_FAILED)}`); setResetConfirm(false) }
+    } catch (e) { setResetError(failureMessage(e, '재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')); setResetConfirm(false) }
   }
 
   const copyNewKey = async (key: string) => {
@@ -213,7 +214,7 @@ export default function ConfigTab() {
   const allSameProvider = !isUnset && llmType === (config.embed_provider_type || '') && llmType === (config.ocr_provider_type || '')
   const isMixedProvider = !isUnset && !allSameProvider
   const providerAdvancedOpen = isMixedProvider || showProviderAdvanced
-  const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: 'Custom' } as Record<string, string>)[t] || '기본'
+  const providerLabel = (t: string) => ({ openai: 'OpenAI', anthropic: 'Claude', custom: '직접 연결' } as Record<string, string>)[t] || '기본'
 
   return (
     <div className="max-w-3xl">
@@ -237,37 +238,33 @@ export default function ConfigTab() {
             <Input aria-label="브랜드 텍스트" value={config.brand_name || ''}
               onChange={e => setConfig(c => ({ ...c, brand_name: e.target.value }))}
               placeholder="위젯 헤더 상단에 표시 (비우면 상태 텍스트만)" />
-            <p className={hint}>위젯 상단에 보일 가게/서비스 이름이에요.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="welcome-message">환영 메시지</Label>
             <Textarea id="welcome-message" value={config.welcome_message}
               onChange={e => setConfig(c => ({ ...c, welcome_message: e.target.value }))}
               placeholder="위젯이 열릴 때 방문자에게 표시될 메시지 (비워두면 표시 안 함)" />
-            <p className={hint}>위젯이 열릴 때 손님에게 보여줄 첫인사예요.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="system-prompt">기본 지시문</Label>
             <Textarea id="system-prompt" data-testid="system-prompt-input" className="min-h-[200px] font-mono text-xs"
               value={config.system_prompt} onChange={e => setConfig(c => ({ ...c, system_prompt: e.target.value }))} />
-            <p className={hint}>봇의 성격·말투·역할을 정하는 지시문이에요. 예: "친절한 쇼핑몰 상담원처럼 존댓말로 답하라."</p>
+            <InfoTip label="기본 지시문 예시">예: "친절한 쇼핑몰 상담원처럼 존댓말로 답하라."</InfoTip>
           </div>
           <div className="space-y-2">
             <Label htmlFor="agent-display-name">상담원 표시 이름</Label>
             <Input id="agent-display-name" value={config.agent_display_name}
               onChange={e => setConfig(c => ({ ...c, agent_display_name: e.target.value }))} placeholder="상담원" />
-            <p className={hint}>사람 상담원으로 전환됐을 때 손님에게 보일 이름이에요.</p>
           </div>
 
           {/* ── 주제범위 제어 ── */}
           <div className="space-y-2 border-t border-border pt-6">
             <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제범위 제어"
+              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="주제 범위 제어"
                 checked={!!config.topic_scope_enabled}
                 onChange={e => setConfig(c => ({ ...c, topic_scope_enabled: e.target.checked }))} />
-              주제범위 제어 (응대 범위 밖 질문 거절)
+              주제 범위 제어 (응대 범위 밖 질문 거절)
             </label>
-            <p className={hint}>켜면 봇이 아래 "응대 범위" 밖 질문(예: 일반 상식)을 정중히 거절해요. 끄면 무엇이든 답합니다.</p>
             {config.topic_scope_enabled && (
               <div className="space-y-4 border-l-2 border-border pl-3 pt-2">
                 <div className="space-y-2">
@@ -275,7 +272,6 @@ export default function ConfigTab() {
                   <Textarea aria-label="응대 범위" value={config.scope_description || ''}
                     onChange={e => setConfig(c => ({ ...c, scope_description: e.target.value }))}
                     placeholder="예: 주문·배송·반품·상품 문의" />
-                  <p className={hint}>봇이 답해도 되는 주제예요. 이 범위 밖 질문은 거절합니다. (켜려면 필수)</p>
                   {scopeError && <p role="alert" className={errorCls}>{scopeError}</p>}
                 </div>
                 <div className="space-y-2">
@@ -283,7 +279,7 @@ export default function ConfigTab() {
                   <Input aria-label="거절 문구" value={config.scope_refusal_message || ''}
                     onChange={e => setConfig(c => ({ ...c, scope_refusal_message: e.target.value }))}
                     placeholder="비우면 응대 범위를 인용한 표준 문구로 거절" />
-                  <p className={hint}>범위 밖 질문에 보낼 거절 메시지예요. 비우면 자동으로 만들어 줍니다.</p>
+                  <InfoTip label="거절 문구 안내">비우면 응대 범위를 인용한 표준 문구로 자동으로 만들어 줍니다.</InfoTip>
                 </div>
               </div>
             )}
@@ -299,8 +295,10 @@ export default function ConfigTab() {
           {isUnset && (
             <div ref={oneShotCardRef} className="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
               <div>
-                <h3 className="text-sm font-semibold">빠른 시작 — OpenAI 키로 한 번에 설정</h3>
-                <p className="text-xs text-muted-foreground">OpenAI API 키 하나면 챗·문서검색·이미지 글자 읽기이 모두 켜집니다. {config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</p>
+                <h3 className="flex items-center gap-1 text-sm font-semibold">빠른 시작 — OpenAI 키로 한 번에 설정
+                  <InfoTip label="AI 모델 키란?">AI 모델 키는 OpenAI·Claude 같은 AI 서비스가 내 계정에 발급해 주는 비밀 번호입니다. 해당 서비스 사이트의 계정 메뉴에서 「API 키」를 만들어 붙여 넣으세요. 모르면 담당 개발자와 함께 설정하세요.</InfoTip>
+                </h3>
+                <p className="text-xs text-muted-foreground">OpenAI API 키 하나면 대화·문서 검색·이미지 글자 읽기가 모두 켜집니다. {config.platform_default_providers_enabled ? '개발 환경은 키 없이 아래 고급에서 기본 제공자로도 됩니다.' : '키를 넣기 전에는 체험 한도 안에서 플랫폼 키로 답합니다.'}</p>
               </div>
               <Input ref={oneShotKeyRef} type="password" aria-label="OpenAI API 키" value={oneShotKey}
                 aria-invalid={oneShotError ? true : undefined} aria-describedby={oneShotError ? 'oneshot-error' : undefined}
@@ -327,39 +325,36 @@ export default function ConfigTab() {
           <div className={providerAdvancedOpen ? 'space-y-6' : 'hidden'}>
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold">LLM 공급자 (비용 부담)</h3>
+              <h3 className="text-sm font-semibold">대화 모델 공급자 (비용 부담)</h3>
               <p className="text-xs text-muted-foreground">손님과 대화하고 자료를 정리하는 핵심 AI예요. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(OpenRouter)을 씁니다.' : '넣기 전에는 체험 한도(대화 횟수) 안에서 플랫폼 키로 답합니다.'}</p>
             </div>
             <div className="space-y-2">
-              <Label>LLM 공급자 유형</Label>
-              <Select aria-label="LLM 공급자 유형" value={config.llm_provider_type || ''}
+              <Label>대화 모델 공급자 유형</Label>
+              <Select aria-label="대화 모델 공급자 유형" value={config.llm_provider_type || ''}
                 onChange={e => { const v = e.target.value; setConfig(c => ({ ...c, llm_provider_type: v, llm_base_url: v === 'custom' ? c.llm_base_url : '' })) }}>
-                {config.platform_default_providers_enabled && <option value="">기본 (dev: OpenRouter)</option>}
+                {config.platform_default_providers_enabled && <option value="">기본</option>}
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Claude (Anthropic)</option>
-                <option value="custom">Custom (OpenAI-호환)</option>
+                <option value="custom">직접 연결(OpenAI 호환)</option>
               </Select>
-              <p className={hint}>어떤 AI 회사 서비스를 쓸지 골라요(OpenAI·Claude 등). "기본"은 개발 환경이 제공하는 모델이에요.</p>
             </div>
             {config.llm_provider_type === 'custom' && (
               <div className="space-y-2">
-                <Label>LLM 접속 주소</Label>
-                <Input aria-label="LLM 접속 주소" value={config.llm_base_url || ''}
+                <Label>대화 모델 접속 주소</Label>
+                <Input aria-label="대화 모델 접속 주소" value={config.llm_base_url || ''}
                   onChange={e => setConfig(c => ({ ...c, llm_base_url: e.target.value }))} placeholder="예: https://openrouter.ai/api/v1" />
-                <p className={hint}>Custom(직접 호스팅·기타 서비스)일 때만 그 주소를 넣어요.</p>
-                <p className={hint}>스트리밍 사용량 집계를 위해 stream_options(include_usage)를 보냅니다. 이 옵션을 받지 않는 오래된 OpenAI 호환 서버는 오류가 날 수 있습니다.</p>
+                <InfoTip label="직접 연결 안내">사용량을 세려고 요청에 사용량 옵션을 함께 보냅니다. 이 옵션을 받지 않는 오래된 OpenAI 호환 서버는 오류가 날 수 있습니다.</InfoTip>
               </div>
             )}
             <div className="space-y-2">
-              <Label>LLM API 키</Label>
-              <Input type="password" aria-label="LLM API 키" value={config.llm_api_key || ''}
+              <Label>대화 모델 API 키</Label>
+              <Input type="password" aria-label="대화 모델 API 키" value={config.llm_api_key || ''}
                 onChange={e => setConfig(c => ({ ...c, llm_api_key: e.target.value }))} placeholder="설정됨이면 ******** (변경할 때만 입력)" />
-              <p className={hint}>AI 서비스에서 발급받은 비밀 키예요. 모르면 담당 개발자에게 "OpenAI(또는 Claude) API 키"라고 요청하세요.</p>
+              <InfoTip label="API 키 안내">AI 서비스에서 발급받은 비밀 키입니다. 모르면 담당 개발자에게 「OpenAI(또는 Claude) API 키」를 요청하세요.</InfoTip>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" type="button" onClick={loadLlmModels}>LLM 모델 불러오기</Button>
-                <span className="text-xs text-muted-foreground">provider에서 사용가능 모델을 조회해 아래 AI 모델 목록에 채웁니다.</span>
+                <Button size="sm" variant="outline" type="button" onClick={loadLlmModels}>대화 모델 불러오기</Button>
               </div>
               {llmModelError && <p role="alert" className={errorCls}>{llmModelError}</p>}
             </div>
@@ -370,7 +365,6 @@ export default function ConfigTab() {
               </Select>
               <Input aria-label="AI 모델 직접 입력" className="text-xs" value={config.model_id}
                 onChange={e => setConfig(c => ({ ...c, model_id: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
-              <p className={hint}>손님과 대화하고, 올린 자료도 이 AI가 정리합니다.</p>
             </div>
             <Button type="button" variant="ghost" size="sm" className="px-0 text-muted-foreground hover:bg-transparent"
               onClick={() => setShowAdvanced(v => !v)}>{showAdvanced ? '▾' : '▸'} 자료 정리 모델</Button>
@@ -384,57 +378,56 @@ export default function ConfigTab() {
                 </Select>
                 <Input aria-label="자료 정리 모델 직접 입력" className="text-xs" value={config.extraction_model || ''}
                   onChange={e => setConfig(c => ({ ...c, extraction_model: e.target.value }))} placeholder="비우면 대화 모델과 동일" />
-                <p className={hint}>문서를 올릴 때 내용을 정리하는 모델입니다. 보통 비워두면 됩니다.</p>
+                <InfoTip label="자료 정리 모델 안내">문서를 올릴 때 내용을 정리하는 모델입니다. 보통 비워두면 됩니다.</InfoTip>
               </div>
             )}
           </div>
 
           <div className="space-y-4 border-t border-border pt-6">
             <div>
-              <h3 className="text-sm font-semibold">Embedding 공급자</h3>
-              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 "숫자 지문"으로 바꾸는 엔진이에요. 보통 LLM과 같은 회사 걸 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</p>
+              <h3 className="text-sm font-semibold">문서 색인 모델 공급자</h3>
+              <p className="text-xs text-muted-foreground">올린 문서를 AI가 검색하도록 「숫자 지문」으로 바꾸는 엔진이에요. 보통 대화 모델과 같은 회사 것을 쓰면 됩니다. {config.platform_default_providers_enabled ? '미설정 시 플랫폼 기본(ollama)을 씁니다.' : 'AI 모델 키 없이 체험 중일 때만 플랫폼 키로 돌고, AI 모델 키를 넣으면 이것도 설정해야 합니다.'}</p>
             </div>
             <div className="space-y-2">
-              <Label>Embedding 공급자 유형</Label>
-              <Select aria-label="Embedding 공급자 유형" value={config.embed_provider_type || ''}
+              <Label>문서 색인 모델 공급자 유형</Label>
+              <Select aria-label="문서 색인 모델 공급자 유형" value={config.embed_provider_type || ''}
                 onChange={e => { const v = e.target.value; setConfig(c => ({ ...c, embed_provider_type: v, embed_base_url: v === 'custom' ? c.embed_base_url : '' })) }}>
-                {config.platform_default_providers_enabled && <option value="">기본 (dev: ollama)</option>}
+                {config.platform_default_providers_enabled && <option value="">기본</option>}
                 <option value="openai">OpenAI</option>
-                <option value="custom">Custom (OpenAI-호환)</option>
+                <option value="custom">직접 연결(OpenAI 호환)</option>
               </Select>
-              <p className={hint}>문서 검색용 임베딩 엔진을 골라요. "기본"은 개발 환경이 제공하는 모델이에요.</p>
             </div>
             {config.embed_provider_type === 'custom' && (
               <div className="space-y-2">
-                <Label>Embedding 접속 주소</Label>
-                <Input aria-label="Embedding 접속 주소" value={config.embed_base_url || ''}
+                <Label>문서 색인 모델 접속 주소</Label>
+                <Input aria-label="문서 색인 모델 접속 주소" value={config.embed_base_url || ''}
                   onChange={e => setConfig(c => ({ ...c, embed_base_url: e.target.value }))} />
               </div>
             )}
             <div className="space-y-2">
-              <Label>Embedding API 키</Label>
-              <Input type="password" aria-label="Embedding API 키" value={config.embed_api_key || ''}
+              <Label>문서 색인 모델 API 키</Label>
+              <Input type="password" aria-label="문서 색인 모델 API 키" value={config.embed_api_key || ''}
                 onChange={e => setConfig(c => ({ ...c, embed_api_key: e.target.value }))} placeholder="설정됨이면 ******** (변경할 때만 입력)" />
             </div>
             <div>
-              <Button size="sm" variant="outline" type="button" onClick={loadEmbedModels}>Embedding 모델 불러오기</Button>
+              <Button size="sm" variant="outline" type="button" onClick={loadEmbedModels}>문서 색인 모델 불러오기</Button>
               {embedModelError && <p role="alert" className={errorCls}>{embedModelError}</p>}
             </div>
             <div className="space-y-2">
-              <Label>Embedding 모델</Label>
-              <Select aria-label="Embedding 모델" value={config.embed_model || ''}
+              <Label>문서 색인 모델</Label>
+              <Select aria-label="문서 색인 모델" value={config.embed_model || ''}
                 onChange={e => setConfig(c => ({ ...c, embed_model: e.target.value }))}>
                 <option value="">(선택)</option>
                 {modelOptions(embedModels, config.embed_model).map(m => <option key={m} value={m}>{m}</option>)}
               </Select>
-              <Input aria-label="Embedding 모델 직접 입력" className="text-xs" value={config.embed_model || ''}
+              <Input aria-label="문서 색인 모델 직접 입력" className="text-xs" value={config.embed_model || ''}
                 onChange={e => setConfig(c => ({ ...c, embed_model: e.target.value }))} placeholder="직접 입력(목록에 없는 모델)" />
             </div>
             <div className="space-y-2">
-              <Label>Embedding 차원</Label>
-              <Input type="number" aria-label="Embedding 차원" className="w-40" value={config.embed_dim ?? 1024}
+              <Label>문서 색인 모델 차원</Label>
+              <Input type="number" aria-label="문서 색인 모델 차원" className="w-40" value={config.embed_dim ?? 1024}
                 onChange={e => setConfig(c => ({ ...c, embed_dim: Number(e.target.value) }))} />
-              <p className={hint}>임베딩 모델이 만드는 "숫자 지문"의 길이예요. 모델 기본값을 쓰면 됩니다(예: 1024).</p>
+              <InfoTip label="차원 안내">모델이 만드는 「숫자 지문」의 길이입니다. 모델 기본값을 쓰면 됩니다(예: 1024).</InfoTip>
             </div>
           </div>
 
@@ -450,9 +443,8 @@ export default function ConfigTab() {
                 <option value="">(미설정)</option>
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Claude (Anthropic)</option>
-                <option value="custom">Custom (OpenAI-호환)</option>
+                <option value="custom">직접 연결(OpenAI 호환)</option>
               </Select>
-              <p className={hint}>이미지 글자 읽기에 쓸 모델을 골라요. "기본"은 개발 환경이 제공하는 모델이에요.</p>
             </div>
             {config.ocr_provider_type === 'custom' && (
               <div className="space-y-2">
@@ -478,7 +470,7 @@ export default function ConfigTab() {
                 {modelOptions(ocrModels, config.ocr_model).map(m => <option key={m} value={m}>{m}</option>)}
               </Select>
               <Input aria-label="이미지 글자 읽기 모델 직접 입력" className="text-xs" value={config.ocr_model || ''}
-                onChange={e => setConfig(c => ({ ...c, ocr_model: e.target.value }))} placeholder="직접 입력(vision 가능 모델)" />
+                onChange={e => setConfig(c => ({ ...c, ocr_model: e.target.value }))} placeholder="직접 입력(이미지를 읽을 수 있는 모델)" />
             </div>
           </div>
           </div>
@@ -494,16 +486,16 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, hitl_enabled: e.target.checked }))} />
               사람 상담 사용
             </label>
-            <p className={hint}>끄면 AI 전용으로 운영되며 사람 상담 넘김이 발생하지 않습니다.</p>
+            <InfoTip label="사람 상담 사용 안내">끄면 AI 전용으로 운영되며 사람 상담 넘김이 일어나지 않습니다.</InfoTip>
           </div>
           <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-6 border-0 p-0" data-testid="webhook-fieldset">
           <div className="space-y-2">
-            <Label>알림 주소(웹훅) 유형</Label>
+            <Label>알림 주소 종류</Label>
             <Select aria-label="알림 주소 유형 선택" value={config.webhook_type}
               onChange={e => setConfig(c => ({ ...c, webhook_type: e.target.value }))}>
               {WEBHOOK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </Select>
-            <p className={hint}>상담 요청이 생기면 Slack/Discord 등으로 알림을 보낼 곳이에요(선택).</p>
+            <InfoTip label="알림 주소 안내">상담 요청이 생기면 Slack·Discord 등으로 알림을 보낼 곳입니다(선택).</InfoTip>
           </div>
           {config.webhook_type && (
             <div className="space-y-2">
@@ -523,10 +515,9 @@ export default function ConfigTab() {
                 <p className="text-xs text-muted-foreground">상담원이 응대 가능한 요일·시간이에요. 이 시간 외에는 AI만 답하고 상담원 자동 연결은 일어나지 않습니다. 비워두면 24시간 항상 연결돼요.</p>
               </div>
               <div className="space-y-2">
-                <Label>표준시간대 (타임존)</Label>
-                <Input aria-label="타임존" className="w-64" value={config.hitl_timezone || ''}
+                <Label>시간대</Label>
+                <Input aria-label="시간대" className="w-64" value={config.hitl_timezone || ''}
                   onChange={e => setConfig(c => ({ ...c, hitl_timezone: e.target.value }))} placeholder="예: Asia/Seoul" />
-                <p className={hint}>시간을 어느 지역 기준으로 볼지예요. 한국이면 Asia/Seoul.</p>
               </div>
               <div className="space-y-1.5">
                 <Label>요일별 시간</Label>
@@ -568,7 +559,7 @@ export default function ConfigTab() {
                     ))}
                   </ul>
                 )}
-                <p className={hint}>공휴일·정기휴무처럼 요일과 상관없이 쉬는 날이에요. 그날은 상담원 연결이 꺼집니다.</p>
+                <InfoTip label="쉬는 날 안내">공휴일·정기휴무처럼 요일과 상관없이 쉬는 날입니다. 그날은 상담원 연결이 꺼집니다.</InfoTip>
               </div>
             </div>
           )}
@@ -588,7 +579,7 @@ export default function ConfigTab() {
               onChange={e => setConfig(c => ({ ...c, deploy_requires_approval: e.target.checked }))} />
             배포에 관리자 승인 필요
           </label>
-          <p className={hint}>켜면 「배포」가 「배포 요청」으로 바뀌고, 요청한 사람이 아닌 다른 관리자가 승인해야 방문자 대화에 적용됩니다. 되돌리기는 승인 없이 바로 됩니다.</p>
+          <InfoTip label="배포 승인 안내">켜면 「배포」가 「배포 요청」으로 바뀌고, 요청한 사람이 아닌 다른 관리자가 승인해야 손님 대화에 적용됩니다. 되돌리기는 승인 없이 바로 됩니다.</InfoTip>
           {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
         </div>
       )}
@@ -596,7 +587,7 @@ export default function ConfigTab() {
       {section === 'security' && (
         <div className="space-y-6">
           <div className="space-y-2">
-            <Label>조직 공개 주소 (공개 챗봇)</Label>
+            <Label>조직 공개 주소</Label>
             {isAdmin ? (
               <>
                 <div className="flex items-center gap-2">
@@ -608,7 +599,7 @@ export default function ConfigTab() {
                   <Button size="sm" variant="outline" className="shrink-0" onClick={handleSaveSlug}>{slugSaved ? '✓ 저장됨' : '공개 주소 저장'}</Button>
                 </div>
                 {slugError && <p id="slug-error" role="alert" className={errorCls}>{slugError}</p>}
-                <p className={hint}>손님이 접속하는 공개 챗봇 주소의 일부예요. 한글·영문·숫자·하이픈을 쓸 수 있어요(예: 우리가게). 변경하면 사이트에 박아둔 이미 붙여 둔 코드가 끊깁니다.</p>
+                <p className={hint}>공개 주소를 바꾸면 이미 붙여 둔 코드가 끊깁니다.</p>
               </>
             ) : (
               <p className={hint}>공개 주소 변경은 관리자만 할 수 있습니다.</p>
@@ -631,25 +622,26 @@ export default function ConfigTab() {
                 onChange={e => setConfig(c => ({ ...c, public_flow_view: e.target.checked }))} />
               공개 흐름 보기
             </label>
-            <p className={hint}>켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·HTTP 헤더·본문·금지어는 보이지 않습니다.{!isAdmin && ' 이 설정은 관리자만 바꿀 수 있습니다.'}</p>
+            <InfoTip label="공개 흐름 보기 안내">켜면 로그인 없이 누구나 공개 흐름(위젯이 쓰는 흐름)의 배포 버전을 읽기 전용으로 볼 수 있어요. 비밀·내부 주소·요청 헤더·본문·금지어는 보이지 않습니다.</InfoTip>
+            {!isAdmin && <p className={hint}>이 설정은 관리자만 바꿀 수 있습니다.</p>}
             {config.public_flow_view && slug && (
               <code className="block truncate rounded bg-muted px-2 py-1 text-xs">{`${window.location.origin}/flows/${slug}`}</code>
             )}
           </div>
           <div>
             <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="방문자 신원 확인 요구"
+              <input type="checkbox" className="h-4 w-4 rounded border-input" aria-label="손님 신원 확인 요구"
                 checked={!!config.require_identity_verification}
                 onChange={e => setConfig(c => ({ ...c, require_identity_verification: e.target.checked }))} />
-              방문자 신원 확인 요구
+              손님 신원 확인 요구
             </label>
-            <p className={hint} title="HMAC 해시로 확인합니다">켜면 식별된 방문자는 내 서버가 만든 확인 값이 있어야 연결됩니다(위조 방지). 익명은 영향 없음. 모르면 꺼두세요.</p>
+            <InfoTip label="신원 확인 안내">켜면 식별된 손님은 내 서버가 만든 확인 값이 있어야 연결됩니다(위조 방지). 익명 손님은 영향 없음. 모르면 꺼두세요.</InfoTip>
           </div>
           {isAdmin && (
           <div className="space-y-3 border-t border-border pt-6">
             <div>
               <h3 className="text-sm font-semibold">API 키 재발급</h3>
-              <p className="text-xs text-muted-foreground">서버 연동용 비밀 키예요. 재발급 즉시 기존 키는 무효화되니 서버 설정을 바로 업데이트해야 합니다.</p>
+              <p className="text-xs text-muted-foreground">재발급하면 기존 키는 바로 쓸 수 없게 됩니다. 서버 설정을 바로 바꿔 주세요.</p>
             </div>
             {newKey ? (
               <Card className="border-primary bg-primary/15">
