@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useState } from 'react'
 import ChatWidget, { CLOSED_NOTICE, NOT_READY_NOTICE } from './components/ChatWidget'
+import NoticeFrame from './components/NoticeFrame'
 import { realTransport, resolveTenant as defaultResolveTenant } from './transport'
 import type { ChatTransport, ResolveResult } from './transport'
 
@@ -34,9 +35,11 @@ function resolveVisitorId(): string {
   return vid
 }
 
-const notice = (msg: string, color = '#4a5568') => (
-  <div style={{ padding: '24px', color, fontSize: '14px', textAlign: 'center' }}>{msg}</div>
-)
+// 안내도 위젯 머리말 틀 안에 둔다(#509·#511).
+const notice = (msg: string, tone: 'info' | 'error' = 'info') => <NoticeFrame tone={tone}>{msg}</NoticeFrame>
+
+/** 없는 주소와 정지된 조직은 같은 404 로 온다 — 정지 여부를 드러내지 않고 주소 탓으로도 들리지 않는 한 문구(#511). */
+export const UNAVAILABLE_NOTICE = '지금은 상담을 받을 수 없습니다.'
 
 function App({
   transport = realTransport,
@@ -62,13 +65,13 @@ function App({
     return () => { alive = false }
   }, [slug, flowKey, resolveTenant])
 
-  if (!slug) return notice('잘못된 챗봇 주소입니다.', '#e53e3e')
+  if (!slug) return notice('잘못된 챗봇 주소입니다.', 'error')
   if (state === 'checking') return notice('불러오는 중…')
   // 키 주소의 404는 없는 키·임베드 꺼짐·보관·미배포를 구별하지 않는다 — 기본 흐름으로 넘기지 않는다.
   if (state === 'notfound' && flowKey) return notice(CLOSED_NOTICE)
-  if (state === 'notfound') return notice('존재하지 않는 챗봇입니다. 주소를 확인해 주세요.', '#e53e3e')
+  if (state === 'notfound') return notice(UNAVAILABLE_NOTICE)
   if (state === 'notready') return notice(NOT_READY_NOTICE)
-  if (state === 'error') return notice('일시적으로 연결할 수 없습니다. 잠시 후 새로고침해 주세요.', '#e53e3e')
+  if (state === 'error') return notice('일시적으로 연결할 수 없습니다. 잠시 후 새로고침해 주세요.', 'error')
 
   return <ChatWidget slug={slug} flowKey={flowKey} visitorId={visitorId} hash={hash} transport={transport} />
 }
