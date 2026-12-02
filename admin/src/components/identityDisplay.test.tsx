@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import DashboardLayout from './DashboardLayout'
 import VersionsPanel from './VersionsPanel'
+import { fakeFlowsApi } from '../flowsFakeApi'
 import { tenantMark } from '../lib/tenantMark'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -38,6 +39,7 @@ describe('버전 패널 안내(#478)', () => {
 
   it('시험 대화 경고는 「v2 배포 — 이 편집기에서 시험 대화를 한 기록이 없습니다」 꼴이고 조사(을(를))를 쓰지 않는다', async () => {
     const v = (n: number) => ({ number: n, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z', hash: `h${n}`, deployed: false } as never)
+    fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z' }] })
     panel({ versions: [v(2)], requiresApproval: false })
     await userEvent.click(screen.getByRole('button', { name: 'v2 배포' }))
     const group = screen.getByRole('group', { name: '배포 확인' })
@@ -47,6 +49,7 @@ describe('버전 패널 안내(#478)', () => {
 
   it('승인이 필요하면 「v2 배포 요청 — …」', async () => {
     const v = { number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z', hash: 'h2', deployed: false } as never
+    fakeFlowsApi({ graph: { nodes: [], edges: [] }, versions: [{ number: 2, note: '', created_by_name: '김', created_at: '2026-10-01T09:00:00Z' }] })
     panel({ versions: [v], requiresApproval: true })
     await userEvent.click(screen.getByRole('button', { name: 'v2 배포 요청' }))
     expect(screen.getByRole('group', { name: '배포 확인' })).toHaveTextContent('v2 배포 요청 — 이 편집기에서 시험 대화를 한 기록이 없습니다.')

@@ -101,6 +101,57 @@ describe('편집기 왼쪽 — 버전 이력', () => {
   })
 })
 
+describe('가짜 API 를 부르는 버전의 배포 확인(#502)', () => {
+  const demoNode = (id: string, name: string, url: string) => ({ id, kind: 'http_tool', code: 'N-09', name, position: { x: 0, y: 0 }, config: { url, method: 'GET' } })
+  const DEMO: FlowGraph = { nodes: [node('start', 'N-01', '시작'), demoNode('lookup', '주문 조회', 'https://demo-api.flow.sandcorp.co.kr/orders/1'), demoNode('real', '재고 확인', 'https://api.example.com/stock')], edges: [] }
+  const CLEAN: FlowGraph = { nodes: [node('start', 'N-01', '시작'), demoNode('real', '재고 확인', 'https://api.example.com/stock')], edges: [] }
+
+  it('가짜 API 단계가 있는 버전은 단계 이름을 경고로 나열하고 「가짜 API 그대로 배포」를 따로 눌러야 한다 — 막지는 않는다', async () => {
+    const fake = fakeFlowsApi({ graph: CLEAN, versions: V, deployedVersion: 1, graphs: { 2: DEMO } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const group = p.getByRole('group', { name: '배포 확인' })
+    expect(posts(fake, '/deploy/')).toHaveLength(0)
+    expect(within(group).getByText('주문 조회(가짜 API)')).toBeTruthy()
+    expect(within(group).queryByText(/재고 확인/)).toBeNull() // 실제 주소 단계는 나열하지 않는다
+    expect(group).toHaveAccessibleDescription(/가짜 API/) // 경고가 대화상자 설명으로 읽힌다
+    expect(within(group).queryByRole('button', { name: '그래도 배포' })).toBeNull()
+    await userEvent.click(within(group).getByRole('button', { name: '가짜 API 그대로 배포' }))
+    await waitFor(() => expect(posts(fake, '/deploy/')).toHaveLength(1))
+    expect(posts(fake, '/deploy/')[0].body).toEqual({ version: 2 })
+  })
+
+  it('확인창이 열리면 초점이 경고에 있고, Tab 한 번에 확인 단추로 간다', async () => {
+    fakeFlowsApi({ graph: CLEAN, versions: V, deployedVersion: 1, graphs: { 2: DEMO } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const group = p.getByRole('group', { name: '배포 확인' })
+    await waitFor(() => expect(group.querySelector('#deploy-confirm-warn')).toHaveFocus())
+    await userEvent.tab()
+    expect(within(group).getByRole('button', { name: '가짜 API 그대로 배포' })).toHaveFocus()
+  })
+
+  it('가짜 API 단계가 없으면 기존 확인(시험 대화 기록 없음)만 나온다', async () => {
+    fakeFlowsApi({ graph: CLEAN, versions: V, deployedVersion: 1, graphs: { 2: CLEAN } })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포' }))
+    const group = p.getByRole('group', { name: '배포 확인' })
+    expect(within(group).queryByText(/가짜 API/)).toBeNull()
+    expect(within(group).getByRole('button', { name: '그래도 배포' })).toBeTruthy()
+  })
+
+  it('가짜 API 단계가 있어도 시험 대화를 했고 승인이 필요하면 「가짜 API 그대로 배포 요청」이다', async () => {
+    fakeFlowsApi({ graph: CLEAN, versions: V, deployedVersion: 1, graphs: { 2: DEMO }, requiresApproval: true })
+    renderEditor()
+    const p = await panel()
+    await userEvent.click(await p.findByRole('button', { name: 'v2 배포 요청' }))
+    expect(within(p.getByRole('group', { name: '배포 확인' })).getByRole('button', { name: '가짜 API 그대로 배포 요청' })).toBeTruthy()
+  })
+})
+
 describe('배포·되돌리기', () => {
   it('시험 대화 없이 배포하면 한 번 확인하고, 확인하면 배포된다', async () => {
     const fake = fakeFlowsApi({ graph: DRAFT, versions: V, deployedVersion: 1 })
