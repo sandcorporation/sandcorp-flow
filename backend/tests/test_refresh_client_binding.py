@@ -78,6 +78,21 @@ def test_reuse_inside_the_grace_from_another_client_revokes_the_family(kind, coo
     assert _refresh(kind, browser) == 401  # 계보 폐기 — 정상 발급된 새 토큰도 죽는다
 
 
+@pytest.mark.parametrize("cookie", [None, "someone-else"], ids=["없음", "다른 값"])
+@pytest.mark.parametrize("kind", [MEMBER, OPERATOR], ids=["member", "operator"])
+@pytest.mark.django_db
+def test_a_token_taken_over_first_cuts_both_when_the_owner_returns_inside_the_grace(kind, cookie, server):
+    """다른 클라이언트가 소비한 토큰은 주인의 브라우저에도 유예가 없다(#657) — 주인과 가져간 쪽 모두 끊긴다."""
+    browser = _signed_in(kind, server)
+    thief = _tab(kind, browser, client_cookie=False)
+    if cookie:
+        thief.cookies[kind[2]] = cookie
+    assert _refresh(kind, thief) == 200
+
+    assert _refresh(kind, browser) == 401
+    assert _refresh(kind, thief) == 401
+
+
 @pytest.mark.django_db
 def test_a_token_taken_over_first_is_detected_when_the_owner_returns(server):
     """다른 클라이언트가 먼저 회전해도 계보는 주인의 브라우저에 묶여 있다 — 주인이 옛 토큰으로 오면 함께 끊긴다."""
@@ -119,3 +134,35 @@ def test_logout_clears_the_client_cookie(server):
     response = browser.post("/api/tenant/members/auth/logout")
 
     assert response.cookies["member_client"].value == ""
+
+
+@pytest.mark.django_db
+def test_a_family_issued_without_a_client_keeps_the_old_grace_rule():
+    """묶기 전(#629)에 발급된 계보는 다른 식별값의 유예 안 재사용도 받는다."""
+    from apps.tenants.models import Operator
+    from apps.tenants.refresh_tokens import issue_session, rotate
+
+    raw = issue_session(Operator.objects.create(username="unbound-op"))
+    _, first = rotate(raw, client="one-browser")
+
+    _, second = rotate(raw, client="other-browser")
+
+    rotate(first, client="one-browser")
+    rotate(second, client="other-browser")
+
+
+@pytest.mark.django_db
+def test_a_family_issued_without_a_client_still_ends_at_the_absolute_cap():
+    from django.utils import timezone
+
+    from apps.tenants.models import Operator, RefreshToken
+    from apps.tenants.refresh_tokens import RefreshRejected, issue_session, rotate
+
+    op = Operator.objects.create(username="unbound-op")
+    raw = issue_session(op)
+    _, current = rotate(raw)
+    RefreshToken.objects.filter(operator=op).update(family_expires_at=timezone.now())
+
+    for token in (raw, current):
+        with pytest.raises(RefreshRejected):
+            rotate(token, client="other-browser")

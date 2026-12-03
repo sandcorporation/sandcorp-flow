@@ -60,18 +60,27 @@ def _issue_in_family(subject_kwargs, family_id, family_expires_at, client_hash: 
     return raw
 
 
+def _client_hash(client: str) -> str:
+    return _hash(client) if client else ""
+
+
 def issue_session(subject, client: str = "") -> str:
     return _issue_in_family(
         _subject_kwargs(subject),
         family_id=uuid.uuid4(),
         family_expires_at=timezone.now() + REFRESH_ABSOLUTE_LIFETIME,
-        client_hash=_hash(client) if client else "",
+        client_hash=_client_hash(client),
     )
 
 
 def _same_client(row: RefreshToken, client: str) -> bool:
-    """묶기 전에 발급된 계보(빈 값)는 절대 캡(14일)이 지날 때까지 옛 규칙대로다."""
-    return not row.client_hash or secrets.compare_digest(row.client_hash, _hash(client))
+    """처음 소비한 요청과 지금 요청이 모두 계보의 기기여야 한다 — 다른 쪽이 먼저 회전한 토큰은 주인에게도 유예가 없다(#657).
+
+    묶기 전에 발급된 계보(빈 값)는 절대 캡(14일)이 지날 때까지 옛 규칙대로다.
+    """
+    return not row.client_hash or all(
+        secrets.compare_digest(row.client_hash, h) for h in (row.used_by_client, _client_hash(client))
+    )
 
 
 def rotate(raw: str, *, client: str = "", check=None):
@@ -81,8 +90,9 @@ def rotate(raw: str, *, client: str = "", check=None):
     되풀이해도 「재사용(도난 정황)」으로 family 가 폐기되지 않고 같은 사유가 계속 나온다.
 
     검사·소비·발급은 토큰 행을 잠근 한 트랜잭션이다(#569) — 같은 토큰의 겹친 요청은 앞 것이 끝난 뒤 「이미 씀」을 읽는다.
-    이미 쓴 토큰이 유예(`REUSE_GRACE`) 안에 **같은 기기 식별값**(`client`)으로 다시 오면 겹친 정상 요청(탭 둘)이므로 계보를
-    지키고 같은 계보에 새 토큰을 하나 더 발급한다(#592·#629). 유예 밖 재사용과 다른 클라이언트의 재사용은 도난 정황이다.
+    이미 쓴 토큰이 유예(`REUSE_GRACE`) 안에 다시 왔고 처음 소비한 요청과 이번 요청이 모두 **계보의 기기 식별값**(`client`)이면
+    겹친 정상 요청(탭 둘)이므로 계보를 지키고 같은 계보에 새 토큰을 하나 더 발급한다(#592·#629·#657). 유예 밖 재사용과 어느
+    한쪽이 다른 클라이언트인 재사용은 도난 정황이다.
     """
     with transaction.atomic():
         row = (RefreshToken.objects.select_related("operator", "membership__tenant")
@@ -90,26 +100,28 @@ def rotate(raw: str, *, client: str = "", check=None):
         if row is None or row.revoked:
             raise RefreshRejected()
         if not row.used:
-            return _consume_and_issue(row, check)
+            return _consume_and_issue(row, check, consumed_by=_client_hash(client))
         if row.used_at is not None and timezone.now() - row.used_at <= REUSE_GRACE and _same_client(row, client):
-            return _consume_and_issue(row, check, consume=False)
+            return _consume_and_issue(row, check)
     # 이미 회전된 토큰이 다시 왔다 = 도난 정황 → family 전체 폐기. 위 트랜잭션 밖에서 한다(폐기가 예외에 되돌려지지 않고,
     # 이 행 잠금을 쥔 채 family 를 잠가 다른 재사용 요청과 맞물리지 않게).
     revoke_family(row.family_id)
     raise RefreshRejected()
 
 
-def _consume_and_issue(row: RefreshToken, check, *, consume: bool = True):
+def _consume_and_issue(row: RefreshToken, check, *, consumed_by: str | None = None):
+    """``consumed_by`` 를 주면 이 요청이 토큰을 소비한다. 유예 재발급(None)은 처음 소비 기록을 남겨 둔다."""
     if timezone.now() > row.family_expires_at:
         # 절대 14일 캡 경과 — 회전이 이 시계를 밀지 않으므로 탈취자도 여기서 멈춘다
         raise RefreshRejected()
     subject = row.operator or row.membership
     if check is not None and (code := check(subject)):
         raise SubjectRefused(code)
-    if consume:
+    if consumed_by is not None:
         row.used = True
         row.used_at = timezone.now()
-        row.save(update_fields=["used", "used_at"])
+        row.used_by_client = consumed_by
+        row.save(update_fields=["used", "used_at", "used_by_client"])
     subject_kwargs = {"operator": row.operator} if row.operator_id else {"membership": row.membership}
     new_raw = _issue_in_family(subject_kwargs, row.family_id, row.family_expires_at, row.client_hash)
     return subject, new_raw

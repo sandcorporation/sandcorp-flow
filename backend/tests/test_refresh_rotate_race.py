@@ -11,12 +11,12 @@ from tests.utils import expire_refresh_grace
 from tests.race_helpers import Checkpoint, Rendezvous, Worker, run_together, wait_blocked_or_done
 
 
-def _session() -> tuple:
+def _session(client: str = "") -> tuple:
     from apps.tenants.models import Operator
     from apps.tenants.refresh_tokens import issue_session
 
     op = Operator.objects.create(username="race-op")
-    return op, issue_session(op)
+    return op, issue_session(op, client)
 
 
 def _alive(operator) -> int:
@@ -40,17 +40,18 @@ def test_rotate_locks_the_row_before_it_consumes_it():
     assert locked < consumed and locked < issued
 
 
+@pytest.mark.parametrize("client", ["this-browser", ""], ids=["묶인 계보", "옛 계보"])
 @pytest.mark.django_db(transaction=True)
-def test_two_rotations_of_the_same_token_at_once_both_succeed_and_keep_the_family():
+def test_two_rotations_of_the_same_token_at_once_both_succeed_and_keep_the_family(client):
     """탭 둘이 같은 refresh 로 동시에 새로고침해도 둘 다 성공하고 계보가 유지된다(#592, #569 회귀)."""
     from apps.tenants.models import RefreshToken
     from apps.tenants.refresh_tokens import rotate
 
-    op, raw = _session()
+    op, raw = _session(client)
     both = Rendezvous(2)  # 검사와 소비 사이에서 만난다 — 잠금이 없으면 둘 다 안 쓴 토큰을 본다
 
     def attempt():
-        return rotate(raw, check=lambda subject: both.arrive())
+        return rotate(raw, client=client, check=lambda subject: both.arrive())
 
     workers = run_together(attempt, attempt)
 
@@ -59,7 +60,7 @@ def test_two_rotations_of_the_same_token_at_once_both_succeed_and_keep_the_famil
     assert new_tokens[0] != new_tokens[1]
     assert _alive(op) == 2 and not RefreshToken.objects.filter(operator=op, revoked=True).exists()
     for token in new_tokens:  # 두 새 토큰 모두 회전 가능하다
-        rotate(token)
+        rotate(token, client=client)
 
 
 @pytest.mark.django_db(transaction=True)
