@@ -60,6 +60,15 @@ describe('편집기 왼쪽 — 버전 이력', () => {
     expect(within(screen.getByTestId('flow-canvas')).queryByText('옛 답변')).toBeNull()
   })
 
+  it('버전을 보는 관리자에게는 「관리자만 시험 대화」 안내가 없다(#680)', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, graphs: { 1: OLD } })
+    renderEditor()
+    await userEvent.click(await (await panel()).findByRole('button', { name: 'v1 보기' }))
+    await userEvent.click(await screen.findByRole('tab', { name: '시험 대화' }))
+    expect(screen.getByLabelText('시험 메시지')).toBeDisabled()
+    expect(screen.queryByText(/관리자만 시험 대화/)).toBeNull()
+  })
+
   it('버전 보기 중에는 초안을 고치지 않는다(저장 호출 없음)', async () => {
     const fake = fakeFlowsApi({ graph: DRAFT, versions: V, graphs: { 1: OLD } })
     renderEditor()

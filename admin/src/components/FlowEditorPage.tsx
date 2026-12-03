@@ -252,7 +252,7 @@ export default function FlowEditorPage() {
   )
   const panelBody = (
     <>
-      {tab === 'test' && <TestChat {...testSession} readOnly={readOnly} />}
+      {tab === 'test' && <TestChat {...testSession} readOnly={readOnly} noPermission={!isAdmin} />}
       {tab === 'log' && <DecisionLog turns={testSession.turns} graph={shownGraph} onFocus={focusTurn} />}
       {tab === 'config' && (selected ? (
         <NodePanel key={selected.id} node={selected} title={displayTitles(shownGraph).get(selected.id) ?? selected.name ?? kindLabel(selected.kind)} schema={schemas[selected.kind]?.config} errors={errors} readOnly={readOnly} canDelete={!narrow} commit={commit}

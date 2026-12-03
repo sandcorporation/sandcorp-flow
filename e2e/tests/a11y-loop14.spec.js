@@ -36,6 +36,7 @@ async function openWithChat(page, name) {
 async function expectChatFocused(chat) {
   await expect(chat.locator('li')).toHaveCount(0)
   await expect(chat.getByLabel('시험 메시지')).toBeDisabled()
+  await expect(chat.getByText(/관리자만 시험 대화/)).toHaveCount(0) // 관리자가 버전을 보는 중이다 — 권한 탓이 아니다
   await expect(chat).toBeFocused()
   await expect(chat).toHaveRole('region')
   await expect(chat).toHaveAccessibleName('시험 대화')
