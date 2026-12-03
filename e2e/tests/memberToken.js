@@ -62,7 +62,7 @@ async function provisionTenant(name, timeoutMs = 15000, { defaultFlow = false, e
         embedKey: fs.existsSync(embed) ? fs.readFileSync(embed, 'utf8').trim() : null,
       }
     }
-    await new Promise((r) => setTimeout(r, 50)) // wait-ok: 위와 같다(조직 요청 파일 인계)
+    await new Promise((r) => setTimeout(r, 10)) // wait-ok: 위와 같다(조직 요청 파일 인계)
   }
   throw new Error('조직 요청이 처리되지 않았습니다(api-e2e 로그 확인)')
 }

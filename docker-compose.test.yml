@@ -117,13 +117,8 @@ services:
     build:
       context: ./backend
     image: ${E2E_BACKEND_IMAGE:-flow-backend-e2e:local}
-    command: >
-      sh -c "python manage.py shell < /e2e-boot/seed.py &&
-             (python manage.py seed_e2e_member --sub m_E2EINVITEE0000000000000001 --name 'E2E 초대받은 사람' --email e2e-invitee@example.com --accept-invite-from /e2e-shared/invite_token --token-file /e2e-shared/invitee_token &) &&
-             (python manage.py seed_e2e_member --sub m_E2EOWNERINV000000000000001 --name 'E2E 주인 초대받은 사람' --email e2e-owner-invitee@example.com --accept-invite-from /e2e-shared/owner_invite_token --token-file /dev/null &) &&
-             (python manage.py seed_e2e_member --token-file /dev/null --issue-tickets-to /e2e-shared/onboarding_ticket &) &&
-             (python manage.py seed_e2e_member --token-file /dev/null --serve-tenants-from /e2e-shared/tenant_requests &) &&
-             uvicorn $${E2E_ASGI_APP:-config.asgi:application} --lifespan off --host 0.0.0.0 --port 8000 --workers $${E2E_API_WORKERS:-2}"
+    # migrate·시드·시드 대역·uvicorn 을 한 프로세스에서 시작한다(e2e/boot/boot.py). exec 로 그 프로세스가 정지 신호를 받는다.
+    command: sh -c "exec python manage.py shell < /e2e-boot/boot.py"
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DB_HOST: db-test
@@ -141,11 +136,11 @@ services:
       TRY_ALLOWED_ORIGINS: http://admin-e2e:5174,http://localhost:5174,http://flow.flowtest.test:5174
       # e2e는 브라우저가 모두 같은 IP다 — /try 고쳐 보기 스펙(try-flow·try-phone·try-claim ×3)이 하루 3세션 한도를 넘는다(#42). 한도 자체는 백엔드 시험 몫.
       TRY_SESSIONS_PER_IP_PER_DAY: "50"
-      E2E_API_WORKERS: ${E2E_API_WORKERS:-2}  # uvicorn 워커 수(#280 실측으로 고른 기본값). 명령의 $${E2E_API_WORKERS}가 이 값을 읽는다
+      E2E_API_WORKERS: ${E2E_API_WORKERS:-2}  # uvicorn 워커 수(#280 실측으로 고른 기본값). e2e/boot/boot.py 가 읽는다
     volumes:
       - media-e2e:/app/media
       - e2e-shared:/e2e-shared  # seed_e2e_operator·seed_e2e_member가 세션 토큰을 쓴다(#21·#56)
-      - ./e2e/boot:/e2e-boot:ro  # migrate·시드를 한 프로세스로(#648)
+      - ./e2e/boot:/e2e-boot:ro  # 기동 스크립트(#648·#686)
     depends_on:
       db-test:
         condition: service_healthy
@@ -230,7 +225,12 @@ services:
     volumes:
       - media-e2e:/app/media
     depends_on:
+      # api 의 migrate·시드를 기다리지 않고 함께 뜬다 — 일감은 e2e 러너(api healthy 뒤)부터 생긴다(#686).
       api-e2e:
+        condition: service_started
+      db-test:
+        condition: service_healthy
+      redis-test:
         condition: service_healthy
       fake-llm:
         condition: service_healthy
@@ -245,7 +245,12 @@ services:
     volumes:
       - media-e2e:/app/media
     depends_on:
+      # api 의 migrate·시드를 기다리지 않고 함께 뜬다 — 일감은 e2e 러너(api healthy 뒤)부터 생긴다(#686).
       api-e2e:
+        condition: service_started
+      db-test:
+        condition: service_healthy
+      redis-test:
         condition: service_healthy
       fake-llm:
         condition: service_healthy
