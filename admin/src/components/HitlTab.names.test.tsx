@@ -1,8 +1,10 @@
 /** 상담 카드의 방문자·맡은 사람 이름(#472). fetch 경계만 대역이다. */
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import HitlTab from './HitlTab'
+import { setRole } from '../roleStore'
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const base = { session_id: '3f9c2a10-aaaa-bbbb-cccc-123456789012', trigger_type: 'ai', reason: '도움 요청', created_at: new Date().toISOString() }
@@ -115,5 +117,47 @@ describe('방문자 이름·접속 상태·낱말(#505)', () => {
     expect(await screen.findByText('안녕')).toBeInTheDocument()
     expect(screen.queryByText('Visitor')).toBeNull()
     expect(screen.getAllByText('손님').length).toBeGreaterThan(0)
+  })
+})
+
+describe('카드에서 손님 알아보기(#660)', () => {
+  const at = (h: number, m: number) => new Date(2026, 5, 22, h, m, 30).toISOString()
+  const A = 'anon-bm7xa6qpaa8-1796215853272'
+  const B = 'anon-bm7xa6qpaa8-1796215859999'
+  const WORDS: Record<string, string> = { e1: '배송이 언제 와요?', e2: '환불을 받고 싶은데 어디에서 신청해야 하는지 모르겠어요' }
+
+  beforeEach(() => {
+    escalations = [
+      { ...base, id: 'e1', session_id: 's1', status: 'pending', visitor_id: A },
+      { ...base, id: 'e2', session_id: 's2', status: 'pending', visitor_id: B },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const asked = url.match(/escalations\/(e\d)\/messages/)
+      if (asked) return json([{ id: `m-${asked[1]}`, role: 'user', content: WORDS[asked[1]], created_at: at(21, 52) }])
+      if (url.includes('/escalations/')) return json(escalations)
+      if (url.includes('/visitors/')) return json([{ visitor_id: A, first_seen_at: at(9, 34), first_message: '' }, { visitor_id: B, first_seen_at: at(9, 41), first_message: '' }])
+      if (url.includes('/sessions/')) return json([{ session_id: 's1', visitor_id: A, created_at: at(21, 50), last_activity: at(21, 55) }, { session_id: 's2', visitor_id: B, created_at: at(21, 50), last_activity: at(21, 56) }])
+      return json([])
+    }))
+  })
+
+  it('이름은 「손님 · 첫 방문 시각」이고 카드 첫 줄은 손님의 마지막 말, 사유는 접혀 있다', async () => {
+    renderConsole()
+    const card = await screen.findByRole('article', { name: /^손님 · 09:34/ })
+    const words = await within(card).findByTestId('last-words')
+    expect(words).toHaveTextContent('“배송이 언제 와요?”')
+    expect(card.querySelector('[id^="esc-head-"]')?.nextElementSibling).toBe(words)
+    expect(card).toHaveAccessibleDescription('“배송이 언제 와요?”')
+    expect(within(card).getByText('도움 요청').closest('details')).not.toHaveAttribute('open')
+  })
+
+  it('「수락하기」 이름과 끝내기 확인 제목에 손님과 마지막 말 앞부분이 든다', async () => {
+    setRole('admin')
+    renderConsole()
+    expect(await screen.findByRole('button', { name: '수락하기 · 손님 · 09:34 · “배송이 언제 와요?”' })).toBeInTheDocument()
+    const claim = await screen.findByRole('button', { name: '수락하기 · 손님 · 09:41 · “환불을 받고 싶은데 어디에서 신청해야…”' })
+    const card = claim.closest('[role="article"]') as HTMLElement
+    await userEvent.click(within(card).getByRole('button', { name: /^대화 끝내기/ }))
+    expect(screen.getByRole('alertdialog', { name: '손님 · 09:41 “환불을 받고 싶은데 어디에서 신청해야…” 대화 끝내기' })).toBeInTheDocument()
   })
 })

@@ -2,9 +2,9 @@ import { scrollLogToBottom } from '@/lib/scroll'
 import { formatDateTime } from '@/lib/dateFormat'
 import { useState, useEffect, useMemo, useRef, ChangeEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, closeEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, takeoverSession } from '../api'
+import { listEscalations, claimEscalation, sendEscalationMessage, resolveEscalation, closeEscalation, openEscalationStream, sendTypingIndicator, getEscalationMessages, getSessionMessages, listSessions, listVisitors, takeoverSession } from '../api'
 import type { StreamHandle } from '../api'
-import type { EscalationOut, SessionListItemOut } from '../generated/model'
+import type { EscalationOut, SessionListItemOut, VisitorOut } from '../generated/model'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -20,7 +20,7 @@ import { useRowBusy } from '../lib/useRowBusy'
 import { ACTION_FAILED } from '../lib/failure'
 import { agoLabel } from '../lib/relativeTime'
 import { useIsAdmin } from '../lib/useAgentRole'
-import { visitorLabels } from '../lib/visitorLabel'
+import { visitorNamer } from '../lib/visitorLabel'
 import { SCREEN } from '../lib/screenNames'
 import { personName } from '../lib/personName'
 import { useAnnouncer } from '../lib/useAnnouncer'
@@ -282,9 +282,14 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
 
   const idleMs = Date.now() - new Date(lastActivity).getTime()
   const isStale = isClaimed && idleMs >= STALE_ACTIVITY_MS
+  // 카드를 가르는 것은 손님의 마지막 말이다(#660) — 넘김 사유는 카드마다 같아 접어 둔다.
+  const lastWords = [...messages].reverse().find(m => m.role === 'user')?.content ?? ''
+  const wordsHead = lastWords && `“${lastWords.length > 20 ? `${lastWords.slice(0, 20)}…` : lastWords}”`
+  const whoWithWords = [visitorName, wordsHead].filter(Boolean).join(' · ')
+  const wordsId = `esc-words-${esc.id}`
 
   return (
-    <Card ref={cardRef} role="article" aria-labelledby={`esc-head-${esc.id}`} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
+    <Card ref={cardRef} role="article" aria-labelledby={`esc-head-${esc.id}`} aria-describedby={lastWords ? wordsId : undefined} data-esc-id={esc.id} data-stale={isStale || undefined} className={cn('mb-3', isPending && 'border-destructive/60 bg-destructive/5', isStale && 'border-amber-500/60 bg-amber-500/5')}>
       <CardContent className="space-y-2 pt-5">
         {/* 낭독: 「손님 · 21:50 대기 중 자리 비움」 — 이름·상태·접속이 한 줄에 읽힌다(#505). 쉼표는 글로 넣지 않는다(#605). */}
         <div id={`esc-head-${esc.id}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -295,10 +300,16 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
             {active !== null && <>{' '}<Badge variant={active ? 'success' : 'secondary'} data-testid="presence">{active ? '접속 중' : '자리 비움'}</Badge></>}
           </span>
         </div>
+        {lastWords && <p id={wordsId} data-testid="last-words" className="line-clamp-2 break-words text-sm text-ink">“{lastWords}”</p>}
         <p className={cn('text-xs', isStale ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>마지막 활동 {agoLabel(lastActivity)}</p>
         {isClaimed && esc.claimed_by_name && <p className="break-words text-xs text-muted-foreground">담당 · <span data-testid="claimed-by">{personName(esc.claimed_by_name)}{esc.claimed_by_me ? ' (나)' : ''}</span></p>}
         {esc.flow_name && <p className="break-words text-xs text-muted-foreground">흐름 · <span data-testid="flow-name">{esc.flow_name}</span></p>}
-        {esc.reason && <p className="break-words text-xs text-muted-foreground">{esc.reason}</p>}
+        {esc.reason && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer py-1">넘긴 이유</summary>
+            <p className="break-words">{esc.reason}</p>
+          </details>
+        )}
 
         {start > 0 && (
           <>
@@ -328,7 +339,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
         {/* 같은 이름의 단추가 카드마다 되풀이된다 — 카드가 둘 이상이면 이름에 손님을 넣어 낭독으로 가른다(#506). */}
         <div className="flex flex-wrap items-center gap-2">
           {isPending && <>
-            <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} {...who('수락하기')} {...busyProps(isRowBusy(esc.id))} onClick={row(handleClaim)}>수락하기</Button>
+            <Button size="sm" title={CLAIM_HINT} aria-describedby={`claim-hint-${esc.id}`} {...(many ? { 'aria-label': `수락하기 · ${whoWithWords}` } : {})} {...busyProps(isRowBusy(esc.id))} onClick={row(handleClaim)}>수락하기</Button>
             <span id={`claim-hint-${esc.id}`} hidden>{CLAIM_HINT}</span>
           </>}
           {isClaimed && canResolve && <Button size="sm" variant="outline" {...who('AI에게 넘기기')} {...busyProps(isRowBusy(esc.id))} onClick={row(handleResolve)}>AI에게 넘기기</Button>}
@@ -336,7 +347,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
           {!standalone && <Button size="sm" variant="ghost" aria-label={`${visitorName} 단독 보기`} onClick={() => navigate(`/tenant/hitl/${esc.id}`)}>단독 보기</Button>}
         </div>
         {notice && <p ref={noticeRef} tabIndex={-1} role={notice.tone} className={cn('text-sm focus:outline-none', notice.tone === 'alert' ? 'text-destructive' : 'text-muted-foreground')}>{notice.text}</p>}
-        {closing && <HitlCloseConfirm visitorName={visitorName} message={CLOSE_CONFIRM} onConfirm={confirmClose} onCancel={cancelClose} />}
+        {closing && <HitlCloseConfirm visitorName={[visitorName, wordsHead].filter(Boolean).join(' ')} message={CLOSE_CONFIRM} onConfirm={confirmClose} onCancel={cancelClose} />}
       </CardContent>
     </Card>
   )
@@ -403,10 +414,21 @@ export default function HitlTab() {
   }
 
   // 흐름을 바꾸면 앞 흐름의 목록을 비우고 새로 받는다. 실패하면 「로딩 중」에 굳지 않고 오류와 「다시 시도」(#412).
+  // 손님 이름은 첫 방문 시각이다(#660) — 모르는 손님이 목록에 나타날 때만 손님 목록을 다시 받는다.
+  const visitorsRef = useRef<VisitorOut[]>([])
   const lists = useLoad<{ escalations: EscalationOut[]; sessions: SessionListItemOut[] }>(async () => {
     const f = flowId || undefined
     const [es, ss] = await Promise.all([listEscalations(f), listSessions(50, 0, f)])
-    return { escalations: Array.isArray(es) ? es : [], sessions: Array.isArray(ss) ? ss : [] }
+    const escalations = Array.isArray(es) ? es : []
+    const sessions = Array.isArray(ss) ? ss : []
+    const known = new Set(visitorsRef.current.map(v => v.visitor_id))
+    if ([...escalations, ...sessions].some(x => x.visitor_id && !known.has(x.visitor_id))) {
+      try {
+        const all = await listVisitors()
+        if (Array.isArray(all)) visitorsRef.current = all
+      } catch { /* failure-ok: 이름의 시각만 이 대화의 시작 시각으로 돌아간다 */ }
+    }
+    return { escalations, sessions }
   }, [flowId])
   const refresh = lists.reload
   const { region: liveRegion, announce } = useAnnouncer('hitl-live')
@@ -524,9 +546,10 @@ export default function HitlTab() {
 
   // 카드와 「다른 대화」가 같은 규칙으로 방문자를 부른다 — 같은 분에 시작한 손님은 꼬리표로 가른다(#505).
   const startedAt = new Map(sessions.map(s => [s.session_id, s.created_at]))
-  const names = visitorLabels([
-    ...escalations.map(e => ({ key: e.session_id, visitorId: e.visitor_id, startedAt: startedAt.get(e.session_id) ?? e.created_at })),
-    ...otherSessions.map(s => ({ key: s.session_id, visitorId: s.visitor_id, startedAt: s.created_at })),
+  const nameOf = visitorNamer([
+    ...visitorsRef.current.map(v => ({ visitorId: v.visitor_id, firstSeenAt: v.first_seen_at as string | null | undefined })),
+    ...escalations.map(e => ({ visitorId: e.visitor_id, firstSeenAt: startedAt.get(e.session_id) ?? e.created_at })),
+    ...otherSessions.map(s => ({ visitorId: s.visitor_id, firstSeenAt: s.created_at })),
   ])
 
   const handleTakeover = async (sessionId: string, btn: HTMLElement) => {
@@ -564,7 +587,7 @@ export default function HitlTab() {
         ) : <p className="text-sm text-muted-foreground">진행 중인 상담이 없습니다.</p>
       ) : (
         visibleEsc.map(esc => (
-          <EscalationCard key={esc.id} esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null}
+          <EscalationCard key={esc.id} esc={esc} visitorName={nameOf(esc.visitor_id, esc.session_id)} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null}
             many={visibleEsc.length > 1} standalone={!!escalationId}
             lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
             focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} onEnded={() => markEnded(esc.session_id)} onAnnounce={announce} />
@@ -583,7 +606,7 @@ export default function HitlTab() {
                 const isActive = activeIds.has(s.session_id)
                 const open = historyOpen.has(s.session_id)
                 const ended = isEnded(s)
-                const name = names.get(s.session_id) ?? ''
+                const name = nameOf(s.visitor_id, s.session_id)
                 return (
                   <li key={s.session_id} data-visitor-id={s.visitor_id}
                     className="rounded-md border border-border bg-card px-3 py-2 text-sm">

@@ -15,7 +15,7 @@ import LoadError from './LoadError'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
-import { visitorListName } from '../lib/visitorLabel'
+import { visitorNamer } from '../lib/visitorLabel'
 import { focusSettled } from '../lib/focus'
 import { useIsNarrow } from '../lib/useIsNarrow'
 
@@ -24,12 +24,17 @@ function useVisitorSearch() {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   // 실패를 「손님 없음」으로 보이지 않는다(#412). 같은 말로 다시 검색해도 다시 받는다.
+  // 이름의 겹침은 손님 전체로 가린다(#660) — 검색 결과만 보면 같은 손님의 이름이 달라진다.
+  const everyone = useRef<VisitorOut[]>([])
   const list = useLoad<VisitorOut[]>(async () => {
     const data = await listVisitors(query || undefined)
-    return Array.isArray(data) ? data : []
+    const found = Array.isArray(data) ? data : []
+    if (!query) everyone.current = found
+    return found
   }, [query])
   const load = (q: string) => (q === query ? void list.reload() : setQuery(q))
-  return { search, setSearch, load, list }
+  const nameOf = visitorNamer([...everyone.current, ...(list.data ?? [])].map(v => ({ visitorId: v.visitor_id, firstSeenAt: v.first_seen_at as string | null | undefined })))
+  return { search, setSearch, load, list, nameOf }
 }
 
 function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
@@ -40,7 +45,7 @@ function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
   hidden: boolean
   rootRef: RefObject<HTMLDivElement>
 }) {
-  const { search, setSearch, load, list } = found
+  const { search, setSearch, load, list, nameOf } = found
   const visitors = list.data ?? []
 
   return (
@@ -60,7 +65,7 @@ function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
             'mb-1 block w-full break-all rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent',
             selectedId === v.visitor_id && 'bg-accent font-medium',
           )}>
-          <span className="block">{visitorListName(v.visitor_id)}</span>
+          <span className="block">{nameOf(v.visitor_id)}</span>
           <VisitorFacts visitor={v} />
         </button>
       ))}
@@ -182,7 +187,7 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="mb-6">
-      <h5 className="mb-2 text-sm font-semibold text-foreground">{title}</h5>
+      <h3 className="mb-2 text-sm font-semibold text-foreground">{title}</h3>
       {children}
     </div>
   )
@@ -226,11 +231,11 @@ export default function VisitorsTab() {
           <div>
             {narrow && <Button size="sm" variant="ghost" className="mb-2" onClick={() => navigate('/tenant/visitors')}><span aria-hidden="true" className="mr-1">←</span>손님 목록</Button>}
             <div className="mb-3">
-              <h4 ref={headRef} tabIndex={-1} className="break-all text-sm font-semibold outline-none" title={visitorId}>{visitorListName(visitorId)}</h4>
+              <h2 ref={headRef} tabIndex={-1} className="break-all text-sm font-semibold outline-none" title={visitorId}>{found.nameOf(visitorId)}</h2>
               {selected && <VisitorFacts visitor={selected} />}
             </div>
             <Section title="대화">
-              <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at } })} />
+              <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at, name: found.nameOf(sess.visitor_id) } })} />
             </Section>
             <Section title="기억">
               {/* 손님마다 새 인스턴스 — 앞 손님의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}

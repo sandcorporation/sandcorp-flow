@@ -387,11 +387,11 @@ test.describe('익명 손님 식별과 좁은 상세(#638)', () => {
   /** 둘을 첫 말로 가리고 → 상세(전체 폭) → 목록의 그 줄로 돌아온다. */
   async function walk(page, act, tenant) {
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/visitors')
-    const refund = page.getByRole('button', { name: /손님 · 1111.*첫 방문.*첫 말 「환불 문의」/ })
-    const booking = page.getByRole('button', { name: /손님 · 2222.*첫 방문.*첫 말 「예약 변경」/ })
+    const refund = page.getByRole('button', { name: /손님 · \d\d:\d\d.*첫 방문.*첫 말 「환불 문의」/ })
+    const booking = page.getByRole('button', { name: /손님 · \d\d:\d\d.*첫 방문.*첫 말 「예약 변경」/ })
     await expect(refund).toBeVisible()
     await act(booking)
-    const head = page.getByRole('heading', { name: '손님 · 2222' })
+    const head = page.getByRole('heading', { level: 2, name: /^손님 · \d\d:\d\d( · 2222)?$/ }) // 같은 분에 온 손님이면 꼬리표
     await expect(head).toBeFocused()
     await expect(head.locator('..').getByText('첫 말 「예약 변경」')).toBeVisible()
     await expect(refund).toBeHidden()

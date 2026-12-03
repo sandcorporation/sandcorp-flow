@@ -1,4 +1,4 @@
-// 12바퀴 어드민 화면: 낭독 알림(#658). 앞 단계(손님·상담·초안)는 화면이 아니라 API 로 만든다.
+// 12바퀴 어드민 화면: 낭독 알림(#658)·전환 뒤 초점(#659)·카드에서 손님 알아보기(#660). 앞 단계(손님·상담·초안)는 화면이 아니라 API 로 만든다.
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 const { openVisitor } = require('./visitor')
@@ -41,7 +41,7 @@ test.describe('낭독 알림(#658)', () => {
     await expect(refresh).toBeFocused()
 
     const card = page.getByRole('article')
-    await expect(card.getByText('상담원 연결해 주세요')).toBeVisible()
+    await expect(card.getByTestId('last-words')).toHaveText('“상담원 연결해 주세요”')
     await visitor.say('빨리요')
     await expect(live).toHaveText(/새 말$/)
 
@@ -133,6 +133,7 @@ test.describe('전환 뒤 초점(#659)', () => {
     const confirm = page.getByRole('button', { name: '보관 확인' })
     await expect(confirm).toBeFocused()
     await expect(confirm).toHaveAccessibleDescription(/보관하면 목록에서 사라집니다/)
+    await shot(page, '659-desktop-archive')
     await page.getByRole('button', { name: '취소' }).press('Enter')
     await expect(archive).toBeFocused()
   })
@@ -148,6 +149,67 @@ test.describe('전환 뒤 초점(#659)', () => {
       await expect(head).toBeFocused()
       await expect(head).toBeInViewport()
       await shot(page, '659-390-step-sheet')
+    })
+  })
+})
+
+test.describe('카드에서 손님 알아보기(#660)', () => {
+  const REFUND = '상담원 환불해 주세요'
+  const BOOKING = '상담원 예약 바꿔 주세요'
+  /** 「손님 · 첫 방문 시각」(같은 분에 온 손님이면 끝 네 글자). */
+  const NAME = '손님 · \\d\\d:\\d\\d( · \\d{4})?'
+
+  /** 상담을 요청한 익명 손님 둘. */
+  async function twoRequests(name) {
+    const { tenant, api, slug } = await prepareChat(name)
+    await Promise.all([['1111', REFUND], ['2222', BOOKING]].map(async ([tail, text]) => {
+      const visitor = await openVisitor(slug, `anon-${uniqueSlug('v')}${tail}`)
+      await visitor.say(text)
+      await visitor.waitEvent('hitl_start')
+      visitor.close()
+    }))
+    await expect.poll(async () => (await ok(api.get('/api/tenant/escalations/'))).length).toBe(2)
+    return tenant
+  }
+
+  test('수락 단추 이름만으로 손님을 가려 키보드로 그 카드를 수락하고, 끝내기 확인이 누구인지 말한다', async ({ page }) => {
+    const tenant = await twoRequests('Loop12 Cards')
+    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/hitl')
+    await expect(page.getByRole('button', { name: new RegExp(`^수락하기 · ${NAME} · “`) })).toHaveCount(2)
+    await shot(page, '660-desktop-cards')
+    await page.getByRole('button', { name: new RegExp(`^수락하기 · ${NAME} · “${BOOKING}”$`) }).press('Enter')
+    const input = page.getByRole('textbox', { name: /에게 보낼 답$/ })
+    await expect(input).toBeFocused()
+    const claimed = page.getByRole('article').filter({ has: input })
+    await expect(claimed.getByTestId('last-words')).toHaveText(`“${BOOKING}”`)
+    await claimed.getByRole('button', { name: /^대화 끝내기/ }).press('Enter')
+    await expect(page.getByRole('alertdialog')).toHaveAccessibleName(new RegExp(`^${NAME} “${BOOKING}” 대화 끝내기$`))
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+
+    test('카드 첫 줄이 손님의 마지막 말이고 넘긴 이유는 접혀 있다', async ({ page }) => {
+      const tenant = await twoRequests('Loop12 Cards Phone')
+      await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/hitl')
+      const card = page.getByRole('article', { name: new RegExp(`^${NAME}`) }).first()
+      const words = card.getByTestId('last-words')
+      await expect(words).toBeInViewport()
+      await expect(card).toHaveAccessibleDescription(/^“상담원 .+”$/)
+      expect(await words.evaluate((el) => el.previousElementSibling.id)).toMatch(/^esc-head-/)
+      await expect(card.locator('details')).not.toHaveAttribute('open')
+      await shot(page, '660-390-cards')
+    })
+
+    test('손님 상세의 제목은 h2·h3 이고 이름이 목록과 같다', async ({ page }) => {
+      const tenant = await twoRequests('Loop12 Visitor Head')
+      await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/visitors')
+      const row = page.getByRole('button', { name: new RegExp(`첫 말 「${BOOKING}」`) })
+      const name = (await row.textContent()).match(new RegExp(NAME))[0]
+      await row.tap()
+      await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeFocused()
+      await expect(page.getByRole('heading', { level: 3 })).toHaveText(['대화', '기억'])
+      await shot(page, '660-390-visitor')
     })
   })
 })

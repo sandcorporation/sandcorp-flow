@@ -1,39 +1,37 @@
-// 상담 콘솔에서 방문자를 가르는 이름(#505). 위젯이 만든 익명 id(anon-…)는 기계 id 라 사람이 못 읽는다 —
-// 「손님 · 21:50」(대화를 시작한 시각)으로 보이고, 같은 분에 시작한 손님이 둘 이상이면 id 끝 네 글자를 꼬리표로 붙인다.
-// 카드와 「다른 대화」 목록이 같은 규칙을 쓰도록 한 곳에서 정한다.
+// 손님 이름의 한 규칙(#505·#660): 손님 목록·상세, 사람 상담 카드·「다른 대화」, 대화 상세 제목이 같은 이름을 쓴다.
+// 위젯이 만든 익명 id(anon-…)는 기계 id 라 사람이 못 읽는다 — 「손님 · 21:50」(첫 방문 시각)으로 보이고,
+// 같은 분에 처음 온 손님이 둘 이상이면 id 끝 네 글자를 꼬리표로 붙인다.
 
 const p2 = (n: number) => String(n).padStart(2, '0')
 // 위젯이 만든 익명 id: `anon-…`(보안 문맥이 아닐 때) 또는 UUID(randomUUID). 둘 다 기계 id 다.
 const ANON = /^(anon-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)/i
 
-/** 손님 목록·상세 머리의 이름(#608) — 익명 id(anon-…·UUID)는 기계 id 라 「손님 · 끝 네 글자」로 보인다. 첫 방문 시각·첫 말은 이름 아래에 따로 보인다(#638). */
-export const visitorListName = (id: string): string => (ANON.test(id) ? `손님 · ${id.slice(-4)}` : id)
+export type VisitorSeen = { visitorId: string | null | undefined; firstSeenAt?: string | null }
 
-export type VisitorEntry = { key: string; visitorId: string | null | undefined; startedAt: string | null | undefined }
-
-function clock(iso: string | null | undefined): string {
+function clock(iso: string | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : `${p2(d.getHours())}:${p2(d.getMinutes())}`
 }
 
-/** key(세션 id) → 보일 이름. 익명이 아니면 「손님 이름」, id 가 없으면 key 조각으로 돌아간다. */
-export function visitorLabels(entries: VisitorEntry[]): Map<string, string> {
-  const base = new Map<string, string>()
+/**
+ * 화면이 아는 손님 모음으로 이름 짓는 함수를 만든다. 같은 손님이 여러 번 들어 있으면 가장 이른 시각이 첫 방문이다.
+ * 익명이 아니면 「손님 이름」, id 가 없으면 세션 조각(`sessionKey`)으로 돌아간다.
+ */
+export function visitorNamer(seen: VisitorSeen[]): (visitorId: string | null | undefined, sessionKey?: string) => string {
+  const first = new Map<string, string>()
+  for (const { visitorId, firstSeenAt } of seen) {
+    if (!visitorId || !ANON.test(visitorId)) continue
+    const known = first.get(visitorId)
+    if (known === undefined || (firstSeenAt && (!known || Date.parse(firstSeenAt) < Date.parse(known)))) first.set(visitorId, firstSeenAt ?? '')
+  }
+  const base = (id: string) => { const t = clock(first.get(id)); return t ? `손님 · ${t}` : '손님' }
   const counts = new Map<string, number>()
-  for (const e of entries) {
-    const id = e.visitorId ?? ''
-    let label: string
-    if (!id) label = `세션 ${e.key.slice(0, 8)}…`
-    else if (ANON.test(id)) { const t = clock(e.startedAt); label = t ? `손님 · ${t}` : '손님' }
-    else label = `손님 ${id}`
-    base.set(e.key, label)
-    if (ANON.test(id)) counts.set(label, (counts.get(label) ?? 0) + 1)
+  for (const id of first.keys()) counts.set(base(id), (counts.get(base(id)) ?? 0) + 1)
+  return (visitorId, sessionKey = '') => {
+    if (!visitorId) return `세션 ${sessionKey.slice(0, 8)}…`
+    if (!ANON.test(visitorId)) return `손님 ${visitorId}`
+    const label = base(visitorId)
+    return (counts.get(label) ?? 0) > 1 ? `${label} · ${visitorId.slice(-4)}` : label
   }
-  const out = new Map<string, string>()
-  for (const e of entries) {
-    const label = base.get(e.key) ?? ''
-    out.set(e.key, (counts.get(label) ?? 0) > 1 ? `${label} · ${(e.visitorId ?? '').slice(-4)}` : label)
-  }
-  return out
 }
