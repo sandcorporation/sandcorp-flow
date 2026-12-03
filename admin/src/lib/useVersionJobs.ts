@@ -3,6 +3,8 @@ import type { DeployRequestOut } from '../generated/model'
 import type { DemoStep } from './deployDemo'
 
 export type DeployConfirming = { version: number; untested: boolean; demo: string[]; steps: DemoStep[] }
+/** 처리 중인 일 — 누른 단추의 이름을 「저장 중…」「배포 중…」으로 바꾼다(#658). `busy` 일 때만 뜻이 있다. */
+export type RunningJob = { kind: 'save' | 'deploy' | 'rollback'; version?: number }
 
 /** 승인·거절 한 건의 진행 상태. 카드가 화면에서 사라졌다 다시 나타나도 이어지게 밖에서 쥘 수 있다(#632). */
 export function useRequestJob() {
@@ -22,6 +24,7 @@ export type RequestJob = ReturnType<typeof useRequestJob>
 export function useVersionJobs(pending: DeployRequestOut | null) {
   const inFlight = useRef(false) // 렌더된 busy state 는 같은 렌더 안의 두 번째 이벤트(연타·Enter 연타)가 못 본다. ref 는 바로 보인다(#602)
   const [busy, setBusy] = useState(false)
+  const [running, setRunning] = useState<RunningJob | null>(null)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
@@ -46,7 +49,7 @@ export function useVersionJobs(pending: DeployRequestOut | null) {
   }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    inFlight, busy, setBusy, note, setNote, error, setError, info, setInfo, finished, setFinished,
+    inFlight, busy, setBusy, running, setRunning, note, setNote, error, setError, info, setInfo, finished, setFinished,
     refreshFailed, setRefreshFailed, confirming, setConfirming, requestInfo, request,
   }
 }

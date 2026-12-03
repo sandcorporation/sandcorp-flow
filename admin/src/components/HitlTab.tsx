@@ -23,6 +23,7 @@ import { useIsAdmin } from '../lib/useAgentRole'
 import { visitorLabels } from '../lib/visitorLabel'
 import { SCREEN } from '../lib/screenNames'
 import { personName } from '../lib/personName'
+import { useAnnouncer } from '../lib/useAnnouncer'
 
 const STATUS_LABEL: Record<string, string> = { pending: '대기 중', claimed: '진행 중', resolved: '완료' }
 const STATUS_VARIANT: Record<string, 'destructive' | 'default' | 'success'> = { pending: 'destructive', claimed: 'default', resolved: 'success' }
@@ -126,10 +127,12 @@ export function escalationActionError(status: number): string {
   return '요청을 처리하지 못했습니다.'
 }
 
-function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed, onEnded }: {
+function EscalationCard({ esc, visitorName, active, many = false, standalone = false, lastActivity, onUpdate, incomingMessage, syncKey = 0, focusReq = null, onFocusRequest, onFocusSettled, onFocusUsed, onEnded, onAnnounce }: {
   esc: EscalationOut; visitorName: string; active: boolean | null; many?: boolean; standalone?: boolean; lastActivity: string; onUpdate: () => Promise<void>; incomingMessage: ChatMsg | null; syncKey?: number
   focusReq?: FocusReq | null; onFocusRequest?: (kind: FocusReq['kind'], escId: string, origin: HTMLElement | null, keep?: boolean) => void
   onFocusSettled?: () => void; onFocusUsed?: () => void; onEnded?: () => void
+  /** 화면의 낭독 줄(#658). */
+  onAnnounce?: (text: string) => void
 }) {
   const isPending = esc.status === 'pending'
   const isClaimed = esc.status === 'claimed'
@@ -171,6 +174,15 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   useEffect(() => {
     if (incomingMessage) addLocal(incomingMessage)
   }, [incomingMessage])
+
+  // 손님 말이 늘 때만 알린다(#658) — 실시간 사건이든 끊긴 사이를 메우는 재조회든. 처음 받은 대화는 새 말이 아니다.
+  const customerWords = history.data ? messages.filter(m => m.role === 'user').length : null
+  const heardWords = useRef<number | null>(null)
+  useEffect(() => {
+    if (customerWords === null) return
+    if (heardWords.current !== null && customerWords > heardWords.current) onAnnounce?.(`${visitorName} 새 말`)
+    heardWords.current = customerWords
+  }, [customerWords]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 수락·상담 시작 뒤에는 새로 열린 답 입력칸으로 초점을 옮긴다(#401). 누른 곳에 있거나 body 로 빠졌을 때만(#504).
   useEffect(() => {
@@ -230,6 +242,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
       return
     }
     addLocal({ id: res.messageId, role: 'human_agent', content, created_at: new Date().toISOString(), localId: newLocalId() })
+    onAnnounce?.('보냈습니다')
     focusSettled(inputRef.current, cardRef.current)
   }
 
@@ -396,6 +409,18 @@ export default function HitlTab() {
     return { escalations: Array.isArray(es) ? es : [], sessions: Array.isArray(ss) ? ss : [] }
   }, [flowId])
   const refresh = lists.reload
+  const { region: liveRegion, announce } = useAnnouncer('hitl-live')
+  // 처음 받은 목록 뒤에 새로 나타난 대기 요청만 알린다(#658). 흐름을 바꾸면 목록이 비므로 다시 처음이다.
+  const heardPending = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (!lists.data) { heardPending.current = null; return }
+    const pendingIds = lists.data.escalations.filter(e => e.status === 'pending').map(e => e.id)
+    const heard = heardPending.current
+    if (!heard) { heardPending.current = new Set(pendingIds); return }
+    const fresh = pendingIds.filter(id => !heard.has(id))
+    fresh.forEach(id => heard.add(id))
+    if (fresh.length > 0) announce(`새 상담 요청 ${fresh.length}건`)
+  }, [lists.data, announce])
   // presence 델타는 받아 둔 목록의 active 를 바로 고친다 — 다음 재조회가 진실원천으로 다시 덮는다.
   const setActive = (sessionId: string, active: boolean) => lists.setData(d => d && {
     ...d, sessions: d.sessions.map(s => (s.session_id === sessionId ? { ...s, active } : s)),
@@ -462,6 +487,7 @@ export default function HitlTab() {
       </div>
     </div>
     {streamDown && <p role="status" className="mt-2 text-sm text-destructive">실시간 연결이 끊겼습니다 — 다시 연결 중</p>}
+    {liveRegion}
     </div>
   )
 
@@ -541,7 +567,7 @@ export default function HitlTab() {
           <EscalationCard key={esc.id} esc={esc} visitorName={names.get(esc.session_id) ?? ''} active={knownIds.has(esc.session_id) ? activeIds.has(esc.session_id) : null}
             many={visibleEsc.length > 1} standalone={!!escalationId}
             lastActivity={lastActivityOf(esc)} onUpdate={refresh} syncKey={syncKey} incomingMessage={incomingBySession[esc.session_id] ?? null}
-            focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} onEnded={() => markEnded(esc.session_id)} />
+            focusReq={focusReq?.escId === esc.id ? focusReq : null} onFocusRequest={requestFocus} onFocusSettled={settleFocus} onFocusUsed={() => setFocusReq(null)} onEnded={() => markEnded(esc.session_id)} onAnnounce={announce} />
         ))
       )}
 

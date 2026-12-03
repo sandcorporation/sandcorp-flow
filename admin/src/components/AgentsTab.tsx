@@ -19,6 +19,7 @@ import { useConfirm } from './ConfirmDialog'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import LoadError from './LoadError'
+import { useAnnouncer } from '../lib/useAnnouncer'
 
 const ROLE_LABEL: Record<string, string> = { admin: '관리자', member: '팀원' }
 
@@ -50,6 +51,7 @@ export default function AgentsTab() {
   const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const { region: roleRegion, announce } = useAnnouncer()
 
   // 목록 조회와 동작(만들기·바꾸기·내보내기)은 결과를 나눈다 — 동작은 됐는데 목록만 못 받은 것을 「못 했습니다」로 알리지 않는다(#473).
   const memberList = useLoad<MemberOut[]>(listMembers, [], '팀원 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
@@ -128,6 +130,7 @@ export default function AgentsTab() {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 팀원으로 바꿀 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '역할을 바꾸지 못했습니다.')
       return
     }
+    announce(`${memberLabel(m, isAdmin)} ${role === 'admin' ? '관리자로' : '팀원으로'} 바꿨습니다.`)
     await refreshAfter('members', '역할은 바꿨습니다.')
   }
 
@@ -206,6 +209,7 @@ export default function AgentsTab() {
 
       <section className="space-y-2">
         <h2 ref={membersHeadRef} tabIndex={-1} className="text-sm font-semibold outline-none">팀원 목록</h2>
+        {roleRegion}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {memberList.error && <LoadError message={listError('members', memberList.error)} onRetry={memberList.reload} />}
         {role === 'member' && <p className="text-xs text-muted-foreground">팀원 관리는 관리자만 할 수 있습니다.</p>}

@@ -140,3 +140,31 @@ describe('ConfigTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     within(row).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
   })
 })
+
+describe('비밀 저장 낭독(#658)', () => {
+  const statuses = () => [...document.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent)
+  it('저장하면 status 로 「비밀을 저장했습니다.」', async () => {
+    renderSecrets()
+    await userEvent.type(await screen.findByLabelText('비밀 이름'), 'CRM_TOKEN')
+    await userEvent.type(screen.getByLabelText('비밀 값'), SECRET_VALUE)
+    await userEvent.click(screen.getByRole('button', { name: '비밀 저장' }))
+    await waitFor(() => expect(statuses()).toContain('비밀을 저장했습니다.'))
+  })
+  it('실패하면 저장했다고 알리지 않는다', async () => {
+    vi.mocked(api.putSecret).mockRejectedValue(new Error('거절'))
+    renderSecrets()
+    await userEvent.type(await screen.findByLabelText('비밀 이름'), 'CRM_TOKEN')
+    await userEvent.type(screen.getByLabelText('비밀 값'), SECRET_VALUE)
+    await userEvent.click(screen.getByRole('button', { name: '비밀 저장' }))
+    await screen.findByRole('alert')
+    expect(statuses()).not.toContain('비밀을 저장했습니다.')
+  })
+  it('값 바꾸기도 같은 문구로 알린다', async () => {
+    vi.mocked(api.listSecrets).mockResolvedValue([{ name: 'CRM_TOKEN', created_at: '', updated_at: '' }])
+    renderSecrets()
+    await userEvent.click(await screen.findByRole('button', { name: 'CRM_TOKEN 값 바꾸기' }))
+    await userEvent.type(screen.getByLabelText('CRM_TOKEN 새 값'), SECRET_VALUE)
+    await userEvent.click(screen.getByRole('button', { name: '교체' }))
+    await waitFor(() => expect(statuses()).toContain('비밀을 저장했습니다.'))
+  })
+})

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useRowBusy } from '../lib/useRowBusy'
 import LoadError from './LoadError'
 import InfoTip from './InfoTip'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage } from '../lib/failure'
 import { SettingsFormsContext, useAnnounceForm, useClearOnOtherForm, useSettingsForms } from '../lib/settingsForms'
 
@@ -105,13 +106,14 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
   const [confirming, setConfirming] = useState<string | null>(null)
   const announce = useAnnounceForm()
   useClearOnOtherForm('secrets', () => setError('')) // 허용 도메인을 바꿨다 — 앞 비밀 오류는 이제 사실이 아니다(#606)
+  const { region: savedRegion, announce: say } = useAnnouncer() // 저장·교체 성공은 목록만 바뀌어 말로 알린다(#658)
 
   const save = async () => {
     announce('secrets')
     setError('')
     const v = value
     setValue('')  // 값은 보내는 즉시 상태에서 비운다(성공·실패 무관)
-    try { await putSecret(name.trim(), v); setName(''); await reload() }
+    try { await putSecret(name.trim(), v); setName(''); say('비밀을 저장했습니다.'); await reload() }
     catch (e) { setError(msg(e)) }
   }
   const replace = async (n: string) => {
@@ -119,7 +121,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
     setError('')
     const v = newValue
     setNewValue('')
-    try { await putSecret(n, v); setEditing(null); await reload() }
+    try { await putSecret(n, v); setEditing(null); say('비밀을 저장했습니다.'); await reload() }
     catch (e) { setError(msg(e)) }
   }
   const remove = async (n: string) => {
@@ -176,6 +178,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
           <InfoTip label="규칙 안내">이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</InfoTip>
         </div>
       ) : <p className={hint}>비밀 추가·교체·삭제는 관리자만 할 수 있습니다.</p>}
+      {savedRegion}
       {error && <p role="alert" className={errorCls}>{error}</p>}
     </section>
   )

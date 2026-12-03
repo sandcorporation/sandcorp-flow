@@ -43,8 +43,9 @@ test.describe('폰 시트와 진행 중 작업(#632)', () => {
     await expect(sheet).toHaveCount(0)
     // 키보드로 다시 열고 눌러도 같은 작업은 가지 않는다 — 낭독에도 처리 중(aria-disabled)이다
     await tabs.getByRole('button', { name: '버전' }).press('Enter')
-    await expect(save).toHaveAttribute('aria-disabled', 'true')
-    await save.press('Enter')
+    const saving = sheet.getByRole('button', { name: '저장 중…' }) // 처리 중에는 이름이 바뀐다(#658)
+    await expect(saving).toHaveAttribute('aria-disabled', 'true')
+    await saving.press('Enter')
     release()
     await expect(sheet.getByRole('alert')).toHaveText('버전을 저장하지 못했습니다.')
     expect(sent).toBe(1)

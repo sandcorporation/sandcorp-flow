@@ -6,7 +6,7 @@ import { HttpError } from '../mutator'
 import { focusResult } from '@/lib/focus'
 import { APPROVER_SHORTAGE, deployAction, needsTestConfirm, rollbackState } from '@/lib/deploy'
 import { demoSteps, type DemoStep } from '@/lib/deployDemo'
-import { useVersionJobs, type VersionJobs } from '@/lib/useVersionJobs'
+import { useVersionJobs, type RunningJob, type VersionJobs } from '@/lib/useVersionJobs'
 import DeployConfirm from './DeployConfirm'
 import DeployRequestCard, { fmtTime, type Me } from './DeployRequestCard'
 import { Button } from './ui/button'
@@ -43,7 +43,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   const own = useVersionJobs(pending)
   const jobs = shared ?? own
   const {
-    inFlight, busy, setBusy, note, setNote, error, setError, info, setInfo, finished, setFinished,
+    inFlight, busy, setBusy, running, setRunning, note, setNote, error, setError, info, setInfo, finished, setFinished,
     refreshFailed, setRefreshFailed, confirming, setConfirming, requestInfo,
   } = jobs
   const openerRef = useRef<HTMLElement | null>(null) // 확인창을 연 단추 — 취소·Esc 뒤 초점이 돌아갈 곳(#537)
@@ -64,9 +64,10 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     focusResult(error ? errorRef.current : infoRef.current, rootRef.current, openerRef.current)
   }, [finished]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (job: () => Promise<string | void>, fail: string) => {
+  const run = async (kind: RunningJob, job: () => Promise<string | void>, fail: string) => {
     if (inFlight.current) return
     inFlight.current = true
+    setRunning(kind)
     openerRef.current = null // 이 일은 패널 안에서 눌렀다 — 앞 확인의 단추는 상관없다
     setBusy(true)
     setError('')
@@ -85,7 +86,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     try { await refresh() } finally { setBusy(false); inFlight.current = false; setFinished((n) => n + 1) }
   }
 
-  const saveVersion = () => run(async () => {
+  const saveVersion = () => run({ kind: 'save' }, async () => {
     const r = await appsFlowsApiFlowsSaveVersion(flowId, { note: note.trim() || null }) // failure-ok: run() 이 catch 해 문구를 보인다
     const created = (r.data as unknown as { created: boolean }).created
     if (created) setNote('')  // 중복 가드로 새 버전이 안 생겼으면 적은 메모를 남겨 다음 저장에 쓴다(#103)
@@ -94,7 +95,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
 
   const deploy = (version: number) => {
     setConfirming(null)
-    return run(async () => {
+    return run({ kind: 'deploy', version }, async () => {
       const r = await appsFlowsApiFlowsDeploy(flowId, { version }) // failure-ok: run() 이 catch 해 문구를 보인다
       const { deployed, request } = r.data as unknown as { deployed: boolean; request?: { approver_shortage?: boolean } | null }
       requestInfo.current = !deployed
@@ -109,6 +110,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       inFlight.current = true
     }
     openerRef.current = opener
+    setRunning({ kind: 'deploy', version })
     setBusy(true)
     setError('')
     setInfo('')
@@ -137,7 +139,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
     void (async () => {
       const opener = deployOpener?.current ?? null
       openerRef.current = opener
-      setBusy(true); setError(''); setInfo('')
+      setRunning({ kind: 'deploy' }); setBusy(true); setError(''); setInfo('')
       try {
         await flush?.()
         const r = await appsFlowsApiFlowsSaveVersion(flowId, { note: null }) // failure-ok: 아래 catch 가 문구를 보인다
@@ -164,7 +166,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
   }
   // 승인·거절 결과는 이 패널의 알림으로 알리고 초점도 거기로 둔다 — 카드는 사라지고 단추는 비활성이 된다(#537).
   const decided = (message: string) => { requestInfo.current = false; setError(''); setInfo(message); setFinished((n) => n + 1) }
-  const rollback = () => run(async () => { await appsFlowsApiFlowsRollback(flowId); return '직전 버전으로 되돌렸습니다.' }, '되돌리지 못했습니다.') // failure-ok: run() 이 catch 해 문구를 보인다
+  const rollback = () => run({ kind: 'rollback' }, async () => { await appsFlowsApiFlowsRollback(flowId); return '직전 버전으로 되돌렸습니다.' }, '되돌리지 못했습니다.') // failure-ok: run() 이 catch 해 문구를 보인다
 
   const rb = rollbackState(versions, deployedVersion)
   const rbReason = !canDeploy ? '되돌리기는 관리자만 할 수 있습니다.' : rb.reason
@@ -186,7 +188,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
       {canDeploy && (
         <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); if (!busy) void saveVersion() }}>
           <Input aria-label="버전 메모" value={note} onChange={(e) => setNote(e.target.value)} placeholder="이 버전의 메모(선택)" maxLength={500} />
-          <Button type="submit" size="sm" variant="secondary" className="w-full" aria-disabled={busy || undefined}>버전 저장</Button>
+          <Button type="submit" size="sm" variant="secondary" className="w-full" aria-disabled={busy || undefined}>{busy && running?.kind === 'save' ? '저장 중…' : '버전 저장'}</Button>
         </form>
       )}
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-xs text-destructive">{error}</p>}
@@ -209,6 +211,7 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
         <ul className="space-y-1.5">
           {[...versions].sort((a, b) => b.number - a.number).map((v) => {
             const act = deployAction({ canDeploy, requiresApproval, version: v.number, deployedVersion, pendingVersion: pending?.version ?? null })
+            const label = busy && running?.kind === 'deploy' && running.version === v.number ? '배포 중…' : act.label
             return (
               <li key={v.number} data-version={v.number} data-deployed={v.number === deployedVersion ? 'true' : undefined}
                 className={`space-y-1 border bg-raised p-2 text-sm ${viewing === v.number ? 'border-ink' : 'border-line-soft'}`}>
@@ -224,8 +227,8 @@ export default function VersionsPanel({ flowId, versions, deployedVersion, pendi
                   </Button>
                   {v.number !== deployedVersion && (
                     <span title={act.reason}>
-                      <Button type="button" size="sm" className="h-7 px-2" aria-label={`v${v.number} ${act.label}`} disabled={act.disabled} aria-disabled={busy || undefined} onClick={(e) => { if (!busy) void askDeploy(v.number, e.currentTarget) }}>
-                        <Rocket className="h-3.5 w-3.5" />{act.label}
+                      <Button type="button" size="sm" className="h-7 px-2" aria-label={`v${v.number} ${label}`} disabled={act.disabled} aria-disabled={busy || undefined} onClick={(e) => { if (!busy) void askDeploy(v.number, e.currentTarget) }}>
+                        <Rocket className="h-3.5 w-3.5" />{label}
                       </Button>
                     </span>
                   )}

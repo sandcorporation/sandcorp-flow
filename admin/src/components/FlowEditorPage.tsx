@@ -79,6 +79,13 @@ export default function FlowEditorPage() {
   graphRef.current = graph
   const queue = useRef<Promise<void>>(Promise.resolve())
   const pending = useRef(0) // 보냈거나 줄 서 있는 저장 묶음 수 — 0이 돼야 「저장됨」
+  // 폰에서 「버전」 시트를 닫은 사이 끝난 저장·배포는 머리에 한 번 알린다(#658). 패널이 보이는 동안 끝난 것은 패널이 알렸다.
+  const [seenJob, setSeenJob] = useState(0)
+  const jobPanelShown = !narrow || sheet === 'versions'
+  useEffect(() => { if (jobPanelShown) setSeenJob(versionJobs.finished) }, [jobPanelShown, versionJobs.finished])
+  const unseenJob = !jobPanelShown && versionJobs.finished > seenJob
+  const unseenError = unseenJob ? versionJobs.error : ''
+  const markVersionsTab = unseenError !== '' // 「버전」 탭의 표시등·설명
   const sheetRef = useRef<HTMLElement>(null) // 폰 하단 시트 — 캔버스가 고른 노드를 시트 위로 옮길 때 높이를 잰다(#150)
   const spotRef = useRef<(() => { x: number; y: number }) | null>(null)
   // 단계를 더하거나 지운 결과 알림(#538) — 화면과 낭독 모두에 알린다. 초점은 새 단계의 설정 머리·지운 뒤엔 캔버스로 둔다.
@@ -319,7 +326,7 @@ export default function FlowEditorPage() {
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.versionsPanel && isAdmin && !viewing && (
           <Button type="button" size="sm" className="h-7" aria-disabled={versionJobs.busy || undefined} onClick={(e) => { if (versionJobs.busy) return; deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
-            <Rocket className="h-4 w-4" />배포
+            <Rocket className="h-4 w-4" />{versionJobs.busy && versionJobs.running?.kind === 'deploy' ? '배포 중…' : '배포'}
           </Button>
         )}
         {backend.embedMenu && flowInfo && (
@@ -328,6 +335,12 @@ export default function FlowEditorPage() {
           </Button>
         )}
       </div>
+      {narrow && backend.versionsPanel && (
+        <div data-testid="editor-job-result">
+          <p aria-live="polite" className="text-sm text-muted-foreground">{unseenJob && !unseenError ? versionJobs.info : ''}</p>
+          {unseenError && <p id="editor-job-error" role="alert" className="text-sm text-destructive">{unseenError}</p>}
+        </div>
+      )}
       {embedOpen && flowInfo && (
         <div className="max-w-xl">
           <FlowEmbedPanel flow={flowInfo} deployed={deployedVersion !== null} canManage={isAdmin} origin={window.location.origin} onChange={setFlowInfo} />
@@ -361,8 +374,9 @@ export default function FlowEditorPage() {
               .map(([k, label]) => (
                 <button
                   key={k} type="button" data-sheet-tab={k} aria-pressed={sheet === k} onClick={() => setSheet(sheet === k ? null : k)}
+                  aria-describedby={k === 'versions' && markVersionsTab ? 'editor-job-error' : undefined}
                   className={`min-w-0 flex-1 truncate px-1 text-sm ${sheet === k ? 'border-t-2 border-run font-semibold' : 'opacity-80'}`}
-                >{label}</button>
+                >{label}{k === 'versions' && markVersionsTab && <span aria-hidden="true" className="lamp lamp-alarm ml-1 inline-block" />}</button>
               ))}
           </nav>
         </>

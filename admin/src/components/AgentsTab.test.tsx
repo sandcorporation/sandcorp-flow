@@ -382,3 +382,18 @@ describe('AgentsTab — 행 요청 중에는 그 행의 버튼이 막힌다 (#41
     expect(await screen.findByText(/팀원 관리는 관리자만/)).toBeInTheDocument()
   })
 })
+
+describe('AgentsTab — 역할 바꾸기 낭독(#658)', () => {
+  it.each([
+    ['김관리 팀원으로 바꾸기', '김관리 팀원으로 바꿨습니다.'],
+    ['bob@example.com 관리자로 바꾸기', 'bob@example.com 관리자로 바꿨습니다.'],
+  ])('%s 를 누르면 status 로 「%s」', async (button, said) => {
+    vi.mocked(api.currentAgentRole).mockReturnValue('admin')
+    withSecondAdmin()
+    vi.mocked(api.changeMemberRole).mockResolvedValue(undefined as any)
+    render(<AgentsTab />)
+    await userEvent.click(await screen.findByRole('button', { name: button }))
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    expect(screen.getByText(said).closest('[aria-live="polite"]')).not.toBeNull()
+  })
+})
