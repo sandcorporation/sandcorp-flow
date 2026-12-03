@@ -7,6 +7,7 @@ import { formatDateTime } from '../lib/dateFormat'
 import { Button } from './ui/button'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './ui/table'
 import LoadError from './LoadError'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { useFocusOnRemove } from '@/lib/useFocusOnRemove'
 import { clientLabel, toolLabel } from '../lib/auditNames'
 
@@ -27,6 +28,7 @@ export default function AuditSection() {
   const [moreError, setMoreError] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
   const keepMore = useFocusOnRemove() // 마지막 쪽을 받으면 「더 보기」가 사라진다(#659)
+  const { region: moreRegion, announce: say } = useAnnouncer() // 표에 줄만 붙는다 — 말로 알린다(#684)
 
   if (first.error && !first.data) return <LoadError message={first.error} onRetry={first.reload} />
   if (!first.data) return <p className="text-sm text-muted-foreground">불러오는 중...</p>
@@ -37,6 +39,7 @@ export default function AuditSection() {
     if (!next || loadingMore) return
     const r = await runAction(() => listAuditEvents(next), setMoreError, { fallback: '다음 기록을 불러오지 못했습니다. 다시 시도하세요.', setBusy: setLoadingMore })
     if (!r.ok) return
+    say(`연결 기록 ${r.value.items.length}건을 더 불러왔습니다.`)
     setMore({ items: [...(more?.items ?? []), ...r.value.items], next: r.value.next_cursor })
   }
 
@@ -63,6 +66,7 @@ export default function AuditSection() {
           </TableBody>
         </Table>
       )}
+      {moreRegion}
       {moreError && <p role="alert" className="text-sm text-destructive">{moreError}</p>}
       {next && <Button ref={keepMore} type="button" variant="outline" size="sm" aria-disabled={loadingMore || undefined} onClick={() => void loadMore()}>더 보기</Button>}
     </section>

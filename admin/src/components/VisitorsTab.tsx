@@ -34,9 +34,17 @@ function useVisitorSearch() {
     if (!query) everyone.current = found
     return found
   }, [query])
-  const load = (q: string) => (q === query ? void list.reload() : setQuery(q))
+  // 사람이 시킨 검색의 결과만 말로 알린다(#684) — 처음 받은 목록은 알리지 않고, 실패하면 오류만 읽힌다.
+  const { region: foundRegion, announce } = useAnnouncer()
+  const asked = useRef(false)
+  const load = (q: string) => { asked.current = true; if (q === query) void list.reload(); else setQuery(q) }
+  useEffect(() => {
+    if (!asked.current || (!list.data && !list.error)) return
+    asked.current = false
+    if (!list.error) announce(list.data!.length ? `손님 ${list.data!.length}명을 찾았습니다.` : '찾은 손님이 없습니다.')
+  }, [list.data, list.error, announce])
   const nameOf = visitorNamer([...everyone.current, ...(list.data ?? [])].map(v => ({ visitorId: v.visitor_id, firstSeenAt: v.first_seen_at as string | null | undefined })))
-  return { search, setSearch, load, list, nameOf }
+  return { search, setSearch, load, list, nameOf, foundRegion }
 }
 
 function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
@@ -47,7 +55,7 @@ function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
   hidden: boolean
   rootRef: RefObject<HTMLDivElement>
 }) {
-  const { search, setSearch, load, list, nameOf } = found
+  const { search, setSearch, load, list, nameOf, foundRegion } = found
   const visitors = list.data ?? []
 
   return (
@@ -58,6 +66,7 @@ function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
           onKeyDown={e => e.key === 'Enter' && load(e.currentTarget.value)} />
         <Button size="sm" variant="outline" onClick={() => load(search)}>검색</Button>
       </div>
+      {foundRegion}
       {list.error && <LoadError message={list.error} onRetry={list.reload} />}
       {list.loading && <p className="text-xs text-muted-foreground">불러오는 중...</p>}
       {list.data?.length === 0 && <p className="text-xs text-muted-foreground">손님 없음</p>}
@@ -127,7 +136,7 @@ function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefO
   const memories = list.data ?? []
   const setMemories = (f: (prev: MemoryOut[]) => MemoryOut[]) => list.setData(prev => f(prev ?? []))
   const [editing, setEditing] = useState<MemoryOut | null>(null)
-  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제하면 줄만 사라진다 — 말로 알린다(#682)
+  const { region: doneRegion, announce: say } = useAnnouncer() // 삭제·저장은 줄만 바뀐다 — 말로 알린다(#682, #684)
   const [error, setError] = useState('')
 
   const handleDelete = async (memId: string) => {
@@ -145,6 +154,7 @@ function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefO
   const handleUpdate = async (mem: MemoryOut) => {
     const r = await runAction(() => updateMemory(visitorId, mem.id, { key: mem.key, value: mem.value }), setError, { fallback: '기억을 저장하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
+    say(`${mem.key} 기억을 저장했습니다.`)
     setMemories(m => m.map(x => x.id === mem.id ? r.value : x))
     setEditing(null)
   }
@@ -164,11 +174,11 @@ function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefO
   if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
   if (!list.data) return <p className="text-xs text-muted-foreground">불러오는 중...</p>
   // 마지막 기억을 지우면 표가 사라진다 — 알림 칸은 두 갈래 모두 첫 자리에 둬 같은 노드로 남긴다(#682).
-  if (memories.length === 0) return <>{deletedRegion}<p className="text-xs text-muted-foreground">기억 없음</p></>
+  if (memories.length === 0) return <>{doneRegion}<p className="text-xs text-muted-foreground">기억 없음</p></>
 
   return (
     <>
-      {deletedRegion}
+      {doneRegion}
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
       <Table>
         <TableHeader>

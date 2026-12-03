@@ -221,3 +221,23 @@ describe('OperatorTenants — 정지 조직 되살리기(#555)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('정지된 조직이 아닙니다')
   })
 })
+
+describe('OperatorTenants — 추가 뒤 한 번만 보이는 키 카드(#684)', () => {
+  function serve() {
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'POST'
+      ? reply(201, { id: 't2', name: '새상회', is_active: true, tenant_key: 'k', admin_invite_url: 'https://example.test/i', admin_invite_expires_at: '2026-12-07T00:00:00Z' })
+      : reply(200, [])) as unknown as typeof fetch
+  }
+
+  it.each([
+    ['Enter', async () => { await userEvent.type(screen.getByLabelText('조직 이름'), '새상회{Enter}') }],
+    ['「추가」 단추', async () => { await userEvent.type(screen.getByLabelText('조직 이름'), '새상회'); await userEvent.click(screen.getByRole('button', { name: '추가' })) }],
+  ])('%s 로 제출해도 초점이 키 카드에 닿고, 상태 줄이 한 번만 보인다고 알린다', async (_how, submit) => {
+    serve()
+    render(<OperatorTenants />)
+    await screen.findByText('조직이 없습니다')
+    await submit()
+    await waitFor(() => expect(screen.getByTestId('created-key')).toHaveFocus())
+    expect(screen.getByRole('status')).toHaveTextContent('「새상회」 조직을 추가했습니다. 키와 첫 관리자 링크는 한 번만 보입니다.')
+  })
+})

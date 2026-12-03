@@ -17,6 +17,7 @@ import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
 import { focusResult, focusSettled } from '@/lib/focus'
 import { koreanDetail } from '@/lib/failure'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { useFocusNext } from '../lib/useFocusNext'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
@@ -132,6 +133,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, noPermission, ref
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLElement>(null)
   const focusNext = useFocusNext() // 「새 대화」는 비우면 비활성이 된다(#659)
+  const { region: resetRegion, announce: say } = useAnnouncer() // 「새 대화」는 목록만 비운다 — 말로 알린다(#684)
   // 읽기 전용·대화를 다 쓴 때의 입력칸은 비활성이라 초점을 받지 못한다 — 이름 있는 「시험 대화」 구역이 받는다(#680).
   const wasClosed = useRef(closed)
   useEffect(() => {
@@ -149,7 +151,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, noPermission, ref
   return (
     <section ref={rootRef} tabIndex={-1} className="space-y-2" aria-label="시험 대화">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={(e) => { reset(); focusNext({ target: () => (areaRef.current?.disabled ? rootRef.current : areaRef.current), opener: e.currentTarget }) }} disabled={busy || turns.length === 0}>새 대화</Button>
+        <Button type="button" variant="outline" size="sm" onClick={(e) => { reset(); say('새 대화를 시작했습니다.'); focusNext({ target: () => (areaRef.current?.disabled ? rootRef.current : areaRef.current), opener: e.currentTarget }) }} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {noPermission && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
       {restoreError && retryRestore && <LoadError message={restoreError} onRetry={retryRestore} />}
@@ -159,6 +161,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, noPermission, ref
           <span className="block text-muted-foreground">{refusal.text}</span>
         </p>
       )}
+      {resetRegion}
       <ol className="space-y-2" aria-live="polite">
         {turns.map((t) => (
           <li key={t.n} className="space-y-1.5 text-sm">

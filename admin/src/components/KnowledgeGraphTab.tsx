@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { useFocusNext } from '../lib/useFocusNext'
 import { useSearchParams } from 'react-router-dom'
 import ForceGraph2D from 'react-force-graph-2d'
@@ -34,6 +35,7 @@ export default function KnowledgeGraphTab() {
   const retry = useRef<() => void>(() => {}) // 실패한 그 동작을 「다시 시도」한다
   const searchRef = useRef<HTMLButtonElement>(null)
   const focusNext = useFocusNext()
+  const { region: foundRegion, announce: say } = useAnnouncer() // 초점은 검색칸에 남는다 — 결과 수를 말로 알린다(#684)
 
   const mergeSubgraph = useCallback((subNodes: GraphNode[], subEdges: GraphEdge[]) => {
     setNodes(prev => {
@@ -65,6 +67,8 @@ export default function KnowledgeGraphTab() {
     setEdges(r.value.edges || [])
     setSelected(null)
     setSearched(true)
+    const found = r.value.nodes?.length ?? 0
+    say(found ? `낱말 ${found}개를 찾았습니다.` : '검색 결과가 없습니다.')
   }
 
   // ?entity= 로 진입 시 자동 검색(딥링크).
@@ -92,6 +96,7 @@ export default function KnowledgeGraphTab() {
         <Button ref={searchRef} onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>
       </div>
 
+      {foundRegion}
       {error && <LoadError message={error} onRetry={() => retry.current()} />}
       {!searched && !error && <div data-testid="kg-empty" className="py-12 text-center text-sm text-muted-foreground">낱말을 검색하면 지식이 여기에 표시됩니다.</div>}
       {searched && nodes.length === 0 && !loading && !error && <div data-testid="kg-no-results" className="py-12 text-center text-sm text-muted-foreground">일치하는 낱말이 없습니다.</div>}
