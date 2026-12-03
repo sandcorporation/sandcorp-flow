@@ -119,6 +119,24 @@ describe('팀원 화면: 초대·내보내기', () => {
     await press(button('닫기'))
     await focused(() => button('초대 링크 만들기'))
   })
+
+  it('다음 링크를 만드는 중에 카드를 닫으면 「팀원 초대」 제목에 있다(#680)', async () => {
+    const later = deferred<Response>()
+    let posts = 0
+    const made = () => json({ ...invite, id: 'i2', url: 'https://example.test/invite' }, 201)
+    serve((url, m) => {
+      if (url.endsWith('/members/me')) return json({ id: 'a1', user_id: 'a1', name: '김관리', role: 'admin', is_active: true })
+      if (m === 'POST') return ++posts === 1 ? made() : later.promise
+      return json([])
+    })
+    render(<AgentsTab />)
+    await press(await screen.findByRole('button', { name: '초대 링크 만들기' }))
+    await screen.findByLabelText('초대 링크')
+    await press(button('초대 링크 만들기'))
+    await press(button('닫기'))
+    await focused(heading('팀원 초대'))
+    await act(async () => { later.resolve(made()) })
+  })
 })
 
 describe('문서 화면', () => {
@@ -298,6 +316,24 @@ describe('조직 화면', () => {
     await focused(() => button('모래상회 관리자 초대 링크 만들기'))
   })
 
+  it('그 행이 잠긴 사이 링크 안내를 닫으면 조직 목록 제목에 있다(#680)', async () => {
+    const rows = [{ id: 't1', name: '모래상회', slug: 'morae', is_active: true, created_at: null, active_admin_count: 1 }]
+    const later = deferred<Response>()
+    serve((url, m) => {
+      if (m === 'GET') return json(rows)
+      return url.includes('invite') ? json({ url: 'https://example.test/i' }) : later.promise
+    })
+    render(<OperatorTenants />)
+    await press(await screen.findByRole('button', { name: '모래상회 관리자 초대 링크 만들기' }))
+    await screen.findByTestId('admin-invite')
+    await press(button('모래상회 정지'))
+    await press(await screen.findByRole('button', { name: '정지' }))
+    await waitFor(() => expect(button('모래상회 관리자 초대 링크 만들기')).toBeDisabled())
+    await press(button('✕ 닫기'))
+    await focused(() => screen.getByRole('heading', { name: /조직 목록/ }))
+    await act(async () => { later.resolve(json({}, 500)) })
+  })
+
   it.each([['정지', '정지'], ['삭제', '삭제']])('%s 가 거절되면 그 단추로 돌아온다', async (action, confirm) => {
     const gate = await open({ fail: true })
     await press(button(`모래상회 ${action}`))
@@ -348,6 +384,45 @@ describe('단추 하나짜리 요청', () => {
     render(<Chat />)
     await press(button('새 대화'))
     await focused(() => screen.getByLabelText('시험 메시지'))
+  })
+
+  const turn = { n: 1, message: '안녕', reply: '네', entries: [], errors: [], pending: false } as never
+  const exhausted = { code: 'try_turns_exhausted', title: '체험 대화를 모두 썼어요', text: '가입하면 이어서 시험할 수 있어요.', closed: true }
+  const chat = () => screen.getByRole('region', { name: '시험 대화' })
+
+  it('읽기 전용이라 입력칸이 잠겨 있으면 「새 대화」 뒤에는 「시험 대화」 구역에 있다(#680)', async () => {
+    function Chat() {
+      const [turns, setTurns] = useState([turn])
+      return <TestChat turns={turns} busy={false} send={() => {}} reset={() => setTurns([])} readOnly />
+    }
+    render(<Chat />)
+    await press(button('새 대화'))
+    expect(screen.getByLabelText('시험 메시지')).toBeDisabled()
+    await focused(chat)
+  })
+
+  const Closing = ({ closed }: { closed: boolean }) => (
+    <>
+      <button type="button">밖</button>
+      <TestChat turns={[turn]} busy={false} send={() => {}} reset={() => {}} readOnly={false} refusal={closed ? exhausted : null} />
+    </>
+  )
+
+  it('대화를 다 써 쓰던 입력칸이 잠기면 「시험 대화」 구역에 있다(#680)', async () => {
+    const view = render(<Closing closed={false} />)
+    screen.getByLabelText('시험 메시지').focus()
+    view.rerender(<Closing closed />)
+    await focused(chat)
+  })
+
+  it('다 쓴 때 초점이 이미 밖에 있으면 두고, 잠긴 채 다시 그려진 대화는 초점을 가져오지 않는다(#680)', async () => {
+    const view = render(<Closing closed={false} />)
+    button('밖').focus()
+    view.rerender(<Closing closed />)
+    expect(document.activeElement).toBe(button('밖'))
+    view.unmount()
+    render(<Closing closed />)
+    expect(document.activeElement).toBe(document.body)
   })
 })
 
