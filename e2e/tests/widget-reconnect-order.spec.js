@@ -1,14 +1,23 @@
+const fs = require('fs')
+const path = require('path')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, uniqueSlug } = require('./memberToken')
 
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
+const SHOTS = process.env.SHOTS_DIR
+const shot = async (page, name) => {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
+}
 
 const WELCOME = '안녕하세요, 무엇을 도와드릴까요?'
 const QUESTION = '상담원 연결해 주세요'
 const AGENT_REPLY = '네, 상담원입니다. 말씀해 주세요.'
 const WAITING = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
 const JOINED = '상담원이 들어왔어요'
+const HANDED_BACK = 'AI 상담으로 전환되었습니다.'
 
 // 환영 인사가 있고 '상담원' 말은 결정적 Fake LLM 이 늘 상담으로 넘긴다(hitl.spec.js 와 같다). 시험마다 새 조직.
 async function setupTenant() {
@@ -102,6 +111,31 @@ const logOrder = (page) => page.getByRole('log').locator('[data-role]').evaluate
 )
 
 const IN_ORDER = [WELCOME, QUESTION, WAITING, JOINED, AGENT_REPLY]
+
+// 상담을 AI 에게 넘겨 끝낸 뒤 새로고침해도 대기·입장·전환 안내가 제자리에 있다(#670) — 데스크톱과 390 터치.
+for (const [name, screen] of [
+  ['desktop', { viewport: { width: 1280, height: 800 } }],
+  ['touch-390', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+]) {
+  test.describe(`AI 에게 넘긴 뒤 새로고침(${name})`, () => {
+    test.use(screen)
+
+    test('낭독 log 에 환영→질문→대기→입장→직원 답→전환 순서로 남는다', async ({ page }) => {
+      const t = await setupTenant()
+      const visitorId = `handed-back-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const { visitor, esc } = await converse(t, visitorId)
+      await adminJson(t.tenant.token, `/api/tenant/escalations/${esc.id}/resolve`, { method: 'POST' })
+      await visitor.waitEvent('hitl_end')
+      visitor.close()
+
+      await page.goto(`${WIDGET_URL}/embed/chatbot/${t.slug}/?visitor_id=${visitorId}`)
+      await expect(page.getByRole('log').getByText(HANDED_BACK)).toBeVisible()
+      expect(await logOrder(page)).toEqual([...IN_ORDER, HANDED_BACK])
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI 상담')
+      await shot(page, `widget-handed-back-${name}`)
+    })
+  })
+}
 
 test.describe('재연결 때 대기·입장 안내의 자리(#643)', () => {
   test('상담 중에 끊고 다시 붙어도(거듭) 환영→질문→대기→입장→직원 답 순서다', async ({ page }) => {

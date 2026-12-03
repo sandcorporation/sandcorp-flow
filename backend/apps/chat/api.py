@@ -81,10 +81,7 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
         defaults={"opened_by_key": bool(flow)},
     )
 
-    existing = await sync_to_async(
-        lambda: [{"role": m.role, "content": m.content}
-                 for m in ChatMessage.objects.filter(session=session).order_by("created_at")]
-    )()
+    existing = await sync_to_async(_timeline)(session)
     welcome = config.welcome_message if config else ""
     stream_kwargs: dict[str, Any]
     # 메시지가 없어도 사람이 맡은 상담이면 그 상태를 싣는다(#585) — 위젯은 history(빈 목록 포함)가 있는 connected 에서 읽는다.
@@ -144,6 +141,28 @@ def _agent_joined(session: ChatSession) -> bool:
     from apps.escalation.models import Escalation
 
     return Escalation.objects.filter(session=session, status=Escalation.STATUS_CLAIMED).exists()
+
+
+def _timeline(session: ChatSession) -> list[dict[str, str]]:
+    """대화 말과 상담 사건(요청·입장·AI 에게 넘김)을 일어난 시각 순서로(#670). 사건은 ``role: system`` + ``kind`` 이고
+    문구는 위젯이 고른다. 상담원이 먼저 넘겨받은 상담에는 요청 사건이 없다. 사람이 대화를 마친 세션은 다시 붙지 않는다(#471).
+    """
+    from apps.escalation.models import Escalation
+
+    entries = [
+        (m.created_at, {"role": m.role, "content": m.content})
+        for m in ChatMessage.objects.filter(session=session).order_by("created_at")
+    ]
+    for esc in Escalation.objects.filter(session=session).select_related("claim"):
+        claim = getattr(esc, "claim", None)  # 수락 전·수락 없이 끝낸 상담에는 없다
+        events = (
+            ("hitl_waiting", esc.created_at if esc.trigger_type != Escalation.TRIGGER_AGENT else None),
+            ("hitl_joined", claim.claimed_at if claim else None),
+            ("hitl_ended", esc.resolved_at),
+        )
+        entries += [(at, {"role": "system", "kind": kind}) for kind, at in events if at]
+    entries.sort(key=lambda entry: entry[0])
+    return [item for _, item in entries]
 
 
 def _flow_closed(session: ChatSession) -> bool:
