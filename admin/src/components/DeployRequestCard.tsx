@@ -10,6 +10,7 @@ import { useRequestJob, type RequestJob } from '@/lib/useVersionJobs'
 import { Button } from './ui/button'
 import { formatDateTime } from '@/lib/dateFormat'
 import { koreanDetail } from '../lib/failure'
+import { useFocusOnRemove } from '../lib/useFocusOnRemove'
 
 export const fmtTime = formatDateTime
 
@@ -32,6 +33,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
   const { inFlight, busy, setBusy, error, setError, refreshFailed, setRefreshFailed, confirming, setConfirming } = shared ?? own
   const approve = approveState({ canApprove, isMine: !!me && isMyRequest(request, me), shortage: !!request.approver_shortage })
   const rootRef = useRef<HTMLDivElement>(null)
+  const keepRefresh = useFocusOnRemove() // 다시 받아 「다시 시도」가 사라지면 남은 구역 제목으로(#659)
   const reasonId = `deploy-request-reason-${request.id}`
   const openerRef = useRef<HTMLElement | null>(null)
   /** 부모 재조회. 거절(throw·false)이면 「처리는 됐지만 목록을 못 불러왔어요」 + 다시 시도를 보인다. */
@@ -105,7 +107,7 @@ export default function DeployRequestCard({ request, canApprove, me, onDecided, 
         onConfirm={() => void decide('approve')} onCancel={cancelConfirm} scope={rootRef.current} />}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {refreshFailed && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+        <div ref={keepRefresh} role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
           <span>처리는 됐지만 목록을 불러오지 못했어요.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>다시 시도</Button>
         </div>

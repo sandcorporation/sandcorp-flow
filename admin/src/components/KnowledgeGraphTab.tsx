@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useFocusNext } from '../lib/useFocusNext'
 import { useSearchParams } from 'react-router-dom'
 import ForceGraph2D from 'react-force-graph-2d'
 import { searchGraph, graphNeighbors } from '../api'
@@ -31,6 +32,8 @@ export default function KnowledgeGraphTab() {
   const [selected, setSelected] = useState<GraphNode | null>(null)
   const [error, setError] = useState('')
   const retry = useRef<() => void>(() => {}) // 실패한 그 동작을 「다시 시도」한다
+  const searchRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext()
 
   const mergeSubgraph = useCallback((subNodes: GraphNode[], subEdges: GraphEdge[]) => {
     setNodes(prev => {
@@ -56,6 +59,7 @@ export default function KnowledgeGraphTab() {
     retry.current = () => void runSearch(q)
     // 실패하면 버튼이 「검색 중…」에 굳지 않고 오류와 「다시 시도」를 보인다(#412). 앞 결과는 「없음」으로 바꾸지 않는다.
     const r = await runAction(() => searchGraph(q), setError, { fallback: '검색하지 못했습니다. 연결을 확인하고 다시 시도하세요.', setBusy: setLoading })
+    focusNext({ target: () => searchRef.current }) // 「검색」은 요청 동안 비활성이었다 — 입력칸에서 Enter 였으면 그대로 둔다(#659)
     if (!r.ok) return
     setNodes(r.value.nodes || [])
     setEdges(r.value.edges || [])
@@ -85,7 +89,7 @@ export default function KnowledgeGraphTab() {
         <Input aria-label="낱말 검색" data-testid="kg-search" className="flex-1" placeholder="낱말을 검색하세요 (이름·설명)"
           value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && runSearch(e.currentTarget.value)} />
-        <Button onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>
+        <Button ref={searchRef} onClick={() => runSearch(query)} disabled={loading}>{loading ? '검색 중…' : '검색'}</Button>
       </div>
 
       {error && <LoadError message={error} onRetry={() => retry.current()} />}

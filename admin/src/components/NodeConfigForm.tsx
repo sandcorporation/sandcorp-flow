@@ -11,6 +11,7 @@ import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Select } from './ui/select'
 import { Textarea } from './ui/textarea'
+import { useFocusNext } from '@/lib/useFocusNext'
 
 type Ctx = { readOnly: boolean; kind: string; errors: Map<string, string[]>; after?: Record<string, ReactNode> }
 
@@ -116,6 +117,8 @@ function FieldView({ spec, path, value, ctx, onChange }: { spec: FieldSpec; path
   const help = text.help ? <p className="text-xs text-muted-foreground">{text.help}</p> : null
   const bad = errs.length > 0
   const common = { 'aria-invalid': bad || undefined, 'aria-describedby': bad ? `${id}-err` : undefined } as const
+  const addRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext() // 줄을 지우면 「삭제」가 사라지거나 다음 줄 것이 된다(#659)
 
   switch (spec.kind) {
     case 'string':
@@ -203,11 +206,11 @@ function FieldView({ spec, path, value, ctx, onChange }: { spec: FieldSpec; path
                   onChange={(v) => onChange(rows.map((r, j) => (j === i ? withValue(r, f.key, v) : r)))} />
               ))}
               {!ctx.readOnly && (
-                <Button type="button" size="sm" variant="outline" aria-label={`${text.label} ${i + 1}번 삭제`} onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" />삭제</Button>
+                <Button type="button" size="sm" variant="outline" aria-label={`${text.label} ${i + 1}번 삭제`} onClick={(e) => { onChange(rows.filter((_, j) => j !== i)); focusNext({ target: () => addRef.current, opener: e.currentTarget }) }}><Trash2 className="h-4 w-4" />삭제</Button>
               )}
             </div>
           ))}
-          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { ...blank }])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
+          {!ctx.readOnly && <Button ref={addRef} type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { ...blank }])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
           {err}
         </fieldset>
       )
@@ -236,6 +239,8 @@ function HeaderRows({ path, text, value, ctx, err, help, onChange }: {
   path: string; text: { label: string; add?: string; keyLabel?: string; valueLabel?: string; keyPlaceholder?: string; valuePlaceholder?: string }; value: Record<string, string>; ctx: Ctx; err: React.ReactNode; help: React.ReactNode; onChange: (v: unknown) => void
 }) {
   const fromProps = () => Object.entries(value)
+  const addRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext()
   const [rows, setRows] = useState<[string, string][]>(fromProps)
   const sent = useRef(JSON.stringify(value))
   const key = JSON.stringify(value)
@@ -262,10 +267,10 @@ function HeaderRows({ path, text, value, ctx, err, help, onChange }: {
           <Input id={`${path}-v-${i}`} value={v} readOnly={ctx.readOnly} onChange={(e) => edit(i, k, e.target.value)} onBlur={() => !ctx.readOnly && commit(rows)}
             placeholder={isHeaders ? (headerNeedsSecretRef(k, '') ? 'Bearer {{secret.이름}}' : '') : text.valuePlaceholder} aria-invalid={(isHeaders && headerNeedsSecretRef(k, v)) || undefined} />
           {isHeaders && headerNeedsSecretRef(k, v) && <p className="text-xs text-destructive">인증 헤더에는 비밀 원문 대신 {'{{secret.이름}}'} 참조를 넣으세요. (예: Bearer {'{{secret.shop_key}}'})</p>}
-          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" aria-label={`${itemName} ${i + 1}번 삭제`} onClick={() => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next) }}><Trash2 className="h-4 w-4" />삭제</Button>}
+          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" aria-label={`${itemName} ${i + 1}번 삭제`} onClick={(e) => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next); focusNext({ target: () => addRef.current, opener: e.currentTarget }) }}><Trash2 className="h-4 w-4" />삭제</Button>}
         </div>
       ))}
-      {!ctx.readOnly && <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, ['', '']])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
+      {!ctx.readOnly && <Button ref={addRef} type="button" size="sm" variant="outline" onClick={() => setRows([...rows, ['', '']])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
       {err}
     </fieldset>
   )

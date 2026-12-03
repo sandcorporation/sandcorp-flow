@@ -30,6 +30,7 @@ import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { focusSettled } from '../lib/focus'
+import { useFocusNext } from '../lib/useFocusNext'
 import { useArrivalFocus } from '../lib/useArrivalFocus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
@@ -91,6 +92,12 @@ export default function ConfigTab() {
   const [keyCopyFailed, setKeyCopyFailed] = useState(false)
   const [keyCopied, setKeyCopied] = useState(false)
   const newKeyRef = useRef<HTMLElement>(null)
+  // 눌린 단추가 사라지는 동작 뒤 초점(#659)
+  const focusNext = useFocusNext()
+  const summaryRef = useRef<HTMLDivElement>(null)
+  const holidayRef = useRef<HTMLInputElement>(null)
+  const resetKeyRef = useRef<HTMLButtonElement>(null)
+  const copyKeyRef = useRef<HTMLButtonElement>(null)
   const [flows, setFlows] = useState<FlowOut[] | undefined>(undefined) // 「내 사이트에 붙이기」 카드의 임베드 켠 흐름(#247)
   const [resetConfirm, setResetConfirm] = useState(false)
   const [slug, setSlug] = useState('')
@@ -177,6 +184,7 @@ export default function ConfigTab() {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
       receive(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
       setOneShotKey('')
+      focusNext({ target: () => summaryRef.current }) // 카드가 사라진다 — 요약으로
     } catch (e) {
       // 키를 서버가 거절(400)했을 때만 「키를 확인하세요」 — 응답 없음·5xx 는 일반 문구(#474).
       setOneShotError(e instanceof HttpError && e.status === 400 ? '설정 실패 — OpenAI API 키를 확인하세요.' : `설정 실패 — ${failureMessage(e, ACTION_FAILED)}`)
@@ -247,6 +255,7 @@ export default function ConfigTab() {
       setKeyCopyFailed(false)
       setKeyCopied(false)
       setResetConfirm(false)
+      focusNext({ target: () => copyKeyRef.current })
     } catch (e) { setResetError(failureMessage(e, '재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')); setResetConfirm(false) }
   }
 
@@ -369,7 +378,7 @@ export default function ConfigTab() {
           )}
           {/* 3종 동일 → 컴팩트 요약 카드 */}
           {allSameProvider && (
-            <div className="rounded-lg border border-border bg-card p-4 text-sm">
+            <div ref={summaryRef} tabIndex={-1} data-testid="provider-summary" className="rounded-lg border border-border bg-card p-4 text-sm">
               <span className="font-medium">AI 제공자: {providerLabel(llmType)}</span>
               <span className="ml-2 text-muted-foreground">· 답변 {config.llm_provider_type ? config.model_id : '기본 모델'} · 지식 등록 {config.embed_model || '(미설정)'} · 이미지 글자 읽기 {config.ocr_model || '(미설정)'}</span>
             </div>
@@ -611,7 +620,7 @@ export default function ConfigTab() {
               <div className="space-y-2">
                 <Label>휴일 (쉬는 날)</Label>
                 <div className="flex items-center gap-2">
-                  <Input aria-label="휴일 추가" type="date" className="w-44" value={holidayInput}
+                  <Input ref={holidayRef} aria-label="휴일 추가" type="date" className="w-44" value={holidayInput}
                     onChange={e => setHolidayInput(e.target.value)} />
                   <Button size="sm" variant="outline" type="button"
                     onClick={() => { addHoliday(holidayInput); setHolidayInput('') }}>추가</Button>
@@ -622,7 +631,7 @@ export default function ConfigTab() {
                       <li key={d}>
                         <Badge variant="secondary" className="gap-1">{d}
                           <button type="button" aria-label={`휴일 ${d} 삭제`} className="ml-1 leading-none"
-                            onClick={() => removeHoliday(d)}>×</button>
+                            onClick={() => { removeHoliday(d); focusNext({ target: () => holidayRef.current }) }}>×</button>
                         </Badge>
                       </li>
                     ))}
@@ -724,8 +733,8 @@ export default function ConfigTab() {
                   <p className="text-xs font-semibold text-foreground">새 서버 연동 키 (지금만 표시됩니다. 반드시 복사하세요.)</p>
                   <code ref={newKeyRef} className="block break-all text-sm">{newKey}</code>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
-                    <Button size="sm" variant="outline" onClick={() => setNewKey(null)}>확인 완료</Button>
+                    <Button ref={copyKeyRef} size="sm" onClick={() => copyNewKey(newKey)}>{keyCopied ? '복사됨' : '복사'}</Button>
+                    <Button size="sm" variant="outline" onClick={() => { setNewKey(null); focusNext({ target: () => resetKeyRef.current }) }}>확인 완료</Button>
                   </div>
                   <CopiedStatus copied={keyCopied} />
                   {keyCopyFailed && <CopyFailed />}
@@ -733,10 +742,10 @@ export default function ConfigTab() {
               </Card>
             ) : (
               <div className="flex items-center gap-3">
-                <Button variant={resetConfirm ? 'destructive' : 'outline'} onClick={handleResetKey}>
+                <Button ref={resetKeyRef} variant={resetConfirm ? 'destructive' : 'outline'} onClick={handleResetKey}>
                   {resetConfirm ? '정말 재발급하시겠습니까? (클릭 시 즉시 실행)' : '서버 연동 키 재발급'}
                 </Button>
-                {resetConfirm && <Button size="sm" variant="ghost" onClick={() => setResetConfirm(false)}>취소</Button>}
+                {resetConfirm && <Button size="sm" variant="ghost" onClick={() => { setResetConfirm(false); focusNext({ target: () => resetKeyRef.current }) }}>취소</Button>}
               </div>
             )}
             {resetError && <p role="alert" className={errorCls}>{resetError}</p>}

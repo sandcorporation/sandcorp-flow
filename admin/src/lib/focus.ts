@@ -30,3 +30,15 @@ export function focusResult(target: HTMLElement | null | undefined, scope?: Elem
   target.focus({ preventScroll: true })
   return document.activeElement === target
 }
+
+/** 사라진 것의 조상들(가까운 것부터) 가운데 아직 화면에 있는 가장 가까운 구역의 제목으로 초점을 둔다. 제목은 tabIndex 가 없어도 받게 한다. */
+export function focusNearestHeading(ancestors: Element[]): boolean {
+  for (const area of ancestors) {
+    if (!area.isConnected) continue
+    const heading = area.querySelector<HTMLElement>('h1, h2, h3')
+    if (!heading) continue
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+    return focusSettled(heading, null)
+  }
+  return false
+}

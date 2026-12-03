@@ -167,3 +167,35 @@ describe('TryClaimPage — 체험 사본 옮기기 (#42)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('체험 세션이 없거나 만료됐어요.')
   })
 })
+
+describe('TryClaimPage — 옮기기 거절·다시 시도 뒤 초점(#659)', () => {
+  const admin = { name: '김모래', email: null, tenants: [{ tenant_id: 't1', tenant_name: '모래상회', tenant_slug: 'morae', role: 'admin' }] }
+
+  it('「이 조직으로 옮기기」가 거절되면 그 단추로 돌아온다', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue(admin)
+    let reject: (e: Error) => void = () => {}
+    vi.mocked(api.selectTenant).mockReturnValue(new Promise((_, r) => { reject = r }))
+    renderClaim()
+    await userEvent.click(await screen.findByRole('radio', { name: '기존 조직에 추가' }))
+    const move = screen.getByRole('button', { name: '이 조직으로 옮기기' })
+    move.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(move).toBeDisabled())
+    const gone = document.body.appendChild(document.createElement('button')) // 브라우저처럼 비활성 단추에서 초점이 빠진다
+    gone.focus(); gone.remove()
+    reject(new HttpError(500, '/s'))
+    await screen.findByRole('alert')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '이 조직으로 옮기기' })))
+  })
+
+  it('「다시 시도」 뒤에 옮길 체험이 없으면 제목에 있다', async () => {
+    vi.mocked(api.memberTenants).mockResolvedValue(admin)
+    vi.mocked(api.trySessionTemplate).mockRejectedValueOnce(new HttpError(500, '/s')).mockResolvedValue(null)
+    renderClaim()
+    const again = await screen.findByRole('button', { name: '다시 시도' })
+    again.focus()
+    await userEvent.keyboard('{Enter}')
+    await screen.findByText(/옮길 체험이 없어요/)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })))
+  })
+})

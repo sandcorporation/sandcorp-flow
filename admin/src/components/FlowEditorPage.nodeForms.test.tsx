@@ -288,3 +288,17 @@ describe('단계 설정 패널 — 종류별 폼', () => {
     expect(fake.patches()).toEqual([])
   })
 })
+
+describe('줄을 지운 뒤 초점(#659)', () => {
+  it.each([['분기', /^분기.*1번 삭제$|1번 삭제$/], ['주문 조회', /^헤더 1번 삭제$/]])('%s: 지운 칸의 「추가」에 있다', async (card, name) => {
+    fakeFlowsApi({ graph: GRAPH })
+    renderEditor()
+    await pick(card)
+    if (card === '주문 조회') await userEvent.click(await screen.findByRole('button', { name: /헤더.*추가/ }))
+    const remove = await screen.findByRole('button', { name })
+    const add = within(remove.closest('fieldset')!).getByRole('button', { name: /추가$/ })
+    remove.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(add))
+  })
+})

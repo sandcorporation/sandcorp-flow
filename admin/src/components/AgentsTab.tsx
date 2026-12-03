@@ -11,6 +11,7 @@ import { useAgentRole } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
+import { useFocusNext } from '../lib/useFocusNext'
 import { formatDateTime } from '../lib/dateFormat'
 import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
@@ -39,6 +40,7 @@ export default function AgentsTab() {
   const role = useAgentRole() // null = 서버에서 아직 못 읽음 — 읽는 동안은 「관리자만」 문구를 보이지 않는다(#477)
   const isAdmin = role === 'admin'
   const { isRowBusy, runRow } = useRowBusy()
+  const focusNext = useFocusNext(isRowBusy)
   const { confirm, dialog } = useConfirm()
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
@@ -47,6 +49,8 @@ export default function AgentsTab() {
   const [copyFailed, setCopyFailed] = useState(false)
   const linkRef = useRef<HTMLInputElement>(null)
   const membersHeadRef = useRef<HTMLHeadingElement>(null)
+  const invitesHeadRef = useRef<HTMLHeadingElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
   const inviteRef = useRef<HTMLElement>(null) // 초대 구역(폼·링크 카드)
   const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
@@ -95,6 +99,7 @@ export default function AgentsTab() {
     } catch {
       setError('초대 링크를 만들지 못했습니다.')
       setLoading(false)
+      focusNext({ target: () => submitRef.current }) // 요청 동안 비활성이었다(#659)
       return
     }
     setLoading(false)
@@ -122,6 +127,19 @@ export default function AgentsTab() {
     await refreshAfter('invites', '초대 링크는 취소했습니다.')
   }
 
+  // 누른 「초대 취소」는 요청 동안 비활성이다(#659) — 거절되면 그 단추로, 줄이 사라지면 초대 목록 제목으로.
+  const revoke = async (id: string) => {
+    const pressed = document.activeElement as HTMLElement | null
+    await runRow(id, () => handleRevoke(id))
+    focusNext({ row: id, target: () => (pressed?.isConnected ? pressed : invitesHeadRef.current) })
+  }
+  // 「내보내기」도 같다 — 거절되면 그 단추로, 내보냈으면(줄의 단추가 사라지면) 팀원 목록 제목으로.
+  const remove = async (m: MemberOut) => {
+    const pressed = document.activeElement as HTMLElement | null
+    await runRow(m.id, () => handleRemove(m))
+    focusNext({ row: m.id, target: () => (pressed?.isConnected ? pressed : membersHeadRef.current) })
+  }
+
   const handleRole = async (m: MemberOut, role: 'admin' | 'member') => {
     setError('')
     try {
@@ -134,6 +152,18 @@ export default function AgentsTab() {
     await refreshAfter('members', '역할은 바꿨습니다.')
   }
 
+  // 누른 단추는 요청 동안 비활성이라 초점이 빠진다(#677) — 그 행의 바뀐 단추로, 없거나 잠겼으면 목록 제목으로.
+  const toggleRole = async (m: MemberOut) => {
+    await runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))
+    focusNext({
+      row: m.id,
+      target: () => {
+        const button = document.querySelector<HTMLButtonElement>(`[data-role-toggle="${m.id}"]`)
+        return button && !button.disabled ? button : membersHeadRef.current
+      },
+    })
+  }
+
   const handleRemove = async (m: MemberOut) => {
     setError('')
     try {
@@ -143,7 +173,6 @@ export default function AgentsTab() {
       return
     }
     await refreshAfter('members', '내보냈습니다.')
-    focusSettled(membersHeadRef.current, null) // 누른 「내보내기」가 사라졌다 — 초점이 body 로 빠지지 않게 목록 제목으로
   }
 
   return (
@@ -160,7 +189,7 @@ export default function AgentsTab() {
               <option value="admin">관리자</option>
             </select>
             <InfoTip label="팀원·관리자 차이">팀원: 상담·문서·인사말·지시문을 다룹니다. 관리자: 여기에 팀·키·배포·주소까지 다룹니다.</InfoTip>
-            <Button type="submit" disabled={loading}>초대 링크 만들기</Button>
+            <Button ref={submitRef} type="submit" disabled={loading}>초대 링크 만들기</Button>
             <InfoTip label="유효 기간 안내">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</InfoTip>
           </form>
 
@@ -177,7 +206,7 @@ export default function AgentsTab() {
                 <div className="flex gap-2">
                   <Input ref={linkRef} readOnly aria-label="초대 링크" value={created.url} onFocus={e => e.target.select()} />
                   <Button type="button" variant="outline" onClick={handleCopy}>{copied ? '복사됨' : '복사'}</Button>
-                  <Button type="button" variant="ghost" onClick={() => setCreated(null)} aria-label="닫기">✕</Button>
+                  <Button type="button" variant="ghost" onClick={() => { setCreated(null); focusNext({ target: () => submitRef.current }) }} aria-label="닫기">✕</Button>
                 </div>
                 {copyFailed && <CopyFailed />}
               </CardContent>
@@ -186,7 +215,7 @@ export default function AgentsTab() {
           )}
 
           <div className="space-y-1">
-            <h3 className="text-xs font-semibold text-muted-foreground">대기 중인 초대</h3>
+            <h3 ref={invitesHeadRef} tabIndex={-1} className="text-xs font-semibold text-muted-foreground outline-none">대기 중인 초대</h3>
             {inviteList.error && <LoadError message={listError('invites', inviteList.error)} onRetry={inviteList.reload} />}
             {inviteList.data === undefined ? null : invites.length === 0 ? (
               <p className="text-xs text-muted-foreground">대기 중인 초대가 없습니다.</p>
@@ -198,7 +227,7 @@ export default function AgentsTab() {
                       <Badge variant={i.role === 'admin' ? 'default' : 'secondary'}>{ROLE_LABEL[i.role] ?? i.role}</Badge>
                       <span className="ml-2 text-xs text-muted-foreground">{formatExpiry(i.expires_at)}까지</span>
                     </span>
-                    <Button size="sm" variant="outline" aria-label={`${ROLE_LABEL[i.role] ?? i.role} 초대 취소`} disabled={isRowBusy(i.id)} onClick={() => runRow(i.id, () => handleRevoke(i.id))}>초대 취소</Button>
+                    <Button size="sm" variant="outline" aria-label={`${ROLE_LABEL[i.role] ?? i.role} 초대 취소`} disabled={isRowBusy(i.id)} onClick={() => void revoke(i.id)}>초대 취소</Button>
                   </li>
                 ))}
               </ul>
@@ -232,12 +261,12 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m, isAdmin)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m, isAdmin)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} data-role-toggle={m.id} onClick={() => toggleRole(m)}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
                         <Button size="sm" variant="destructive" aria-label={`${memberLabel(m, isAdmin)} 내보내기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
                           // 확인은 행 잠금(runRow) 밖에서 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542)
-                          if (await confirm(e.currentTarget, { title: `${memberLabel(m, isAdmin)}님 내보내기`, message: `${memberLabel(m, isAdmin)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void runRow(m.id, () => handleRemove(m))
+                          if (await confirm(e.currentTarget, { title: `${memberLabel(m, isAdmin)}님 내보내기`, message: `${memberLabel(m, isAdmin)}님을 이 조직에서 내보낼까요? 내보낸 팀원은 다시 초대해야 들어올 수 있습니다.`, confirmLabel: '내보내기' })) void remove(m)
                         }}>내보내기</Button>
                         {lastAdmin(m) && <p id={`last-admin-${m.id}`} className="w-full text-xs text-muted-foreground">마지막 관리자라 바꾸거나 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.</p>}
                       </div>

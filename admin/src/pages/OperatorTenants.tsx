@@ -14,8 +14,9 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { useRowBusy } from '../lib/useRowBusy'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { focusSettled } from '@/lib/focus'
+import { useFocusNext } from '@/lib/useFocusNext'
 
-type AdminInvite = { name: string; url: string }
+type AdminInvite = { id: string; name: string; url: string }
 type CreatedKey = { name: string; key: string; inviteUrl: string }
 
 /** 되살리기 확인창의 사유 칸 — 값은 칸이 들고 있다가 바깥(ref)에 알린다. 비어도 된다. */
@@ -44,6 +45,10 @@ export default function OperatorTenants() {
   const { confirm, dialog } = useConfirm()
   const listHeadRef = useRef<HTMLHeadingElement>(null)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  const focusNext = useFocusNext(isRowBusy)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const createdRef = useRef<HTMLDivElement>(null)
+  const inviteRef = useRef<HTMLDivElement>(null)
 
   const load = list.reload
 
@@ -52,16 +57,26 @@ export default function OperatorTenants() {
     if (!newName.trim()) return
     setNotice('')
     const r = await runAction(() => createTenant(newName.trim()), setError, { fallback: '조직을 만들지 못했습니다. 다시 시도하세요.', setBusy: setLoading })
-    if (!r.ok) return
+    if (!r.ok) { focusNext({ target: () => nameRef.current }); return } // 「추가」는 요청 동안 비활성이었다(#659)
     setCreatedKey({ name: r.value.name, key: r.value.tenant_key, inviteUrl: r.value.admin_invite_url })
     setNewName('')
     setNotice(`「${r.value.name}」 조직을 추가했습니다.`)
+    focusNext({ target: () => createdRef.current }) // 한 번만 보이는 키 안내로
     await load()
   }
 
   const handleInvite = async (t: TenantOut) => {
     const r = await runAction(() => operatorAdminInvite(t.id), setError, { fallback: `${label(t)} 초대 링크를 만들지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) setInvite({ name: t.name, url: r.value.url })
+    if (r.ok) setInvite({ id: t.id, name: t.name, url: r.value.url })
+    return r.ok
+  }
+  const inviteButton = (id: string) => () => document.querySelector<HTMLElement>(`[data-invite="${id}"]`)
+  // 요청 동안 단추가 비활성이다(#659) — 만들었으면 새 링크 안내로, 거절되면 그 단추로.
+  const makeInvite = async (t: TenantOut) => {
+    const pressed = document.activeElement as HTMLElement | null
+    let made = false
+    await runRow(t.id, async () => { made = !!(await handleInvite(t)) })
+    focusNext({ row: t.id, target: () => (made ? inviteRef.current : pressed) })
   }
   const ownerless = (t: TenantOut) => t.is_active && t.active_admin_count === 0
   const ownerlessCount = tenants.filter(ownerless).length
@@ -100,8 +115,10 @@ export default function OperatorTenants() {
     if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
   }
   const askThen = (t: TenantOut, spec: { title: string; message: string; confirmLabel: string }, act: () => Promise<void>) => async (e: { currentTarget: HTMLElement }) => {
-    if (!(await confirm(e.currentTarget, spec))) return
-    void runRow(t.id, act)
+    const opener = e.currentTarget as HTMLElement
+    if (!(await confirm(opener, spec))) return
+    await runRow(t.id, act)
+    focusNext({ row: t.id, target: () => opener }) // 거절되면 누른 단추로(#659). 끝난 동작은 목록 제목에 이미 있다
   }
 
   return (
@@ -110,22 +127,22 @@ export default function OperatorTenants() {
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive focus:outline-none">{error}</p>}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {createdKey && (
-        <Card className="border-primary bg-primary/15">
+        <Card ref={createdRef} tabIndex={-1} data-testid="created-key" className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">
             <p><strong>{createdKey.name}</strong> 생성 완료. (1회만 표시됩니다)</p>
             <p>TENANT_KEY: <code className="rounded bg-muted px-1 py-0.5 text-xs">{createdKey.key}</code></p>
             <p>첫 관리자 초대 링크(7일·1회용 — 고객에게 직접 전달): <code className="break-all rounded bg-muted px-1 py-0.5 text-xs">{createdKey.inviteUrl}</code></p>
-            <Button size="sm" variant="ghost" className="mt-1" onClick={() => setCreatedKey(null)}>✕ 닫기</Button>
+            <Button size="sm" variant="ghost" className="mt-1" onClick={() => { setCreatedKey(null); focusNext({ target: () => nameRef.current }) }}>✕ 닫기</Button>
           </CardContent>
         </Card>
       )}
 
       {invite && (
-        <Card className="border-primary bg-primary/15">
+        <Card ref={inviteRef} tabIndex={-1} data-testid="admin-invite" className="border-primary bg-primary/15">
           <CardContent className="space-y-1 pt-5 text-sm">
             <p><strong>{invite.name}</strong> 관리자 초대 링크(7일·1회용 — 고객에게 직접 전달, 1회만 표시됩니다)</p>
             <p><code className="break-all rounded bg-muted px-1 py-0.5 text-xs">{invite.url}</code></p>
-            <Button size="sm" variant="ghost" className="mt-1" onClick={() => setInvite(null)}>✕ 닫기</Button>
+            <Button size="sm" variant="ghost" className="mt-1" onClick={() => { const id = invite.id; setInvite(null); focusNext({ target: inviteButton(id) }) }}>✕ 닫기</Button>
           </CardContent>
         </Card>
       )}
@@ -133,7 +150,7 @@ export default function OperatorTenants() {
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">새 조직 추가</h2>
         <form onSubmit={handleCreate} className="flex gap-2">
-          <Input aria-label="조직 이름" className="flex-1" placeholder="조직 이름" value={newName} onChange={e => setNewName(e.target.value)} />
+          <Input ref={nameRef} aria-label="조직 이름" className="flex-1" placeholder="조직 이름" value={newName} onChange={e => setNewName(e.target.value)} />
           <Button type="submit" disabled={loading}>추가</Button>
         </form>
       </div>
@@ -162,7 +179,7 @@ export default function OperatorTenants() {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{formatDate(t.created_at) || '-'}</TableCell>
                 <TableCell className="space-x-1 space-y-1">
-                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 관리자 초대 링크 만들기`} onClick={() => runRow(t.id, () => handleInvite(t))}>관리자 초대 링크 만들기</Button>}
+                  {t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 관리자 초대 링크 만들기`} data-invite={t.id} onClick={() => void makeInvite(t)}>관리자 초대 링크 만들기</Button>}
                   {t.is_active && <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 정지`} onClick={askThen(t, { title: `${t.name} 정지`, message: `${label(t)}을 정지할까요? 정지하면 그 조직의 관리자와 손님이 쓸 수 없습니다.`, confirmLabel: '정지' }, () => handleSuspend(t))}>정지</Button>}
                   {!t.is_active && <Button size="sm" variant="outline" disabled={isRowBusy(t.id)} aria-label={`${t.name} 되살리기`} onClick={askReactivate(t)}>되살리기</Button>}
                   <Button size="sm" variant="destructive" disabled={isRowBusy(t.id)} aria-label={`${t.name} 삭제`} onClick={askThen(t, { title: `${t.name} 삭제`, message: `${label(t)}을 삭제할까요? 되돌릴 수 없습니다.`, confirmLabel: '삭제' }, () => handleDelete(t))}>삭제</Button>

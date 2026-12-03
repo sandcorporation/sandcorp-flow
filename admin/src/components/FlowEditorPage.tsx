@@ -28,6 +28,7 @@ import { Textarea } from './ui/textarea'
 import { focusSettled } from '@/lib/focus'
 import { panelProps, tabProps, tabsKeyDown } from '@/lib/tabs'
 import { koreanDetail } from '@/lib/failure'
+import { useFocusNext } from '@/lib/useFocusNext'
 
 type SaveState = 'saved' | 'saving' | 'failed'
 const EMPTY: FlowGraph = { nodes: [], edges: [] }
@@ -53,6 +54,7 @@ export default function FlowEditorPage() {
   const [errors, setErrors] = useState<FlowError[]>([])
   const [loaded, setLoaded] = useState(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
+  const focusNext = useFocusNext()
   const [loadError, setLoadError] = useState('')
   const [schemas, setSchemas] = useState<Record<string, { config: object }>>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -297,7 +299,7 @@ export default function FlowEditorPage() {
     <div className="absolute inset-x-0 top-0 z-10 flex flex-wrap items-center gap-2 border-b border-ink bg-raised px-3 py-1.5 text-sm" role="status">
       <span className="font-semibold text-ink">v{viewing.number} 보는 중</span>
       <span className="text-muted-foreground">읽기 전용 — 저장된 버전은 고칠 수 없습니다</span>
-      <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={() => setViewing(null)}>초안으로 돌아가기</Button>
+      <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={() => { const n = viewing.number; setViewing(null); focusNext({ target: () => document.querySelector<HTMLElement>(`[aria-label="v${n} 보기"]`) ?? titleRef.current }) }}>초안으로 돌아가기</Button>
     </div>
   )
 
