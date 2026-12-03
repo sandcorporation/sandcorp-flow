@@ -218,6 +218,8 @@ class RefreshToken(models.Model):
     used_at = models.DateTimeField(null=True, blank=True)  # 소비 시각 — 유예 창(겹친 정상 요청) 판정 (#592)
     # 로그인한 브라우저의 기기 식별 쿠키 해시. 회전이 물려받고, 유예 창은 같은 값을 보낸 요청에만 열린다(#629). 빈 값 = 묶기 전에 발급.
     client_hash = models.CharField(max_length=64, blank=True, default="", db_default="")
+    # 이 토큰을 처음 소비한 요청의 기기 식별값 해시. 계보와 다르면 유예가 없다(#657). 빈 값 = 식별값 없이 소비했거나 열이 생기기 전.
+    used_by_client = models.CharField(max_length=64, blank=True, default="", db_default="")
     revoked = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
