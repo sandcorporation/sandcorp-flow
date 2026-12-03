@@ -58,11 +58,12 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
   const focusNext = useFocusNext(isRowBusy) // 눌린 단추가 사라지거나 비활성이 된다(#678)
   const announce = useAnnounceForm()
   useClearOnOtherForm('domains', () => setError('')) // 비밀을 저장했다 — 앞 도메인 오류는 이제 사실이 아니다(#606)
+  const { region: doneRegion, announce: say } = useAnnouncer() // 추가·삭제 성공은 목록만 바뀌어 말로 알린다(#682)
 
   const add = async (opener?: Element) => {
     announce('domains')
     setError('')
-    try { await addAllowedDomain(pattern.trim()); setPattern(''); await reload() }
+    try { const added = await addAllowedDomain(pattern.trim()); setPattern(''); say(`${added.pattern} 을(를) 허용했습니다.`); await reload() }
     catch (e) { setError(msg(e)) }
     focusNext({ target: () => patternRef.current, opener })
   }
@@ -70,7 +71,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
     announce('domains')
     setError('')
     let target = (): HTMLElement | null | undefined => patternRef.current
-    try { await deleteAllowedDomain(d.id); await reload() }
+    try { await deleteAllowedDomain(d.id); say(`${d.pattern} 허용을 지웠습니다.`); await reload() }
     catch (e) {
       setError(msg(e))
       target = () => rootRef.current?.querySelector<HTMLElement>(`[data-domain="${d.id}"]`)
@@ -102,6 +103,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
           <InfoTip label="도메인 적는 법">정확한 도메인(api.example.com) 또는 와일드카드 *.example.com(example.com의 하위 도메인 전부)를 쓸 수 있습니다. IP 주소는 넣을 수 없습니다.</InfoTip>
         </div>
       ) : <p className={hint}>도메인 추가·삭제는 관리자만 할 수 있습니다.</p>}
+      {doneRegion}
       {error && <p role="alert" className={errorCls}>{error}</p>}
     </section>
   )
@@ -122,7 +124,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
     focusNext({ ...opts, target: () => rootRef.current?.querySelector<HTMLElement>(`[data-focus="${key}"]`) })
   const announce = useAnnounceForm()
   useClearOnOtherForm('secrets', () => setError('')) // 허용 도메인을 바꿨다 — 앞 비밀 오류는 이제 사실이 아니다(#606)
-  const { region: savedRegion, announce: say } = useAnnouncer() // 저장·교체 성공은 목록만 바뀌어 말로 알린다(#658)
+  const { region: doneRegion, announce: say } = useAnnouncer() // 저장·교체·삭제 성공은 목록만 바뀌어 말로 알린다(#658, #682)
 
   const save = async (opener: Element) => {
     announce('secrets')
@@ -147,7 +149,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
     announce('secrets')
     setError('')
     let to = 'name'
-    try { await deleteSecret(n); setConfirming(null); await reload() }
+    try { await deleteSecret(n); setConfirming(null); say(`${n} 비밀을 지웠습니다.`); await reload() }
     catch (e) { setError(msg(e)); setConfirming(null); to = `delete:${n}` }
     focusOn(to, { row: n })
   }
@@ -200,7 +202,7 @@ function SecretsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Secr
           <InfoTip label="규칙 안내">이름은 영문·숫자·밑줄(_), 첫 글자는 숫자가 아니어야 하며 64자까지입니다. 같은 이름으로 저장하면 값이 교체됩니다.</InfoTip>
         </div>
       ) : <p className={hint}>비밀 추가·교체·삭제는 관리자만 할 수 있습니다.</p>}
-      {savedRegion}
+      {doneRegion}
       {error && <p role="alert" className={errorCls}>{error}</p>}
     </section>
   )

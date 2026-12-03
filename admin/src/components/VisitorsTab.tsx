@@ -15,6 +15,7 @@ import LoadError from './LoadError'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { visitorNamer } from '../lib/visitorLabel'
 import { focusSettled } from '../lib/focus'
 import { useFocusNext } from '../lib/useFocusNext'
@@ -126,11 +127,14 @@ function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefO
   const memories = list.data ?? []
   const setMemories = (f: (prev: MemoryOut[]) => MemoryOut[]) => list.setData(prev => f(prev ?? []))
   const [editing, setEditing] = useState<MemoryOut | null>(null)
+  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제하면 줄만 사라진다 — 말로 알린다(#682)
   const [error, setError] = useState('')
 
   const handleDelete = async (memId: string) => {
     const r = await runAction(() => deleteMemory(visitorId, memId), setError, { fallback: '기억을 삭제하지 못했습니다. 다시 시도하세요.' })
-    if (r.ok) setMemories(m => m.filter(x => x.id !== memId))
+    if (!r.ok) return
+    say(`${memories.find(m => m.id === memId)?.key} 기억을 삭제했습니다.`)
+    setMemories(m => m.filter(x => x.id !== memId))
   }
 
   const startEditing = (next: MemoryOut | null) => {
@@ -159,10 +163,12 @@ function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefO
 
   if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
   if (!list.data) return <p className="text-xs text-muted-foreground">불러오는 중...</p>
-  if (memories.length === 0) return <p className="text-xs text-muted-foreground">기억 없음</p>
+  // 마지막 기억을 지우면 표가 사라진다 — 알림 칸은 두 갈래 모두 첫 자리에 둬 같은 노드로 남긴다(#682).
+  if (memories.length === 0) return <>{deletedRegion}<p className="text-xs text-muted-foreground">기억 없음</p></>
 
   return (
     <>
+      {deletedRegion}
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
       <Table>
         <TableHeader>

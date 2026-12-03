@@ -57,6 +57,7 @@ export default function AgentsTab() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const { region: roleRegion, announce } = useAnnouncer()
+  const { region: revokedRegion, announce: sayRevoked } = useAnnouncer() // 초대 취소는 초대 구역에서 알린다(#682)
 
   // 목록 조회와 동작(만들기·바꾸기·내보내기)은 결과를 나눈다 — 동작은 됐는데 목록만 못 받은 것을 「못 했습니다」로 알리지 않는다(#473).
   const memberList = useLoad<MemberOut[]>(listMembers, [], '팀원 목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.')
@@ -118,6 +119,7 @@ export default function AgentsTab() {
 
   const handleRevoke = async (id: string) => {
     setError('')
+    const role = invites.find((i) => i.id === id)?.role
     try {
       await revokeInvite(id)
       if (created?.id === id) setCreated(null)
@@ -125,6 +127,7 @@ export default function AgentsTab() {
       setError('초대 링크를 취소하지 못했습니다.')
       return
     }
+    sayRevoked(`${role ? `${ROLE_LABEL[role] ?? role} ` : ''}초대를 취소했습니다.`)
     await refreshAfter('invites', '초대 링크는 취소했습니다.')
   }
 
@@ -173,6 +176,7 @@ export default function AgentsTab() {
       setError(e instanceof HttpError && e.status === 409 ? '마지막 관리자는 내보낼 수 없습니다. 다른 관리자를 먼저 지정하세요.' : '내보내지 못했습니다.')
       return
     }
+    announce(`${memberLabel(m, isAdmin)} 내보냈습니다.`)
     await refreshAfter('members', '내보냈습니다.')
   }
 
@@ -194,6 +198,7 @@ export default function AgentsTab() {
             <InfoTip label="유효 기간 안내">링크는 7일 동안, 한 사람만 쓸 수 있습니다.</InfoTip>
           </form>
 
+          {revokedRegion}
           {/* 새 링크가 생겨도 낭독기가 알도록 항상 있는 알림 칸(#475) */}
           <p role="status" className="sr-only">{copied ? '초대 링크를 복사했습니다.' : created ? `${ROLE_LABEL[created.role] ?? created.role} 초대 링크를 만들었습니다.` : ''}</p>
           {created && (
