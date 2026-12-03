@@ -1,5 +1,5 @@
 // 눌린 단추가 사라지거나 비활성이 되는 동작 뒤(#677·#678): 화면이 다시 그려진 다음에 초점을 둔다.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { focusResult } from './focus'
 
 type Next = {
@@ -13,10 +13,13 @@ type Next = {
 
 export function useFocusNext(isRowBusy: (key: string) => boolean = () => false) {
   const [next, setNext] = useState<Next | null>(null)
+  // 쓴 요청은 ref 로 그 자리에서 표시한다. state 를 비우는 것으로는 늦다 — effect 의 갱신은 낮은 우선순위라, 그 전에 다음 클릭이
+  // 먼저 그려지면서 `isRowBusy` 가 바뀌면 effect 가 같은 요청을 다시 써 초점을 빼앗는다(#682).
+  const used = useRef<Next | null>(null)
   useEffect(() => {
-    if (!next || (next.row !== undefined && isRowBusy(next.row))) return
+    if (!next || used.current === next || (next.row !== undefined && isRowBusy(next.row))) return
+    used.current = next
     focusResult(next.target(), null, next.opener)
-    setNext(null)
   }, [next, isRowBusy])
   return setNext
 }

@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import { useRowBusy } from '../lib/useRowBusy'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { focusSettled } from '@/lib/focus'
 import { useFocusNext } from '@/lib/useFocusNext'
@@ -97,6 +98,7 @@ export default function OperatorTenants() {
   // 정지된 조직 되살리기(#555): 사유를 적는 확인 단계를 거치고, 끝나면 알린 뒤 초점이 그 행으로 돌아온다(누른 단추는 사라진다).
   const reasonRef = useRef('')
   const [notice, setNotice] = useState('')
+  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제하면 줄만 사라진다 — 말로 알린다(#682)
   const handleReactivate = async (t: TenantOut) => {
     setNotice('')
     const r = await runAction(() => reactivateTenant(t.id, reasonRef.current.trim()), setError, { fallback: `${label(t)}을 되살리지 못했습니다. 다시 시도하세요.` })
@@ -116,7 +118,7 @@ export default function OperatorTenants() {
   }
   const handleDelete = async (t: TenantOut) => {
     const r = await runAction(() => deleteTenant(t.id), setError, { fallback: `${label(t)}을 삭제하지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
+    if (r.ok) { setNotice(''); say(`${label(t)}을 삭제했습니다.`); await load(); focusSettled(listHeadRef.current, null) }
   }
   const askThen = (t: TenantOut, spec: { title: string; message: string; confirmLabel: string }, act: () => Promise<void>) => async (e: { currentTarget: HTMLElement }) => {
     const opener = e.currentTarget as HTMLElement
@@ -129,6 +131,7 @@ export default function OperatorTenants() {
     <div className="max-w-4xl space-y-6">
       <h1 className="text-lg font-semibold">조직</h1>
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive focus:outline-none">{error}</p>}
+      {deletedRegion}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {createdKey && (
         <Card ref={createdRef} tabIndex={-1} data-testid="created-key" className="border-primary bg-primary/15">

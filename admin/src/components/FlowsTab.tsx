@@ -17,6 +17,7 @@ import { useIsAdmin } from '../lib/useAgentRole'
 import { focusSettled } from '../lib/focus'
 import { useArrivalFocus } from '../lib/useArrivalFocus'
 import { useLoad } from '../lib/useLoad'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { formatDateTime } from '../lib/dateFormat'
 import LoadError from './LoadError'
 
@@ -51,6 +52,7 @@ export default function FlowsTab() {
   }, [confirmId])
   // 승인·거절한 카드는 사라진다 — 결과를 알리고 초점을 거기로 둔다(#537)
   const [decision, setDecision] = useState('')
+  const { region: archivedRegion, announce: say } = useAnnouncer() // 보관하면 줄만 사라진다 — 말로 알린다(#682)
   const decisionRef = useRef<HTMLParagraphElement>(null)
   const zoneRef = useRef<HTMLDivElement>(null)
   useEffect(() => { if (decision) focusSettled(decisionRef.current, zoneRef.current) }, [decision])
@@ -94,6 +96,7 @@ export default function FlowsTab() {
     setError('')
     try {
       await appsFlowsApiFlowsArchive(id)
+      say(`${flows?.find((f) => f.id === id)?.name} 흐름을 보관했습니다.`)
       archived.current = true
       setFlows((cur) => cur && cur.filter((f) => f.id !== id))
     } catch (err) {
@@ -125,6 +128,7 @@ export default function FlowsTab() {
           </CardContent>
         </Card>
       )}
+      {archivedRegion}
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{error}</p>}
       {requestList.error && <LoadError message={requestList.error} onRetry={requestList.reload} />}
       {flowList.error && <LoadError message={flowList.error} onRetry={flowList.reload} />}

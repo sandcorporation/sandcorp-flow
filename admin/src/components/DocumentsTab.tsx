@@ -8,6 +8,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { DOCUMENT_ACCEPT, DOCUMENT_KINDS, uploadErrorMessage } from '../lib/documentUpload'
 import { LOAD_FAILED, failureMessage, runAction, settle } from '../lib/failure'
 import { useLoad } from '../lib/useLoad'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import LoadError from './LoadError'
 import { useRowBusy } from '../lib/useRowBusy'
 import { focusSettled } from '../lib/focus'
@@ -49,6 +50,7 @@ export default function DocumentsTab() {
   const [actionError, setActionError] = useState('')
   // 상태 칸 변화(업로드 중… → 사용 가능)를 한 번씩 낭독한다(#500). 주기 재조회에서 값이 같으면 문장을 바꾸지 않아 다시 읽지 않는다.
   const [announce, setAnnounce] = useState('')
+  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제 성공(#682) — 상태 변화 칸이 덮지 않게 따로 둔다
   const seenStatus = useRef<Map<string, string> | null>(null)
   const seenGraph = useRef<string | null>(null)
   // 문서 상태와 지식그래프 상태가 같은 갱신에 함께 바뀌면(문서가 없던 조직의 첫 업로드) 한 문장으로 잇는다 —
@@ -148,17 +150,18 @@ export default function DocumentsTab() {
     await load()
   }
 
-  const handleDelete = async (id: string, pressed: HTMLElement) => {
+  const handleDelete = async ({ id, name }: DocumentOut, pressed: HTMLElement) => {
     const r = await runAction(() => deleteDocument(id), setActionError, { fallback: '문서를 삭제하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) focusNext({ row: id, target: () => pressed }) // 요청 동안 비활성이었다(#659)
     if (!r.ok) return
+    say(`${name} 문서를 삭제했습니다.`)
     setExpandedChunks(prev => { const n = { ...prev }; delete n[id]; return n })
     await load()
     focusSettled(headRef.current, rootRef.current) // 누른 「삭제」가 사라졌다 — 초점이 body 로 빠지지 않게 제목으로
   }
   // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542, #543).
   const askDelete = async (d: DocumentOut, opener: HTMLElement) => {
-    if (await confirm(opener, { title: `${d.name} 삭제`, message: `「${d.name}」 문서를 삭제할까요? 지운 문서는 더 이상 답에 쓰이지 않고 되돌릴 수 없습니다.`, confirmLabel: '삭제' })) void runRow(d.id, () => handleDelete(d.id, opener))
+    if (await confirm(opener, { title: `${d.name} 삭제`, message: `「${d.name}」 문서를 삭제할까요? 지운 문서는 더 이상 답에 쓰이지 않고 되돌릴 수 없습니다.`, confirmLabel: '삭제' })) void runRow(d.id, () => handleDelete(d, opener))
   }
 
   const toggleChunks = async (docId: string) => {
@@ -200,6 +203,7 @@ export default function DocumentsTab() {
       </div>
 
       <p role="status" className="sr-only">{announce}</p>
+      {deletedRegion}
 
       {uploadError && <p ref={uploadErrorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{uploadError}</p>}
 
