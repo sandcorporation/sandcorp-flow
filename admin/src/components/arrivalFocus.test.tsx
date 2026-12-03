@@ -5,11 +5,12 @@
 import { render, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import * as api from '../api'
 import FlowEditorPage from './FlowEditorPage'
 import SessionDetail from './SessionDetail'
 import ConfigTab from './ConfigTab'
+import FlowsTab from './FlowsTab'
 import { fakeFlowsApi, type FakeVersion } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
 import { deferred } from '../deferred'
@@ -119,5 +120,89 @@ describe('늦게 온 승인 거절(#633)', () => {
     await act(async () => { gate.resolve() })
     expect(await screen.findByRole('alert')).toHaveTextContent('승인할 다른 관리자가 없습니다.')
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: '일반' }))
+  })
+})
+
+describe('링크로 도착한 화면(#659)', () => {
+  const from = (to: string, flows = {}) => {
+    fakeFlowsApi({ graph: GRAPH, versions: V, ...flows })
+    render(
+      <MemoryRouter initialEntries={['/start']}>
+        <Routes>
+          <Route path="/start" element={<Link to={to}>가기</Link>} />
+          <Route path="/tenant/flows" element={<FlowsTab />} />
+          <Route path="/tenant/config" element={<ConfigTab />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return userEvent.click(screen.getByRole('link', { name: '가기' }))
+  }
+
+  it('흐름 목록은 제목(h1)에 초점이 간다', async () => {
+    await from('/tenant/flows')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: '흐름' })))
+  })
+
+  it('설정의 section 으로 오면 그 섹션 제목에 초점이 간다', async () => {
+    await from('/tenant/config?section=deploy')
+    const head = await screen.findByRole('heading', { level: 2, name: '배포' })
+    await waitFor(() => expect(document.activeElement).toBe(head))
+  })
+
+  it('section 없이 설정으로 오면 화면 제목에 초점이 간다', async () => {
+    await from('/tenant/config')
+    const head = await screen.findByRole('heading', { level: 1, name: '설정' })
+    await waitFor(() => expect(document.activeElement).toBe(head))
+  })
+
+  it('첫 진입(새로고침)은 초점을 옮기지 않는다 — 첫 Tab 은 본문 건너뛰기 몫이다', async () => {
+    fakeFlowsApi({ graph: GRAPH, versions: V })
+    render(<MemoryRouter initialEntries={['/tenant/config?section=deploy']}><ConfigTab /></MemoryRouter>)
+    await screen.findByLabelText('배포에 관리자 승인 필요')
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('흐름 보관의 확인 전환(#659)', () => {
+  const FLOWS = [{ id: 'f2', name: '환불 흐름', is_public: false, embed_enabled: false, deployed_version: null, has_pending_request: false, updated_at: '2026-10-01T09:00:00Z' }]
+  const open = async () => {
+    fakeFlowsApi({ graph: GRAPH, versions: V, flows: FLOWS })
+    render(<MemoryRouter initialEntries={['/tenant/flows']}><FlowsTab /></MemoryRouter>)
+    const archive = await screen.findByRole('button', { name: '환불 흐름 보관' })
+    archive.focus()
+    await userEvent.keyboard('{Enter}')
+  }
+
+  it('「보관」을 누르면 초점이 「보관 확인」에 있고 경고가 설명으로 읽힌다', async () => {
+    await open()
+    const confirm = screen.getByRole('button', { name: '보관 확인' })
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+    expect(confirm).toHaveAccessibleDescription(/보관하면 목록에서 사라집니다/)
+  })
+
+  it('「취소」하면 초점이 그 행의 「보관」으로 돌아온다', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: '취소' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '환불 흐름 보관' })))
+  })
+
+  it('보관이 끝나 행이 사라지면 초점이 목록 제목에 있다', async () => {
+    await open()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('button', { name: '보관 확인' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: '흐름' })))
+  })
+})
+
+describe('폰의 단계 설정 시트(#659)', () => {
+  it('캔버스에서 단계를 골라 열면 초점이 시트가 아니라 단계 제목에 있다', async () => {
+    phone()
+    fakeFlowsApi({ graph: GRAPH, versions: V })
+    renderEditor()
+    const canvas = await screen.findByRole('group', { name: '흐름 캔버스' })
+    canvas.focus()
+    await userEvent.keyboard('{Home}{Enter}')
+    const sheet = await screen.findByRole('dialog', { name: '단계 설정' })
+    await waitFor(() => expect(document.activeElement).toBe(within(sheet).getByRole('heading', { name: '시작' })))
   })
 })

@@ -103,7 +103,12 @@ export default function FlowEditorPage() {
       const inside = !!sheetRef.current?.contains(document.activeElement)
       if (!before && !inside) sheetOpener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
       // 시트 안의 칸(「단계 열기」로 온 단계 제목)이 이미 초점을 잡았으면 시트가 덮지 않는다(#633).
-      if (!inside) sheetRef.current?.focus({ preventScroll: true })
+      // 단계 설정 시트는 고른 단계의 제목으로(#659) — 데스크톱과 같다. 단계를 고르지 않았으면 시트로.
+      if (!inside) {
+        const head = sheetRef.current?.querySelector<HTMLElement>('[data-step-head]')
+        ;(head ?? sheetRef.current)?.focus({ preventScroll: true })
+        head?.scrollIntoView?.({ block: 'nearest' })
+      }
     } else if (before) {
       const opener = sheetOpener.current?.isConnected ? sheetOpener.current : document.querySelector<HTMLElement>(`[data-sheet-tab="${before}"]`)
       sheetOpener.current = null
@@ -515,7 +520,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
     <div className="space-y-3">
       <div>
         <p className="hmi-code text-muted-foreground" data-code={node.code}>{kindLabel(node.kind)}</p>
-        <h2 ref={headRef} tabIndex={-1} className="font-cond text-base font-semibold text-ink outline-none">{title}</h2>
+        <h2 ref={headRef} data-step-head tabIndex={-1} className="font-cond text-base font-semibold text-ink outline-none">{title}</h2>
       </div>
       {general.length > 0 && (
         <div role="alert" className="space-y-1 text-sm">

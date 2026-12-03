@@ -100,3 +100,54 @@ test.describe('낭독 알림(#658)', () => {
     })
   })
 })
+
+const ok = async (res) => { const r = await res; expect(r.ok()).toBeTruthy(); return r.json() }
+/** 기본 흐름이 있는 조직과 그 흐름. */
+async function prepareFlow(name) {
+  const ctx = await prepare(name, { defaultFlow: true })
+  const flow = (await ok(ctx.api.get('/api/tenant/flows/'))).find((f) => f.is_public)
+  return { ...ctx, flow }
+}
+
+test.describe('전환 뒤 초점(#659)', () => {
+  test('편집기 승인 카드의 「설정 열기」로 가면 초점이 「배포」 섹션 제목에 있다', async ({ page }) => {
+    const { tenant, api, flow } = await prepareFlow('Loop12 Card')
+    await ok(api.patch('/api/tenant/config/', { data: { deploy_requires_approval: true } }))
+    const saved = await ok(api.post(`/api/tenant/flows/${flow.id}/versions/`, { data: { note: '승인 받을 버전' } }))
+    await ok(api.post(`/api/tenant/flows/${flow.id}/deploy/`, { data: { version: saved.version.number } }))
+    const second = (await ok(api.get('/api/tenant/members/'))).find((m) => m.name.includes('둘째'))
+    await ok(api.patch(`/api/tenant/members/${second.id}/role`, { data: { role: 'member' } }))
+    await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${flow.id}`)
+    await page.getByRole('link', { name: '「승인 필요」 설정 열기' }).press('Enter')
+    await expect(page.getByRole('heading', { level: 2, name: '배포' })).toBeFocused()
+  })
+
+  test('「흐름 목록」으로 돌아가면 제목에, 「보관」·「취소」를 누르면 바뀐 단추에 초점이 있다', async ({ page }) => {
+    const { tenant, api, flow } = await prepareFlow('Loop12 Archive')
+    await ok(api.post('/api/tenant/flows/', { data: { name: '환불 흐름' } }))
+    await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${flow.id}`)
+    await page.getByRole('link', { name: '흐름 목록' }).press('Enter')
+    await expect(page.getByRole('heading', { level: 1, name: '흐름' })).toBeFocused()
+    const archive = page.getByRole('button', { name: '환불 흐름 보관' })
+    await archive.press('Enter')
+    const confirm = page.getByRole('button', { name: '보관 확인' })
+    await expect(confirm).toBeFocused()
+    await expect(confirm).toHaveAccessibleDescription(/보관하면 목록에서 사라집니다/)
+    await page.getByRole('button', { name: '취소' }).press('Enter')
+    await expect(archive).toBeFocused()
+  })
+
+  test.describe('폰', () => {
+    test.use(PHONE)
+
+    test('캔버스의 단계를 눌러 연 시트는 초점이 단계 제목에 있다', async ({ page }) => {
+      const { tenant, flow } = await prepareFlow('Loop12 Step Sheet')
+      await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${flow.id}`)
+      await page.locator('.react-flow__node').first().tap()
+      const head = page.getByRole('dialog', { name: '단계 설정' }).getByRole('heading', { level: 2, name: '시작' })
+      await expect(head).toBeFocused()
+      await expect(head).toBeInViewport()
+      await shot(page, '659-390-step-sheet')
+    })
+  })
+})
