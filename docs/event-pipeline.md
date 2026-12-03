@@ -117,3 +117,4 @@ python manage.py consume_events --group=webhook --once  # 소비자 1회 처리
 
 - **relay는 반드시 단일 인스턴스**(순서 보존). 복제 금지(향후 leader-election 시 완화) — 그래서 relay를 품은 `events` 서비스도 replica 1개 고정.
 - Kafka 전환 시 EventBus 어댑터만 교체 — outbox·relay·트랜잭션 보장은 불변(dual-write 해결은 브로커 무관).
+
