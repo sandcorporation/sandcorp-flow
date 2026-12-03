@@ -152,7 +152,9 @@ services:
       fake-llm:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/.well-known/oauth-protected-resource || true"]
+      # backend 이미지(python slim)에는 wget 이 없다 — 파이썬으로 부른다. uvicorn 은 migrate·시드가 끝난 뒤에야 뜨므로
+      # 그 전에는 접속이 거절돼 unhealthy 다(옛 `wget … || true` 는 늘 참이라 worker·e2e 러너가 시드 전에 떠 버렸다, #671).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/.well-known/oauth-protected-resource')"]
       interval: 2s
       timeout: 5s
       retries: 38

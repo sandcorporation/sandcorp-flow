@@ -289,11 +289,11 @@ describe('ChatWidget — 머리말·초점·연결 끊김(#468)', () => {
     expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
   })
 
-  it('새로고침해 열었는데 이미 상담원이 말한 대화면 처음부터 「상담원 상담 중」이다', () => {
+  it('새로고침해 열었는데 상담원이 이미 들어온 대화면 처음부터 「상담원 상담 중」이다', () => {
     const { es, transport } = makeTransport()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
     act(() => {
-      es.emit('connected', { session_id: 's1', is_hitl: true, history: [{ role: 'user', content: '도와주세요' }, { role: 'human_agent', content: '네' }] })
+      es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history: [{ role: 'user', content: '도와주세요' }, { role: 'human_agent', content: '네' }] })
     })
     expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
   })
@@ -634,74 +634,67 @@ describe('ChatWidget — 연결 상태(#548)', () => {
     expect(screen.queryByText(/끼어든 조각/)).toBeNull()
   })
 
-  it('수락 뒤 다시 붙으면 「상담원 상담 중」과 두 안내 줄이 history 뒤에 다시 생긴다', () => {
-    const { sources, transport } = makeReconnectable()
-    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
-    act(() => { sources[0].emit('connected', { session_id: 's1' }) })
-    act(() => { sources[0].disconnect() })
-    return userEvent.click(screen.getByRole('button', { name: '다시 연결' })).then(() => {
-      act(() => { sources[1].emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history: [{ role: 'user', content: '도와주세요' }] }) })
-      expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
-      expect(screen.getByText('도와주세요')).toBeInTheDocument()
-      expect(screen.getByText('잠시만 기다려 주세요. 상담원과 연결 중입니다.')).toBeInTheDocument()
-      expect(screen.getByText('상담원이 들어왔어요')).toBeInTheDocument()
-    })
-  })
-
-  // 새로고침·재연결 때 안내 줄이 직원 답 뒤로 밀리면 읽는 순서가 사건 순서와 어긋난다(#643).
+  // 안내의 자리는 서버가 정한다 — history 의 system 항목을 온 순서 그대로, 문구만 kind 로 고른다(#670).
   const logOrder = () => Array.from(screen.getByRole('log').querySelectorAll<HTMLElement>('[data-role]'))
     .map(el => (el.textContent || '').replace(/^(나|AI|상담원|안내):\s*/, ''))
+  const WAITING = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
+  const JOINED = '상담원이 들어왔어요'
+  const ENDED = 'AI 상담으로 전환되었습니다.'
+  const event = (kind: string) => ({ role: 'system', kind })
+  const finished = [
+    { role: 'assistant', content: '환영합니다' },
+    { role: 'user', content: '상담원 불러 주세요' },
+    event('hitl_waiting'), event('hitl_joined'),
+    { role: 'user', content: '계세요' },
+    { role: 'human_agent', content: '무엇을 도와드릴까요' },
+    event('hitl_ended'),
+  ]
+  const finishedOrder = ['환영합니다', '상담원 불러 주세요', WAITING, JOINED, '계세요', '무엇을 도와드릴까요', ENDED]
 
-  it('다시 붙으면 환영→질문→대기→입장→직원 답 순서로 놓이고, 재연결을 거듭해도 그대로다', async () => {
+  it('상담을 끝낸 뒤 다시 붙어도 대기·입장·전환 안내가 제자리고, 재연결을 거듭해도 그대로다', async () => {
     const { sources, transport } = makeReconnectable()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
-    const history = [
-      { role: 'assistant', content: '환영합니다' },
-      { role: 'user', content: '상담원 불러 주세요' },
-      { role: 'human_agent', content: '무엇을 도와드릴까요' },
-    ]
-    const expected = ['환영합니다', '상담원 불러 주세요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '상담원이 들어왔어요', '무엇을 도와드릴까요']
-    act(() => { sources[0].emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history }) })
-    expect(logOrder()).toEqual(expected)
+    act(() => { sources[0].emit('connected', { session_id: 's1', history: finished }) })
+    expect(logOrder()).toEqual(finishedOrder)
+    expect(screen.getByText('AI 상담')).toBeInTheDocument()
     for (let i = 1; i <= 2; i++) {
       act(() => { sources[i - 1].disconnect() })
       await userEvent.click(screen.getByRole('button', { name: '다시 연결' }))
-      act(() => { sources[i].emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history }) })
-      expect(logOrder()).toEqual(expected)
+      act(() => { sources[i].emit('connected', { session_id: 's1', history: finished }) })
+      expect(logOrder()).toEqual(finishedOrder)
     }
   })
 
-  it('다시 붙을 때 앞서 AI 와 나눈 말은 그대로 두고 이번 상담의 질문 아래에 대기 안내가 놓인다', () => {
+  it('상담 중에 다시 붙으면 서버가 준 자리 말고는 안내를 만들지 않는다', () => {
     const { es, transport } = makeTransport()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
     act(() => {
-      es.emit('connected', {
-        session_id: 's1', is_hitl: true, agent_joined: false,
-        history: [
-          { role: 'assistant', content: '환영합니다' },
-          { role: 'user', content: '영업시간은요' },
-          { role: 'assistant', content: '9시부터예요' },
-          { role: 'user', content: '사람과 얘기할래요' },
-          { role: 'user', content: '급해요' },
-        ],
-      })
+      es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history: [
+        { role: 'user', content: '안녕' }, event('hitl_joined'), { role: 'human_agent', content: '네' },
+      ] })
     })
-    expect(logOrder()).toEqual(['환영합니다', '영업시간은요', '9시부터예요', '사람과 얘기할래요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '급해요'])
+    expect(logOrder()).toEqual(['안녕', JOINED, '네'])
+    expect(screen.getByText('상담원 상담 중')).toBeInTheDocument()
   })
 
-  it('상담원이 들어왔지만 아직 말하지 않았으면 두 안내는 맨 끝이다', () => {
+  it('두 번째 상담을 기다리는 중이면 앞 상담원 말이 있어도 「상담원 연결 중」이다', () => {
     const { es, transport } = makeTransport()
     render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
-    act(() => { es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: true, history: [{ role: 'user', content: '도와주세요' }] }) })
-    expect(logOrder()).toEqual(['도와주세요', '잠시만 기다려 주세요. 상담원과 연결 중입니다.', '상담원이 들어왔어요'])
-  })
-
-  it('agent_joined 가 거짓이면 상담원이 말해도 history 에 없으면 「연결 중」으로 둔다', () => {
-    const { es, transport } = makeTransport()
-    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
-    act(() => { es.emit('connected', { session_id: 's1', is_hitl: true, agent_joined: false, history: [{ role: 'user', content: '도와주세요' }] }) })
+    act(() => {
+      es.emit('connected', { session_id: 's1', is_hitl: true, history: [...finished, { role: 'user', content: '또 불러 주세요' }, event('hitl_waiting')] })
+    })
+    expect(logOrder()).toEqual([...finishedOrder, '또 불러 주세요', WAITING])
     expect(screen.getByText('상담원 연결 중')).toBeInTheDocument()
-    expect(screen.queryByText('상담원이 들어왔어요')).toBeNull()
+    // 기다리던 상담이 수락되면 안내가 한 번 더 붙는다.
+    act(() => { es.emit('hitl_joined', {}) })
+    expect(logOrder()).toEqual([...finishedOrder, '또 불러 주세요', WAITING, JOINED])
+  })
+
+  it('모르는 kind 의 안내는 빈 말풍선을 만들지 않는다', () => {
+    const { es, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => { es.emit('connected', { session_id: 's1', history: [{ role: 'user', content: '안녕' }, event('hitl_future')] }) })
+    expect(logOrder()).toEqual(['안녕'])
   })
 
   // 끊긴 사이 상담원이 「AI에게 넘기기」를 하면 hitl_end 를 못 받는다 — 다시 붙은 connected 가 사람 상담 표지를 되돌려야 한다(#579).
