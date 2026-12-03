@@ -39,8 +39,8 @@ async function warmUp(api) {
 module.exports = async function globalSetup() {
   const api = await request.newContext({ baseURL: API_URL })
 
-  // 최대 30초 대기 — 시드가 끝나는 것을 알릴 사건이 없어 짧게 되묻는다(2초 간격은 판마다 평균 1초를 버렸다, #561)
-  const until = Date.now() + 30_000
+  // api-e2e 의 healthcheck 가 migrate·시드 뒤에야 healthy 가 되므로(#671) 러너가 뜰 때는 이미 준비돼 있다 — 여기는 짧은 확인이다.
+  const until = Date.now() + 10_000
   while (Date.now() < until) {
     try {
       const res = await api.get('/api/operator/tenants/', {
@@ -55,9 +55,9 @@ module.exports = async function globalSetup() {
     } catch (e) {
       // not ready yet
     }
-    await new Promise(r => setTimeout(r, 200)) // wait-ok: api-e2e 의 시드 완료를 알릴 사건이 없다 — 상한 있는 폴링
+    await new Promise(r => setTimeout(r, 200)) // wait-ok: 시드된 세션이 통하는지 되묻는 상한 있는 폴링
   }
 
   await api.dispose()
-  throw new Error('E2E global setup: seeded operator session not accepted after 30s')
+  throw new Error('E2E global setup: seeded operator session not accepted after 10s')
 }
