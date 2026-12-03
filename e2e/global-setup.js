@@ -4,6 +4,7 @@
  * 대표 User·Operator를 시드하고 Flow 세션 Access Token을 공유 볼륨 파일에 써 둔다.
  */
 const { request, chromium } = require('@playwright/test')
+const { NO_EXTERNAL_FONTS_ARG } = require('./no-external-fonts')
 const { operatorToken } = require('./tests/operatorToken')
 const { memberToken, openMemberSession } = require('./tests/memberToken')
 
@@ -19,7 +20,7 @@ const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
 async function warmUp(api) {
   const hits = ['/api/try/templates/sandcorp_home/', '/api/try/node-schema/', '/api/try/session/']
   await Promise.all(Array.from({ length: 4 }, () => Promise.all(hits.map((h) => api.get(h).catch(() => null)))))
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ args: [NO_EXTERNAL_FONTS_ARG] })
   try {
     const page = await browser.newPage()
     await page.goto(`${ADMIN_URL}/admin-ui/try?template=home`)

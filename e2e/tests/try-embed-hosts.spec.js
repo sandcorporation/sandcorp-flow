@@ -4,6 +4,7 @@
 // ④ 다른 사이트에서의 프레임 거부(frame-ancestors)는 e2e 스택(Vite)에 그 헤더가 없어 nginx 계약 시험(scripts/test-nginx-metrics.sh)이 맡는다.
 const { test, expect } = require('@playwright/test')
 const { settled } = require('./settle')
+const { NO_EXTERNAL_FONTS } = require('../no-external-fonts')
 
 const FLOW = 'http://flow.flowtest.test:5174'
 const PARENT = 'http://outer.flowtest.test:9999'
@@ -11,7 +12,7 @@ const PARENT = 'http://outer.flowtest.test:9999'
 test.use({
   launchOptions: {
     args: [
-      '--host-resolver-rules=MAP flow.flowtest.test admin-e2e, MAP outer.flowtest.test admin-e2e',
+      `--host-resolver-rules=MAP flow.flowtest.test admin-e2e, MAP outer.flowtest.test admin-e2e, ${NO_EXTERNAL_FONTS}`,
       // 공개(가짜) 호스트의 부모가 사설망 iframe 을 막는 Chromium 규칙을 푼다(운영은 둘 다 공개 주소)
       '--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests',
     ],

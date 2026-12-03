@@ -1,8 +1,8 @@
 """지식 검색 노드 중 이벤트 루프·SSE 막힘(#256).
 
 운영 측정: kb 노드의 ``duration_ms``는 2810인데 SSE의 kb ``node_start``·``node_end``가 같은 ms에 도착했다.
-느린 임베딩(실제 HTTP 수신부에 지연을 넣은 OpenAI 호환 ``/v1/embeddings``)으로 재현하고, 루프 지연 탐침
-(``tests.loop_probe.LoopProbe``)으로 「루프가 막혔는가」를 잰다.
+느린 임베딩(실제 HTTP 수신부에 지연을 넣은 OpenAI 호환 ``/v1/embeddings``)으로 재현한다. SSE 도착 순서는 수신부가
+답을 관문에 붙잡아 사건으로 보고, 노드별 막힘은 루프 지연 탐침(``tests.loop_probe.LoopProbe``)으로 잰다.
 
 기준 200ms: 탐침 주기(50ms)·Docker CPU 잡음보다 넉넉히 크고, 막는 호출이 있으면 넣은 지연(0.8초)만큼 커지므로
 둘을 가른다.
@@ -38,6 +38,8 @@ class SlowEmbeddings:
     calls: list[float] = field(default_factory=list)
     gate: threading.Event | None = None
     """있으면 ``delay`` 대신 이 사건이 설 때까지 답을 붙잡는다(시험이 풀어 준다, #345)."""
+    released: list[bool] = field(default_factory=list)
+    """관문마다 시험이 풀었으면 True, ``GATE_TIMEOUT``까지 풀지 못했으면 False."""
 
 
 @pytest.fixture
@@ -50,7 +52,7 @@ def slow_embeddings(settings) -> Iterator[SlowEmbeddings]:
             body = json.loads(self.rfile.read(int(self.headers.get("content-length", "0"))) or b"{}")
             state.calls.append(time.monotonic())
             if state.gate is not None:
-                state.gate.wait(GATE_TIMEOUT)
+                state.released.append(state.gate.wait(GATE_TIMEOUT))
             else:
                 time.sleep(state.delay)
             texts = body.get("input") or [""]
@@ -104,26 +106,24 @@ async def _flow(tenant, graph: JSON):
 @pytest.mark.django_db(transaction=True)
 async def test_kb_node_start_arrives_before_the_slow_search_ends(tenant_with_key, tenant_admin_token, fake_chat_llm,
                                                                  slow_embeddings):
-    """kb ``node_start``는 검색이 끝나기 전에 도착한다 — 끝날 때 ``node_end``와 함께 오지 않는다."""
+    """kb ``node_start``는 검색이 끝나기 전에 도착한다 — 끝날 때 ``node_end``와 함께 오지 않는다.
+
+    임베딩 답은 ``node_start``를 받은 뒤에야 풀린다. 그 이벤트가 검색 뒤에 줄 서거나 루프가 검색에 붙잡히면 풀 수
+    없어 관문이 시간 초과로 열린다(``released``가 False)."""
     tenant, _ = tenant_with_key
     flow = await _flow(tenant, _kb_graph())
+    gate = slow_embeddings.gate = threading.Event()
 
-    warm = await _flow(tenant, _plain_graph())
-    _ = [x async for x in _alines(await _apost(tenant_admin_token, str(warm.id), "워밍업"))]
-    async with LoopProbe() as probe:
-        response = await _apost(tenant_admin_token, str(flow.id), "환불 규정이 어떻게 되나요?")
-        seen = [(t, name, data) async for t, name, data in _alines(response)]
+    seen: list[tuple[str, str | None]] = []
+    response = await _apost(tenant_admin_token, str(flow.id), "환불 규정이 어떻게 되나요?")
+    async for _, name, data in _alines(response):
+        seen.append((name, data.get("node_id")))
+        if seen[-1] == ("node_start", "kb"):
+            gate.set()
 
-    at = {(name, data.get("node_id")): t for t, name, data in seen}
-    end = next(d for _, n, d in seen if n == "node_end" and d["node_id"] == "kb")
-    assert slow_embeddings.calls, "kb가 임베딩을 부르지 않았다 — 재현 조건이 아니다"
-    assert int(end["duration_ms"]) >= EMBED_DELAY * 1000
-    assert at[("node_start", "kb")] <= at[("node_end", "kb")] - (EMBED_DELAY - 0.2)
-    t0 = probe.at[0]  # 실패하면 언제 늦었는지(탐침 시각, 늦음)와 이벤트 도착 시각을 같이 보인다
-    late = [(round(t - t0, 3), round(lag, 3)) for t, lag in zip(probe.at, probe.lags) if lag > 0.05]
-    arrivals = [(round(t - t0, 3), n, d.get("node_id")) for t, n, d in seen]
-    assert probe.max_lag < LOOP_LAG_LIMIT, (late, arrivals)
-    assert [name for _, name, _ in seen][-1] == "done"
+    assert slow_embeddings.released == [True], (slow_embeddings.released, seen)
+    assert seen.index(("node_start", "kb")) < seen.index(("node_end", "kb"))
+    assert seen[-1][0] == "done"
 
 
 # ── 루프 지연(노드별) ────────────────────────────────────────────────────────

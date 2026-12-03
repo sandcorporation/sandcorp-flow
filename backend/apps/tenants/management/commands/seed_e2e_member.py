@@ -122,7 +122,7 @@ class Command(BaseCommand):
                     tmp.rename(directory / f"{req.stem}.{suffix}")
             if once:
                 return
-            time.sleep(0.05)
+            time.sleep(0.01)  # 시험마다 이 응답을 기다린다 — 간격이 곧 시험 시간이다(#686)
 
     @staticmethod
     def _embedded_flow(tenant: Tenant, key_file: Path) -> None:

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { PRICING_ROWS, SERVICE_FEE, TEST_CHAT_DEDUCT_TIP, TRY_TURNS, TRIAL_TURNS } from './pricing'
 

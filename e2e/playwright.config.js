@@ -1,4 +1,5 @@
 const { defineConfig } = require('@playwright/test')
+const { NO_EXTERNAL_FONTS_ARG } = require('./no-external-fonts')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -18,6 +19,7 @@ module.exports = defineConfig({
   globalSetup: require.resolve('./global-setup'),
   use: {
     headless: true,
+    launchOptions: { args: [NO_EXTERNAL_FONTS_ARG] },
     baseURL: ADMIN_URL,
     // 영상은 기본으로 끈다 — retain-on-failure 도 모든 시험을 녹화(인코딩)한 뒤 버려서 4 vCPU 실행기에서 CPU 를 먹고,
     // CI 는 test-results 를 올리지 않아 아무도 보지 않았다(#343). 실패를 영상으로 볼 때만 E2E_VIDEO=retain-on-failure.

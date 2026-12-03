@@ -120,7 +120,8 @@ jobs:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
+      # 내보내기 압축은 zstd 1 이다(#686) — 캐시가 식은 실행에서 gzip 압축이 이미지마다 20초대를 썼다.
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -135,10 +136,9 @@ jobs:
             docker-compose.ci.yml
           targets: test,fake-llm
           set: |
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
-            ${{ github.event_name != 'pull_request' && 'test.cache-to=type=gha,scope=flow-test,mode=max' || '' }}
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
-            ${{ github.event_name != 'pull_request' && 'fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max' || '' }}
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
 
@@ -152,7 +152,7 @@ jobs:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -167,6 +167,7 @@ jobs:
             docker-compose.ci.yml
           targets: test
           set: |
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
       # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -189,7 +190,7 @@ jobs:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -207,17 +208,54 @@ jobs:
             docker-compose.ci.yml
           targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
           set: |
+            *.output=type=docker,compression=zstd,compression-level=1
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
             api-e2e.cache-from=type=gha,scope=flow-backend
-            ${{ github.event_name != 'pull_request' && 'api-e2e.cache-to=type=gha,scope=flow-backend,mode=max' || '' }}
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
-            ${{ github.event_name != 'pull_request' && 'admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max' || '' }}
             widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
-            ${{ github.event_name != 'pull_request' && 'widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max' || '' }}
             e2e.cache-from=type=gha,scope=flow-e2e
-            ${{ github.event_name != 'pull_request' && 'e2e.cache-to=type=gha,scope=flow-e2e,mode=max' || '' }}
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+
+  # 빌드 캐시 저장(#686): 시험 잡은 복원만 하고 저장은 여기서 한다 — 식은 캐시를 올리는 데 e2e 이미지 하나가 35초를 써 시험 잡의 한도를 넘겼다.
+  # PR 이 아닌 실행(release 의 workflow_call = main push, 손으로 돌린 실행)에서만 돌고, 실패해도 검사·승격을 막지 않는다.
+  build-cache:
+    name: 빌드 캐시 저장
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker containerd 이미지 저장소 켜기
+        run: |
+          f=/etc/docker/daemon.json
+          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f" && sudo systemctl restart docker
+          docker info -f '{{.DriverStatus}}'
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: test,fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          set: |
+            *.output=type=cacheonly
+            test.cache-from=type=gha,scope=flow-test
+            test.cache-to=type=gha,scope=flow-test,mode=max,compression=zstd,compression-level=1
+            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+            fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max,compression=zstd,compression-level=1
+            api-e2e.cache-from=type=gha,scope=flow-backend
+            api-e2e.cache-to=type=gha,scope=flow-backend,mode=max,compression=zstd,compression-level=1
+            admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
+            admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max,compression=zstd,compression-level=1
+            widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
+            widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max,compression=zstd,compression-level=1
+            e2e.cache-from=type=gha,scope=flow-e2e
+            e2e.cache-to=type=gha,scope=flow-e2e,mode=max,compression=zstd,compression-level=1
 
   build:
     name: vite build (${{ matrix.app }})

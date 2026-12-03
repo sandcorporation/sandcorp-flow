@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { urlHost, hostAllowed, secretNamesUsed, isDemoApiUrl, DEMO_API_HOST } from './httpToolWarn'
 

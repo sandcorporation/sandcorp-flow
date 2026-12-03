@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import {
   parseSse, entryLabel, turnPath, formatCost, formatTokens, turnTotals, sessionTotals, notRunMessage,

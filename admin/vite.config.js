@@ -2,8 +2,20 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
+// e2e 빌드본 서버(vite preview)는 요청마다 번들을 그때그때 gzip 한다. 시험은 새 브라우저 컨텍스트마다 번들을 다시 받는데,
+// 컨테이너 사이에서는 압축·해제가 전송보다 비싸다(#686). e2e 이미지만 켠다(Dockerfile.e2e).
+const uncompressedPreview = {
+  name: 'e2e-uncompressed-preview',
+  configurePreviewServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      delete req.headers['accept-encoding']
+      next()
+    })
+  },
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...(process.env.E2E_UNCOMPRESSED_PREVIEW ? [uncompressedPreview] : [])],
   base: '/admin-ui/',
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
@@ -11,6 +23,21 @@ export default defineConfig({
   build: { outDir: 'dist' },
   test: {
     environment: 'jsdom',
+    // 시험 파일마다 새로 띄우는 일꾼을 프로세스가 아니라 스레드로 띄운다(일꾼 수는 그대로 하나).
+    pool: 'threads',
+    // 파일마다 다시 읽는 무거운 의존성을 한 번 묶어 둔다. react-markdown·remark-gfm 은 넣지 않는다 — 묶으면
+    // micromark 개발판의 debug 가 node 용 util 을 찾아 깨진다.
+    deps: {
+      optimizer: {
+        web: {
+          enabled: true,
+          include: [
+            'react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-router-dom',
+            '@testing-library/react', '@testing-library/user-event', '@xyflow/react', 'recharts', 'lucide-react', '@sentry/react',
+          ],
+        },
+      },
+    },
     globals: true,
     setupFiles: './src/setupTests.js',
     // 일꾼은 하나다 — 한 잡 안 병렬 일꾼도 시험 쪼개기다(#625)

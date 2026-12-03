@@ -63,7 +63,7 @@ class Flow(models.Model):
     deployed_version = models.ForeignKey(
         "flows.FlowVersion", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
-    carried_test_turns = models.PositiveIntegerField(default=0)
+    carried_test_turns = models.PositiveIntegerField(default=0, db_default=0)
     """체험(/try)에서 옮겨 온 시험 대화 차례 수(#601). 옮기기가 체험 세션에서 세어 남기고, 첫 배포가 끝나면 0 으로 돌아간다.
     배포 확인의 「시험 기록 없음」 경고가 이 수를 이 편집기의 시험 차례에 더해 판정한다."""
     archived_at = models.DateTimeField(null=True, blank=True)

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { LiveNode, NodeEndData } from './liveRun'
 import { formatDuration, nodeBadge } from './nodeBadge'
