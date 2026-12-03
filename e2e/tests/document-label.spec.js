@@ -99,6 +99,6 @@ test.describe('Document Label', () => {
     await editInput.fill(`ZX900PRO-${ts}`)
     await page.locator('[data-testid="save-label"]').click()
 
-    await expect(page.locator(`text=ZX900PRO-${ts}`)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('tr', { has: page.locator(`text=ZX900PRO-${ts}`) })).toBeVisible({ timeout: 10000 })
   })
 })

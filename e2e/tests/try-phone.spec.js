@@ -47,6 +47,9 @@ const refit = async (page) => {
 }
 const viewportOf = (page) => page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform)
 
+// 머리줄이 몇 줄로 접히는지와 세로 넘침은 글꼴 치수에 달렸다 — 이 스펙만 전역의 외부 글꼴 차단(no-external-fonts.js)을 풀고 실제 글꼴로 잰다.
+test.use({ launchOptions: { args: [] } })
+
 test.describe('폰 모드 — 실제 스택', () => {
   test('/try 고쳐 보기: 팬은 되고 선 잇기·단계 추가는 안 된다 → 단계 설정 시트 → 시험 대화 한 턴', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
