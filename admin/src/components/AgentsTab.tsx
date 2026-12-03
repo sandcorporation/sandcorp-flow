@@ -11,6 +11,7 @@ import { useAgentRole } from '../lib/useAgentRole'
 import { useRowBusy } from '../lib/useRowBusy'
 import { copyText } from '../lib/clipboard'
 import { focusSettled } from '../lib/focus'
+import { useFocusNext } from '../lib/useFocusNext'
 import { formatDateTime } from '../lib/dateFormat'
 import { useLoad } from '../lib/useLoad'
 import CopyFailed from './CopyFailed'
@@ -39,6 +40,7 @@ export default function AgentsTab() {
   const role = useAgentRole() // null = 서버에서 아직 못 읽음 — 읽는 동안은 「관리자만」 문구를 보이지 않는다(#477)
   const isAdmin = role === 'admin'
   const { isRowBusy, runRow } = useRowBusy()
+  const focusNext = useFocusNext(isRowBusy)
   const { confirm, dialog } = useConfirm()
   const [myId, setMyId] = useState<string | null>(null)
   const [newRole, setNewRole] = useState<'admin' | 'member'>('member')
@@ -132,6 +134,18 @@ export default function AgentsTab() {
     }
     announce(`${memberLabel(m, isAdmin)} ${role === 'admin' ? '관리자로' : '팀원으로'} 바꿨습니다.`)
     await refreshAfter('members', '역할은 바꿨습니다.')
+  }
+
+  // 누른 단추는 요청 동안 비활성이라 초점이 빠진다(#677) — 그 행의 바뀐 단추로, 없거나 잠겼으면 목록 제목으로.
+  const toggleRole = async (m: MemberOut) => {
+    await runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))
+    focusNext({
+      row: m.id,
+      target: () => {
+        const button = document.querySelector<HTMLButtonElement>(`[data-role-toggle="${m.id}"]`)
+        return button && !button.disabled ? button : membersHeadRef.current
+      },
+    })
   }
 
   const handleRemove = async (m: MemberOut) => {
@@ -232,7 +246,7 @@ export default function AgentsTab() {
                   <TableCell>
                     {m.is_active && (
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m, isAdmin)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={() => runRow(m.id, () => handleRole(m, m.role === 'admin' ? 'member' : 'admin'))}>
+                        <Button size="sm" variant="outline" aria-label={`${memberLabel(m, isAdmin)} ${m.role === 'admin' ? '팀원으로' : '관리자로'} 바꾸기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} data-role-toggle={m.id} onClick={() => toggleRole(m)}>
                           {m.role === 'admin' ? '팀원으로' : '관리자로'}
                         </Button>
                         <Button size="sm" variant="destructive" aria-label={`${memberLabel(m, isAdmin)} 내보내기`} disabled={isRowBusy(m.id) || lastAdmin(m)} aria-describedby={lastAdmin(m) ? `last-admin-${m.id}` : undefined} onClick={async (e) => {
