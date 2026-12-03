@@ -535,3 +535,15 @@ describe('배포 확인·승인 뒤 초점과 결과(#537)', () => {
     await waitFor(() => expect(posts(fake, '/approve/')).toHaveLength(1))
   })
 })
+
+describe('편집기 — 초안으로 돌아간 뒤 초점(#659)', () => {
+  it('보던 버전의 「보기」 단추에 있다', async () => {
+    fakeFlowsApi({ graph: DRAFT, versions: V, graphs: { 1: OLD }, deployedVersion: 1 })
+    renderEditor()
+    await userEvent.click(await (await panel()).findByRole('button', { name: 'v1 보기' }))
+    const back = await screen.findByRole('button', { name: '초안으로 돌아가기' })
+    back.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'v1 보기' })))
+  })
+})

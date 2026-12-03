@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { focusSettled } from '@/lib/focus'
+import { useFocusOnRemove } from '@/lib/useFocusOnRemove'
 
 /**
  * 조직을 만든 직후 한 번(#544): 첫 화면(흐름·팀원은 사람 상담)에 확인 문구가 있고, 초점이 body 로 빠지지 않고 그 화면의 제목(h1)으로 간다.
@@ -22,8 +23,9 @@ export default function CreatedNotice({ onClose }: { onClose: () => void }) {
     observer.observe(main, { childList: true, subtree: true })
     return () => observer.disconnect()
   }, [])
+  const keep = useFocusOnRemove() // 「닫기」로 사라지면 화면 제목으로(#659)
   return (
-    <div role="status" data-testid="created-notice" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-primary bg-primary/15 px-3 py-2 text-sm text-foreground break-keep">
+    <div ref={keep} role="status" data-testid="created-notice" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-primary bg-primary/15 px-3 py-2 text-sm text-foreground break-keep">
       <span className="min-w-0 flex-1">조직을 만들었어요</span>
       <Button type="button" size="sm" variant="ghost" aria-label="조직 생성 안내 닫기" onClick={onClose}>닫기</Button>
     </div>

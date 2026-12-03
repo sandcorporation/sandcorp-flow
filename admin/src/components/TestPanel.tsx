@@ -17,6 +17,7 @@ import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
 import { focusSettled } from '@/lib/focus'
 import { koreanDetail } from '@/lib/failure'
+import { useFocusNext } from '../lib/useFocusNext'
 
 const blank = (n: number, message: string): TestTurn => ({ n, message, reply: '', entries: [], ran: false, handoff: false, note: '', errors: [], failure: '', pending: true })
 
@@ -128,6 +129,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   const [text, setText] = useState('')
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLElement>(null)
+  const focusNext = useFocusNext() // 「새 대화」는 비우면 비활성이 된다(#659)
   const submit = () => {
     const m = text.trim()
     if (!m || busy || readOnly || closed) return
@@ -139,7 +141,7 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   return (
     <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={reset} disabled={busy || turns.length === 0}>새 대화</Button>
+        <Button type="button" variant="outline" size="sm" onClick={(e) => { reset(); focusNext({ target: () => areaRef.current, opener: e.currentTarget }) }} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
       {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
       {restoreError && retryRestore && <LoadError message={restoreError} onRetry={retryRestore} />}

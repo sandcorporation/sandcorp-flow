@@ -17,6 +17,7 @@ import { SCREEN } from '../lib/screenNames'
 import { useRowBusy } from '../lib/useRowBusy'
 import { visitorNamer } from '../lib/visitorLabel'
 import { focusSettled } from '../lib/focus'
+import { useFocusNext } from '../lib/useFocusNext'
 import { useIsNarrow } from '../lib/useIsNarrow'
 
 /** 목록 검색의 상태와 결과. 좁은 화면에서 상세를 다녀와도 남게 탭이 들고 있는다(#638). */
@@ -115,8 +116,9 @@ function SessionList({ visitorId, onSelectSession }: { visitorId: string; onSele
   )
 }
 
-function MemoryEditor({ visitorId }: { visitorId: string }) {
+function MemoryEditor({ visitorId, headRef }: { visitorId: string; headRef: RefObject<HTMLHeadingElement> }) {
   const { isRowBusy, runRow } = useRowBusy()
+  const focusNext = useFocusNext(isRowBusy)
   const list = useLoad<MemoryOut[]>(async () => {
     const data = await listMemories(visitorId)
     return Array.isArray(data) ? data : []
@@ -143,6 +145,18 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
     setEditing(null)
   }
 
+  // 저장·삭제는 요청 동안 단추가 비활성이고, 끝나면 단추가 사라지기도 한다(#659).
+  const editButton = (id: string) => () => document.querySelector<HTMLElement>(`[data-memory-edit="${id}"]`)
+  const act = async (id: string, action: () => Promise<unknown>, after: () => HTMLElement | null) => {
+    const pressed = document.activeElement as HTMLElement | null
+    await runRow(id, action)
+    focusNext({ row: id, target: () => (pressed?.isConnected ? pressed : after()) })
+  }
+  const cancelEditing = (id: string) => {
+    startEditing(null)
+    focusNext({ target: editButton(id) })
+  }
+
   if (list.error) return <LoadError message={list.error} onRetry={list.reload} />
   if (!list.data) return <p className="text-xs text-muted-foreground">불러오는 중...</p>
   if (memories.length === 0) return <p className="text-xs text-muted-foreground">기억 없음</p>
@@ -158,7 +172,7 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
           {memories.map(m => (
             <TableRow key={m.id}>
               <TableCell>{editing?.id === m.id
-                ? <Input className="h-8" aria-label="기억 키" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
+                ? <Input autoFocus className="h-8" aria-label="기억 키" value={editing.key} onChange={e => setEditing(x => x ? { ...x, key: e.target.value } : x)} />
                 : m.key}</TableCell>
               <TableCell>{editing?.id === m.id
                 ? <Input className="h-8" aria-label="기억 값" value={editing.value} onChange={e => setEditing(x => x ? { ...x, value: e.target.value } : x)} />
@@ -166,13 +180,13 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
               <TableCell>
                 {editing?.id === m.id ? (
                   <>
-                    <Button size="sm" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleUpdate(editing!))}>저장</Button>
-                    <Button size="sm" variant="ghost" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => startEditing(null)}>취소</Button>
+                    <Button key="save" size="sm" disabled={isRowBusy(m.id)} onClick={() => void act(m.id, () => handleUpdate(editing!), editButton(m.id))}>저장</Button>
+                    <Button key="cancel" size="sm" variant="ghost" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => cancelEditing(m.id)}>취소</Button>
                   </>
                 ) : (
                   <>
-                    <Button size="sm" variant="outline" disabled={isRowBusy(m.id)} onClick={() => startEditing({ ...m })}>수정</Button>
-                    <Button size="sm" variant="destructive" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => runRow(m.id, () => handleDelete(m.id))}>삭제</Button>
+                    <Button key="edit" size="sm" variant="outline" data-memory-edit={m.id} disabled={isRowBusy(m.id)} onClick={() => startEditing({ ...m })}>수정</Button>
+                    <Button key="delete" size="sm" variant="destructive" className="ml-1" disabled={isRowBusy(m.id)} onClick={() => void act(m.id, () => handleDelete(m.id), () => headRef.current)}>삭제</Button>
                   </>
                 )}
               </TableCell>
@@ -184,10 +198,10 @@ function MemoryEditor({ visitorId }: { visitorId: string }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, headRef }: { title: string; children: ReactNode; headRef?: RefObject<HTMLHeadingElement> }) {
   return (
     <div className="mb-6">
-      <h3 className="mb-2 text-sm font-semibold text-foreground">{title}</h3>
+      <h3 ref={headRef} tabIndex={headRef && -1} className="mb-2 text-sm font-semibold text-foreground outline-none">{title}</h3>
       {children}
     </div>
   )
@@ -205,6 +219,7 @@ export default function VisitorsTab() {
   const listRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLHeadingElement>(null)
+  const memoryHeadRef = useRef<HTMLHeadingElement>(null)
   const returnTo = useRef<string | null>(null)
 
   useEffect(() => {
@@ -237,9 +252,9 @@ export default function VisitorsTab() {
             <Section title="대화">
               <SessionList visitorId={visitorId} onSelectSession={sess => navigate(`/tenant/sessions/${sess.session_id}`, { state: { visitorId: sess.visitor_id, startedAt: sess.created_at, name: found.nameOf(sess.visitor_id) } })} />
             </Section>
-            <Section title="기억">
+            <Section title="기억" headRef={memoryHeadRef}>
               {/* 손님마다 새 인스턴스 — 앞 손님의 편집·오류와 늦게 온 응답이 넘어오지 않는다(#381). */}
-              <MemoryEditor key={visitorId} visitorId={visitorId} />
+              <MemoryEditor key={visitorId} visitorId={visitorId} headRef={memoryHeadRef} />
             </Section>
           </div>
         )}

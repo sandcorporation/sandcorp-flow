@@ -11,6 +11,7 @@ import { useLoad } from '../lib/useLoad'
 import LoadError from './LoadError'
 import { useRowBusy } from '../lib/useRowBusy'
 import { focusSettled } from '../lib/focus'
+import { useFocusNext } from '../lib/useFocusNext'
 import InfoTip from './InfoTip'
 import { useConfirm } from './ConfirmDialog'
 
@@ -26,6 +27,8 @@ type ChunkState = ChunkOut[] | 'loading' | { error: string } | undefined
 
 export default function DocumentsTab() {
   const { isRowBusy, runRow } = useRowBusy()
+  const focusNext = useFocusNext(isRowBusy)
+  const freshRef = useRef<HTMLSpanElement>(null)
   const { confirm, dialog } = useConfirm()
   const headRef = useRef<HTMLHeadingElement>(null)
   // 첫 목록이 실패하면 「문서가 없습니다」가 아니라 오류와 「다시 시도」(#412). 3초 재조회가 실패해도 지금 목록은 둔다.
@@ -81,6 +84,7 @@ export default function DocumentsTab() {
     const r = await runAction(rebuildGraph, setActionError, { fallback: '전체 요약을 갱신하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
     setGraphFreshness('rebuilding')
+    focusNext({ target: () => freshRef.current }) // 누른 「요약 갱신」은 사라진다(#659)
     setTimeout(loadGraphStatus, 1500)
   }
 
@@ -115,6 +119,19 @@ export default function DocumentsTab() {
     void uploadNow(file)
   }
 
+  const editButton = (id: string) => () => document.querySelector<HTMLElement>(`[data-edit-doc="${id}"]`)
+  const cancelEdit = (id: string) => {
+    setEditingId(null)
+    setEditLabel('')
+    focusNext({ target: editButton(id) }) // 누른 「취소」는 사라진다(#659)
+  }
+  // 저장(단추·Enter)은 요청 동안 단추가 비활성이다(#659) — 거절되면 누른 곳으로, 저장되면 「이름 수정」으로.
+  const save = async (id: string) => {
+    const pressed = document.activeElement as HTMLElement | null
+    await runRow(id, () => saveEdit(id))
+    focusNext({ row: id, target: () => (pressed?.isConnected ? pressed : editButton(id)()) })
+  }
+
   const startEdit = (doc: DocumentOut) => {
     setEditingId(doc.id)
     setEditLabel(doc.name)
@@ -131,8 +148,9 @@ export default function DocumentsTab() {
     await load()
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, pressed: HTMLElement) => {
     const r = await runAction(() => deleteDocument(id), setActionError, { fallback: '문서를 삭제하지 못했습니다. 다시 시도하세요.' })
+    if (!r.ok) focusNext({ row: id, target: () => pressed }) // 요청 동안 비활성이었다(#659)
     if (!r.ok) return
     setExpandedChunks(prev => { const n = { ...prev }; delete n[id]; return n })
     await load()
@@ -140,7 +158,7 @@ export default function DocumentsTab() {
   }
   // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542, #543).
   const askDelete = async (d: DocumentOut, opener: HTMLElement) => {
-    if (await confirm(opener, { title: `${d.name} 삭제`, message: `「${d.name}」 문서를 삭제할까요? 지운 문서는 더 이상 답에 쓰이지 않고 되돌릴 수 없습니다.`, confirmLabel: '삭제' })) void runRow(d.id, () => handleDelete(d.id))
+    if (await confirm(opener, { title: `${d.name} 삭제`, message: `「${d.name}」 문서를 삭제할까요? 지운 문서는 더 이상 답에 쓰이지 않고 되돌릴 수 없습니다.`, confirmLabel: '삭제' })) void runRow(d.id, () => handleDelete(d.id, opener))
   }
 
   const toggleChunks = async (docId: string) => {
@@ -168,7 +186,7 @@ export default function DocumentsTab() {
         </Button>
         <InfoTip label="올릴 수 있는 형식">{DOCUMENT_KINDS}</InfoTip>
         {graphFreshness && !settling && (
-          <span className="ml-auto flex items-center gap-2" data-testid="graph-freshness">
+          <span ref={freshRef} tabIndex={-1} className="ml-auto flex items-center gap-2 outline-none" data-testid="graph-freshness">
             <span className="text-xs text-muted-foreground">전체 요약</span>
             <Badge variant={FRESHNESS_VARIANT[graphFreshness] || 'secondary'}>{FRESHNESS_LABEL[graphFreshness] || graphFreshness}</Badge>
             {graphFreshness === 'stale' && (
@@ -207,14 +225,14 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         <Input aria-label="문서 이름 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && runRow(d.id, () => saveEdit(d.id))} autoFocus />
-                        <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => runRow(d.id, () => saveEdit(d.id))}>저장</Button>
-                        <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => { setEditingId(null); setEditLabel('') }}>취소</Button>
+                          onKeyDown={e => e.key === 'Enter' && void save(d.id)} autoFocus />
+                        <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => void save(d.id)}>저장</Button>
+                        <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => cancelEdit(d.id)}>취소</Button>
                       </span>
                     ) : (
                       <span className="flex items-center gap-2">
                         {d.name}
-                        <button data-testid="edit-label" aria-label={`${d.name} 이름 수정`} disabled={isRowBusy(d.id)}
+                        <button data-testid="edit-label" data-edit-doc={d.id} aria-label={`${d.name} 이름 수정`} disabled={isRowBusy(d.id)}
                           className="cursor-pointer rounded-sm text-xs text-foreground underline decoration-primary decoration-2 underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background" onClick={() => startEdit(d)}><span aria-hidden="true">✏️</span> 이름 수정</button>
                       </span>
                     )}

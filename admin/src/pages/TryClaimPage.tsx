@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { claimLoginUrl, claimTryFlow, memberTenants, selectTenant, trySessionTemplate } from '../api'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,8 @@ import { tenantMarkIfNeeded, duplicateNames } from '@/lib/tenantMark'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import TenantOnboarding from './TenantOnboarding'
 import InfoTip from '../components/InfoTip'
+import { useFocusNext } from '@/lib/useFocusNext'
+import { useFocusOnRemove } from '@/lib/useFocusOnRemove'
 
 type Tenant = { tenant_id: string; tenant_name: string; tenant_slug?: string | null; role: string }
 type Loaded =
@@ -31,6 +33,9 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [orphan, setOrphan] = useState('') // 새 테넌트는 만들었는데 옮기기가 거절됐다
+  const moveRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext()
+  const keepFailed = useFocusOnRemove() // 「다시 시도」로 이 안내가 사라지면 제목으로(#659)
 
   const load = async () => {
     setLoaded({ state: 'loading' })
@@ -61,6 +66,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
       await moveNow(who)
     } catch (e) {
       setError(failureMessage(e, CLAIM_FAILED))
+      focusNext({ target: () => moveRef.current }) // 요청 동안 비활성이었다(#659)
     } finally { setBusy(false) }
   }
 
@@ -76,7 +82,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
     }
     if (loaded.state === 'failed') {
       return (
-        <div className="space-y-3 text-sm leading-relaxed">
+        <div ref={keepFailed} className="space-y-3 text-sm leading-relaxed">
           <p role="alert" className="text-destructive">{loaded.message}</p>
           <Button className="w-full" variant="outline" onClick={() => void load()}>다시 시도</Button>
         </div>
@@ -130,7 +136,7 @@ export default function TryClaimPage({ onLogin }: { onLogin: (who: string) => vo
               ))}
             </fieldset>
             {error && <p role="alert" className="text-destructive">{error}</p>}
-            <Button className="w-full" disabled={busy || !picked} onClick={() => addToExisting(who)}>
+            <Button ref={moveRef} className="w-full" disabled={busy || !picked} onClick={() => addToExisting(who)}>
               {busy ? '옮기는 중…' : '이 조직으로 옮기기'}
             </Button>
           </div>

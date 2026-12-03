@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useFocusNext } from '../lib/useFocusNext'
 import { HttpError } from '../mutator'
 import { Button } from './ui/button'
 import InfoTip from './InfoTip'
@@ -28,6 +29,8 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const announce = useAnnounceForm()
+  const saveRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext()
   useClearOnOtherForm('origins', () => { setError(''); setSaved(false) }) // 다른 폼을 저장했다 — 앞 거절 문구는 이제 사실이 아니다(#606)
   const joined = origins.join('\n')
   const [text, setText] = useState(joined)
@@ -46,6 +49,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
       setError(koreanDetail(body?.detail, '허용 사이트를 저장하지 못했습니다. 형식을 확인하고 다시 시도하세요.'))
     } finally {
       setBusy(false)
+      focusNext({ target: () => saveRef.current }) // 요청 동안 비활성이었다(#659)
     }
   }
 
@@ -58,7 +62,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
             onChange={(e) => { setText(e.target.value); setSaved(false) }}
             className="w-full min-w-0 rounded-md border border-input bg-background px-2 py-1.5 font-mono text-xs" />
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" type="button" disabled={busy} onClick={save}>{saved ? '✓ 저장됨' : '허용 사이트 저장'}</Button>
+            <Button ref={saveRef} size="sm" variant="outline" type="button" disabled={busy} onClick={save}>{saved ? '✓ 저장됨' : '허용 사이트 저장'}</Button>
           </div>
           <InfoTip label="형식 안내">한 줄에 하나씩 https://내사이트.com 꼴로 적습니다. 하위 주소 전부는 https://*.내사이트.com 으로 적고, http 는 localhost·127.0.0.1 만 됩니다.</InfoTip>
         </>

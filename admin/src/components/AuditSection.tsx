@@ -7,6 +7,7 @@ import { formatDateTime } from '../lib/dateFormat'
 import { Button } from './ui/button'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './ui/table'
 import LoadError from './LoadError'
+import { useFocusOnRemove } from '@/lib/useFocusOnRemove'
 import { clientLabel, toolLabel } from '../lib/auditNames'
 
 /** 결과 코드의 화면 말(코드 자체는 data-code 로 둔다). 모르는 코드는 「실패」 — 사유는 코드가 알려 준다. */
@@ -25,6 +26,7 @@ export default function AuditSection() {
   const [more, setMore] = useState<{ items: AuditEventOut[]; next: string | null } | null>(null)
   const [moreError, setMoreError] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
+  const keepMore = useFocusOnRemove() // 마지막 쪽을 받으면 「더 보기」가 사라진다(#659)
 
   if (first.error && !first.data) return <LoadError message={first.error} onRetry={first.reload} />
   if (!first.data) return <p className="text-sm text-muted-foreground">불러오는 중...</p>
@@ -62,7 +64,7 @@ export default function AuditSection() {
         </Table>
       )}
       {moreError && <p role="alert" className="text-sm text-destructive">{moreError}</p>}
-      {next && <Button type="button" variant="outline" size="sm" aria-disabled={loadingMore || undefined} onClick={() => void loadMore()}>더 보기</Button>}
+      {next && <Button ref={keepMore} type="button" variant="outline" size="sm" aria-disabled={loadingMore || undefined} onClick={() => void loadMore()}>더 보기</Button>}
     </section>
   )
 }
