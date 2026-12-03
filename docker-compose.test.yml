@@ -38,6 +38,8 @@ services:
       POSTGRES_DB: sandcorp_flow
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+      # 요청마다 새 연결을 여는 시험 스택이라 비밀번호 확인(SCRAM, 일부러 느린 해시)을 끈다(#686).
+      POSTGRES_HOST_AUTH_METHOD: trust
     # 시험 DB 는 버리는 것이라 디스크 보장을 끈다(#521) — 커밋·체크포인트마다 하던 동기 쓰기를 건너뛴다.
     command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     tmpfs:

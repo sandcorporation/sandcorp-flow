@@ -2,8 +2,20 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
+// e2e 빌드본 서버(vite preview)는 요청마다 번들을 그때그때 gzip 한다. 시험은 새 브라우저 컨텍스트마다 번들을 다시 받는데,
+// 컨테이너 사이에서는 압축·해제가 전송보다 비싸다(#686). e2e 이미지만 켠다(Dockerfile.e2e).
+const uncompressedPreview = {
+  name: 'e2e-uncompressed-preview',
+  configurePreviewServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      delete req.headers['accept-encoding']
+      next()
+    })
+  },
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...(process.env.E2E_UNCOMPRESSED_PREVIEW ? [uncompressedPreview] : [])],
   base: '/admin-ui/',
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
