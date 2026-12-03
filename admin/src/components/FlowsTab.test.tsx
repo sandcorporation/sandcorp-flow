@@ -71,6 +71,19 @@ describe('FlowsTab — 흐름 보관', () => {
     expect(screen.getByRole('link', { name: '위젯 흐름' })).toBeInTheDocument()
   })
 
+  it('다른 요청 중에 연 보관 확인은 단추가 잠겨 있어 경고 문구에 초점이 있다(#680)', async () => {
+    fakeFlowsApi({ graph: { nodes: [], edges: [] }, flows: [TWO[0], { ...TWO[0], id: 'f3', name: '여름 이벤트' }] })
+    const real = globalThis.fetch
+    const later = new Promise<Response>(() => {})
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (init?.method === 'DELETE' ? later : real(url, init)))
+    renderList()
+    await userEvent.click(await screen.findByRole('button', { name: '봄 이벤트 보관' }))
+    await userEvent.click(screen.getByRole('button', { name: '보관 확인' }))
+    await userEvent.click(screen.getByRole('button', { name: '여름 이벤트 보관' }))
+    expect(screen.getByRole('button', { name: '보관 확인' })).toBeDisabled()
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('id', 'archive-warn-f3'))
+  })
+
   it('취소하면 아무것도 지우지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: { nodes: [], edges: [] }, flows: TWO })
     renderList()

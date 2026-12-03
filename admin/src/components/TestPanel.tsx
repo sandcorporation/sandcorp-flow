@@ -15,7 +15,7 @@ import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
 import { notifyTrialChanged } from './TrialBanner'
 import LoadError from './LoadError'
-import { focusSettled } from '@/lib/focus'
+import { focusResult, focusSettled } from '@/lib/focus'
 import { koreanDetail } from '@/lib/failure'
 import { useFocusNext } from '../lib/useFocusNext'
 
@@ -121,8 +121,10 @@ export function useTestSession(flowId: string, beforeSend: () => Promise<void>) 
 /** 위젯이 사람 넘김 때 손님에게 보이는 안내(widget `ChatWidget` 의 같은 문구). */
 export const HANDOFF_VISITOR_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
 
-export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreError, retryRestore }: {
+export function TestChat({ turns, busy, send, reset, readOnly, noPermission, refusal, restoreError, retryRestore }: {
   turns: TestTurn[]; busy: boolean; send: (m: string) => void | Promise<boolean>; reset: () => void; readOnly: boolean; refusal?: TryRefusal | null
+  /** 편집 권한이 없어 읽기 전용이다. 저장된 버전을 보는 중인 읽기 전용은 편집기의 「vN 보는 중」 띠가 말한다. */
+  noPermission?: boolean
   restoreError?: string; retryRestore?: () => void
 }) {
   const closed = refusal?.closed === true // 세션 턴을 다 쓴 뒤엔 더 보내지 않는다
@@ -130,6 +132,12 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLElement>(null)
   const focusNext = useFocusNext() // 「새 대화」는 비우면 비활성이 된다(#659)
+  // 읽기 전용·대화를 다 쓴 때의 입력칸은 비활성이라 초점을 받지 못한다 — 이름 있는 「시험 대화」 구역이 받는다(#680).
+  const wasClosed = useRef(closed)
+  useEffect(() => {
+    if (closed && !wasClosed.current) focusResult(rootRef.current, null, areaRef.current) // 쓰던 입력칸이 잠겼다
+    wasClosed.current = closed
+  }, [closed])
   const submit = () => {
     const m = text.trim()
     if (!m || busy || readOnly || closed) return
@@ -139,11 +147,11 @@ export function TestChat({ turns, busy, send, reset, readOnly, refusal, restoreE
     void Promise.resolve(send(m)).then((sent) => { if (sent === false) setText((cur) => cur || m) }) // 못 보냈으면 쓴 글을 돌려 둔다
   }
   return (
-    <section ref={rootRef} className="space-y-2" aria-label="시험 대화">
+    <section ref={rootRef} tabIndex={-1} className="space-y-2" aria-label="시험 대화">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={(e) => { reset(); focusNext({ target: () => areaRef.current, opener: e.currentTarget }) }} disabled={busy || turns.length === 0}>새 대화</Button>
+        <Button type="button" variant="outline" size="sm" onClick={(e) => { reset(); focusNext({ target: () => (areaRef.current?.disabled ? rootRef.current : areaRef.current), opener: e.currentTarget }) }} disabled={busy || turns.length === 0}>새 대화</Button>
       </div>
-      {readOnly && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
+      {noPermission && <p className="border-l-2 border-line-soft pl-2 text-sm text-muted-foreground">관리자만 시험 대화를 돌릴 수 있습니다. 판단 기록은 볼 수 있습니다.</p>}
       {restoreError && retryRestore && <LoadError message={restoreError} onRetry={retryRestore} />}
       {refusal && (
         <p role="alert" data-code={refusal.code} className="space-y-0.5 border-l-2 border-alarm pl-2 text-sm">

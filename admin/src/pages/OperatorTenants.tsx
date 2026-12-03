@@ -70,7 +70,11 @@ export default function OperatorTenants() {
     if (r.ok) setInvite({ id: t.id, name: t.name, url: r.value.url })
     return r.ok
   }
-  const inviteButton = (id: string) => () => document.querySelector<HTMLElement>(`[data-invite="${id}"]`)
+  // 그 행이 잠겼거나 단추가 사라졌으면(정지) 목록 제목이 받는다(#680).
+  const inviteButton = (id: string) => () => {
+    const button = document.querySelector<HTMLButtonElement>(`[data-invite="${id}"]`)
+    return button && !button.disabled ? button : listHeadRef.current
+  }
   // 요청 동안 단추가 비활성이다(#659) — 만들었으면 새 링크 안내로, 거절되면 그 단추로.
   const makeInvite = async (t: TenantOut) => {
     const pressed = document.activeElement as HTMLElement | null

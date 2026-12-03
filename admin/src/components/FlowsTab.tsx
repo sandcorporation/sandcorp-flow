@@ -42,7 +42,8 @@ export default function FlowsTab() {
   const archived = useRef(false)
   useArrivalFocus(true, () => titleRef.current)
   useEffect(() => {
-    if (confirmId) { focusSettled(confirmRef.current, null); return }
+    // 다른 요청 중이면 확인 단추가 비활성이다 — 경고 문구에 둔다(#680).
+    if (confirmId) { focusSettled(confirmRef.current?.disabled ? document.getElementById(`archive-warn-${confirmId}`) : confirmRef.current, null); return }
     if (cancelled.current) focusSettled(document.querySelector<HTMLElement>(`[data-archive="${cancelled.current}"]`), null)
     else if (archived.current) focusSettled(titleRef.current, null)
     cancelled.current = null
@@ -162,7 +163,7 @@ export default function FlowsTab() {
                     <TableCell className="text-right">
                       {f.is_public ? null : confirmId === f.id ? (
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          <span id={`archive-warn-${f.id}`} className="text-xs text-muted-foreground">
+                          <span id={`archive-warn-${f.id}`} tabIndex={-1} className="text-xs text-muted-foreground">
                             {f.embed_enabled
                               ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 사이트에 붙이기가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
                               : '보관하면 목록에서 사라집니다. 대화 기록은 남습니다.'}

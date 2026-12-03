@@ -51,6 +51,7 @@ export default function AgentsTab() {
   const membersHeadRef = useRef<HTMLHeadingElement>(null)
   const invitesHeadRef = useRef<HTMLHeadingElement>(null)
   const submitRef = useRef<HTMLButtonElement>(null)
+  const inviteHeadRef = useRef<HTMLHeadingElement>(null)
   const inviteRef = useRef<HTMLElement>(null) // 초대 구역(폼·링크 카드)
   const cardRef = useRef<HTMLDivElement>(null) // 새 링크 카드
   const [loading, setLoading] = useState(false)
@@ -181,7 +182,7 @@ export default function AgentsTab() {
     <div className="max-w-3xl space-y-6">
       {isAdmin && (
         <section ref={inviteRef} className="space-y-3">
-          <h2 className="text-sm font-semibold">팀원 초대</h2>
+          <h2 ref={inviteHeadRef} tabIndex={-1} className="text-sm font-semibold outline-none">팀원 초대</h2>
           <form onSubmit={handleInvite} className="flex flex-wrap items-center gap-2">
             <select className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={newRole}
               onChange={e => setNewRole(e.target.value as 'admin' | 'member')} aria-label="역할">
@@ -206,7 +207,7 @@ export default function AgentsTab() {
                 <div className="flex gap-2">
                   <Input ref={linkRef} readOnly aria-label="초대 링크" value={created.url} onFocus={e => e.target.select()} />
                   <Button type="button" variant="outline" onClick={handleCopy}>{copied ? '복사됨' : '복사'}</Button>
-                  <Button type="button" variant="ghost" onClick={() => { setCreated(null); focusNext({ target: () => submitRef.current }) }} aria-label="닫기">✕</Button>
+                  <Button type="button" variant="ghost" onClick={() => { setCreated(null); focusNext({ target: () => (submitRef.current?.disabled ? inviteHeadRef.current : submitRef.current) }) }} aria-label="닫기">✕</Button>
                 </div>
                 {copyFailed && <CopyFailed />}
               </CardContent>
