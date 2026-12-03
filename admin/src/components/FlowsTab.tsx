@@ -15,6 +15,7 @@ import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { useIsAdmin } from '../lib/useAgentRole'
 import { focusSettled } from '../lib/focus'
+import { useArrivalFocus } from '../lib/useArrivalFocus'
 import { useLoad } from '../lib/useLoad'
 import { formatDateTime } from '../lib/dateFormat'
 import LoadError from './LoadError'
@@ -34,6 +35,19 @@ export default function FlowsTab() {
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [embedId, setEmbedId] = useState<string | null>(null) // 임베드 패널이 펼쳐진 행
+  // 보관 확인 전환(#659): 눌린 단추가 사라진다 — 열면 「보관 확인」, 취소하면 그 행의 「보관」, 행이 사라지면 목록 제목.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const cancelled = useRef<string | null>(null)
+  const archived = useRef(false)
+  useArrivalFocus(true, () => titleRef.current)
+  useEffect(() => {
+    if (confirmId) { focusSettled(confirmRef.current, null); return }
+    if (cancelled.current) focusSettled(document.querySelector<HTMLElement>(`[data-archive="${cancelled.current}"]`), null)
+    else if (archived.current) focusSettled(titleRef.current, null)
+    cancelled.current = null
+    archived.current = false
+  }, [confirmId])
   // 승인·거절한 카드는 사라진다 — 결과를 알리고 초점을 거기로 둔다(#537)
   const [decision, setDecision] = useState('')
   const decisionRef = useRef<HTMLParagraphElement>(null)
@@ -79,6 +93,7 @@ export default function FlowsTab() {
     setError('')
     try {
       await appsFlowsApiFlowsArchive(id)
+      archived.current = true
       setFlows((cur) => cur && cur.filter((f) => f.id !== id))
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
@@ -93,7 +108,7 @@ export default function FlowsTab() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-cond text-lg font-semibold tracking-wide text-ink">흐름</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="font-cond text-lg font-semibold tracking-wide text-ink outline-none">흐름</h1>
       </div>
       {canEdit && (
         <Card>
@@ -147,16 +162,16 @@ export default function FlowsTab() {
                     <TableCell className="text-right">
                       {f.is_public ? null : confirmId === f.id ? (
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          <span className="text-xs text-muted-foreground">
+                          <span id={`archive-warn-${f.id}`} className="text-xs text-muted-foreground">
                             {f.embed_enabled
                               ? '이 흐름에 붙여 둔 코드가 멈춥니다. 보관하면 사이트에 붙이기가 꺼져 키 주소가 열리지 않습니다. 목록에서 사라지고 대화 기록은 남습니다.'
                               : '보관하면 목록에서 사라집니다. 대화 기록은 남습니다.'}
                           </span>
-                          <Button type="button" size="sm" variant="destructive" disabled={busy} aria-label="보관 확인" onClick={() => archive(f.id)}>보관</Button>
-                          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirmId(null)}>취소</Button>
+                          <Button ref={confirmRef} type="button" size="sm" variant="destructive" disabled={busy} aria-label="보관 확인" aria-describedby={`archive-warn-${f.id}`} onClick={() => archive(f.id)}>보관</Button>
+                          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { cancelled.current = f.id; setConfirmId(null) }}>취소</Button>
                         </div>
                       ) : (
-                        <Button type="button" size="sm" variant="outline" aria-label={`${f.name} 보관`} onClick={() => setConfirmId(f.id)}><Archive className="h-4 w-4" />보관</Button>
+                        <Button type="button" size="sm" variant="outline" aria-label={`${f.name} 보관`} data-archive={f.id} onClick={() => setConfirmId(f.id)}><Archive className="h-4 w-4" />보관</Button>
                       )}
                     </TableCell>
                   )}

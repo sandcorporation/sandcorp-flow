@@ -79,6 +79,13 @@ export default function FlowEditorPage() {
   graphRef.current = graph
   const queue = useRef<Promise<void>>(Promise.resolve())
   const pending = useRef(0) // 보냈거나 줄 서 있는 저장 묶음 수 — 0이 돼야 「저장됨」
+  // 폰에서 「버전」 시트를 닫은 사이 끝난 저장·배포는 머리에 한 번 알린다(#658). 패널이 보이는 동안 끝난 것은 패널이 알렸다.
+  const [seenJob, setSeenJob] = useState(0)
+  const jobPanelShown = !narrow || sheet === 'versions'
+  useEffect(() => { if (jobPanelShown) setSeenJob(versionJobs.finished) }, [jobPanelShown, versionJobs.finished])
+  const unseenJob = !jobPanelShown && versionJobs.finished > seenJob
+  const unseenError = unseenJob ? versionJobs.error : ''
+  const markVersionsTab = unseenError !== '' // 「버전」 탭의 표시등·설명
   const sheetRef = useRef<HTMLElement>(null) // 폰 하단 시트 — 캔버스가 고른 노드를 시트 위로 옮길 때 높이를 잰다(#150)
   const spotRef = useRef<(() => { x: number; y: number }) | null>(null)
   // 단계를 더하거나 지운 결과 알림(#538) — 화면과 낭독 모두에 알린다. 초점은 새 단계의 설정 머리·지운 뒤엔 캔버스로 둔다.
@@ -96,7 +103,12 @@ export default function FlowEditorPage() {
       const inside = !!sheetRef.current?.contains(document.activeElement)
       if (!before && !inside) sheetOpener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
       // 시트 안의 칸(「단계 열기」로 온 단계 제목)이 이미 초점을 잡았으면 시트가 덮지 않는다(#633).
-      if (!inside) sheetRef.current?.focus({ preventScroll: true })
+      // 단계 설정 시트는 고른 단계의 제목으로(#659) — 데스크톱과 같다. 단계를 고르지 않았으면 시트로.
+      if (!inside) {
+        const head = sheetRef.current?.querySelector<HTMLElement>('[data-step-head]')
+        ;(head ?? sheetRef.current)?.focus({ preventScroll: true })
+        head?.scrollIntoView?.({ block: 'nearest' })
+      }
     } else if (before) {
       const opener = sheetOpener.current?.isConnected ? sheetOpener.current : document.querySelector<HTMLElement>(`[data-sheet-tab="${before}"]`)
       sheetOpener.current = null
@@ -319,7 +331,7 @@ export default function FlowEditorPage() {
         {deployedVersion !== null && <span className="hmi-label flex items-center gap-1.5"><span className="lamp lamp-ok" />v{deployedVersion} 배포 중</span>}
         {backend.versionsPanel && isAdmin && !viewing && (
           <Button type="button" size="sm" className="h-7" aria-disabled={versionJobs.busy || undefined} onClick={(e) => { if (versionJobs.busy) return; deployOpener.current = e.currentTarget; if (narrow) setSheet('versions'); setDeployWanted(true) }}>
-            <Rocket className="h-4 w-4" />배포
+            <Rocket className="h-4 w-4" />{versionJobs.busy && versionJobs.running?.kind === 'deploy' ? '배포 중…' : '배포'}
           </Button>
         )}
         {backend.embedMenu && flowInfo && (
@@ -328,6 +340,12 @@ export default function FlowEditorPage() {
           </Button>
         )}
       </div>
+      {narrow && backend.versionsPanel && (
+        <div data-testid="editor-job-result">
+          <p aria-live="polite" className="text-sm text-muted-foreground">{unseenJob && !unseenError ? versionJobs.info : ''}</p>
+          {unseenError && <p id="editor-job-error" role="alert" className="text-sm text-destructive">{unseenError}</p>}
+        </div>
+      )}
       {embedOpen && flowInfo && (
         <div className="max-w-xl">
           <FlowEmbedPanel flow={flowInfo} deployed={deployedVersion !== null} canManage={isAdmin} origin={window.location.origin} onChange={setFlowInfo} />
@@ -361,8 +379,9 @@ export default function FlowEditorPage() {
               .map(([k, label]) => (
                 <button
                   key={k} type="button" data-sheet-tab={k} aria-pressed={sheet === k} onClick={() => setSheet(sheet === k ? null : k)}
+                  aria-describedby={k === 'versions' && markVersionsTab ? 'editor-job-error' : undefined}
                   className={`min-w-0 flex-1 truncate px-1 text-sm ${sheet === k ? 'border-t-2 border-run font-semibold' : 'opacity-80'}`}
-                >{label}</button>
+                >{label}{k === 'versions' && markVersionsTab && <span aria-hidden="true" className="lamp lamp-alarm ml-1 inline-block" />}</button>
               ))}
           </nav>
         </>
@@ -501,7 +520,7 @@ function NodePanel({ node, title, schema, errors, readOnly, canDelete, commit, o
     <div className="space-y-3">
       <div>
         <p className="hmi-code text-muted-foreground" data-code={node.code}>{kindLabel(node.kind)}</p>
-        <h2 ref={headRef} tabIndex={-1} className="font-cond text-base font-semibold text-ink outline-none">{title}</h2>
+        <h2 ref={headRef} data-step-head tabIndex={-1} className="font-cond text-base font-semibold text-ink outline-none">{title}</h2>
       </div>
       {general.length > 0 && (
         <div role="alert" className="space-y-1 text-sm">

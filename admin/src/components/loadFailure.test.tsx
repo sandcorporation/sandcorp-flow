@@ -202,7 +202,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     await screen.findByRole('alert')
     expect(screen.queryByText('방문자 없음')).not.toBeInTheDocument()
     await retryAfterFailure('/api/tenant/visitors/')
-    await screen.findByRole('button', { name: 'v1' })
+    await screen.findByRole('button', { name: '손님 v1' })
   })
 
   it('방문자 상세: 대화·기억 실패를 「대화 없음」·「기억 없음」으로 보이지 않는다', async () => {

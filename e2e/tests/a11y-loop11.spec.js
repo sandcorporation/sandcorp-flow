@@ -43,8 +43,9 @@ test.describe('폰 시트와 진행 중 작업(#632)', () => {
     await expect(sheet).toHaveCount(0)
     // 키보드로 다시 열고 눌러도 같은 작업은 가지 않는다 — 낭독에도 처리 중(aria-disabled)이다
     await tabs.getByRole('button', { name: '버전' }).press('Enter')
-    await expect(save).toHaveAttribute('aria-disabled', 'true')
-    await save.press('Enter')
+    const saving = sheet.getByRole('button', { name: '저장 중…' }) // 처리 중에는 이름이 바뀐다(#658)
+    await expect(saving).toHaveAttribute('aria-disabled', 'true')
+    await saving.press('Enter')
     release()
     await expect(sheet.getByRole('alert')).toHaveText('버전을 저장하지 못했습니다.')
     expect(sent).toBe(1)
@@ -386,11 +387,11 @@ test.describe('익명 손님 식별과 좁은 상세(#638)', () => {
   /** 둘을 첫 말로 가리고 → 상세(전체 폭) → 목록의 그 줄로 돌아온다. */
   async function walk(page, act, tenant) {
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/visitors')
-    const refund = page.getByRole('button', { name: /손님 · 1111.*첫 방문.*첫 말 「환불 문의」/ })
-    const booking = page.getByRole('button', { name: /손님 · 2222.*첫 방문.*첫 말 「예약 변경」/ })
+    const refund = page.getByRole('button', { name: /손님 · \d\d:\d\d.*첫 방문.*첫 말 「환불 문의」/ })
+    const booking = page.getByRole('button', { name: /손님 · \d\d:\d\d.*첫 방문.*첫 말 「예약 변경」/ })
     await expect(refund).toBeVisible()
     await act(booking)
-    const head = page.getByRole('heading', { name: '손님 · 2222' })
+    const head = page.getByRole('heading', { level: 2, name: /^손님 · \d\d:\d\d( · 2222)?$/ }) // 같은 분에 온 손님이면 꼬리표
     await expect(head).toBeFocused()
     await expect(head.locator('..').getByText('첫 말 「예약 변경」')).toBeVisible()
     await expect(refund).toBeHidden()

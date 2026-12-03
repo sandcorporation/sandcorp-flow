@@ -30,6 +30,7 @@ import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
 import { focusSettled } from '../lib/focus'
+import { useArrivalFocus } from '../lib/useArrivalFocus'
 
 type DaySchedule = { enabled?: boolean; start?: string; end?: string }
 /** 상담 시간 기준 시간대 — 서버에는 IANA 이름을 그대로 보낸다. 목록에 없는 저장값은 그 값이 선택지로 더해진다(#575). */
@@ -128,6 +129,14 @@ export default function ConfigTab() {
   })
   const announceForm = forms.announce
   const [holidayInput, setHolidayInput] = useState('')
+  // 링크로 도착하면(#659) section 이 있으면 그 섹션 제목에, 없으면 화면 제목(h1)에 초점을 둔다.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const sectionTitle = sections.find(s => s.id === section)?.label
+  useArrivalFocus(!loading, () => {
+    const head = rootRef.current?.querySelector<HTMLElement>(searchParams.get('section') ? 'h2' : 'h1')
+    head?.setAttribute('tabindex', '-1')
+    return head
+  })
 
   const schedule = ((config as TenantConfigOut).hitl_schedule || {}) as Record<string, DaySchedule>
   const holidays = ((config as TenantConfigOut).hitl_holidays || []) as string[]
@@ -262,8 +271,8 @@ export default function ConfigTab() {
 
   return (
     <SettingsFormsContext.Provider value={forms}>
+    <div ref={rootRef} className="max-w-3xl">
       <ScreenTitle>{SCREEN.config}</ScreenTitle>
-    <div className="max-w-3xl">
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {sections.map(s => (
           <button key={s.id} type="button" title={s.tip} {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}
@@ -275,6 +284,8 @@ export default function ConfigTab() {
         ))}
       </div>
       <div {...panelProps('config', tabCurrent)} className="pt-4">
+      {/* 낭독용 섹션 제목 — 「연결 기록」은 자기 제목이 있다 */}
+      {sectionTitle && section !== 'audit' && <h2 className="sr-only">{sectionTitle}</h2>}
 
       {/* ── 일반 ─────────────────────────────────────────── */}
       {section === 'general' && (
