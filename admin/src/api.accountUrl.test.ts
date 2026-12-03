@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, afterEach, vi } from 'vitest'
 
 // 계정 화면 주소는 코드에 박지 않고 빌드 때 환경 값(VITE_ACCOUNT_URL)으로 받는다(#465).

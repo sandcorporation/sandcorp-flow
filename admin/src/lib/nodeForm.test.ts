@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import schemas from './__fixtures__/nodeSchema.json'
 import { fieldsOf, fieldErrors, withValue, type FieldSpec } from './nodeForm'
