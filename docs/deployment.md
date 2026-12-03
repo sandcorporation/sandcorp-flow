@@ -45,6 +45,8 @@ PR → Actions PR 검사(pr-check.yml) 전 잡 초록 → main 병합
 
 ### PR 검사
 
+문서만 바뀐 PR은 무거운 잡을 건너뛴다(#691). 맨 앞 `plan` 잡이 `scripts/ci/changed.sh`(「문서」 정의는 거기 한 곳)로 PR의 바뀐 파일을 보고 전부 문서면 `docs_only=true`를 낸다. 시험·nginx·migrate·backend·openapi·e2e 잡은 `needs: plan` + 잡 수준 `if`로 건너뛰고(건너뛴 잡은 필수 검사에서 성공이다), 행렬 잡 `vite build`는 이름이 안 펼쳐지면 필수 검사가 안 뜨므로 잡은 돌고 단계만 건너뛴다. lint·쪼개기 금지 검사는 늘 돈다. workflow 전체에 `paths-ignore`를 걸지 않는다. push(main)·workflow_dispatch·workflow_call(release)은 늘 전체다. 문서는 저장소 루트·`docs/`·`scripts/`·`.scratch/`의 `*.md`뿐이다 — `backend/ admin/ widget/ e2e/` 아래 md는 Dockerfile `COPY . .`로 이미지에 들어가고, `docs/design`의 html·css도 문서가 아니다. 시험이 md를 읽게 되면 `changed.sh`에서 뺀다(`scripts/ci/test-changed.sh`가 사례를 지킨다).
+
 GitHub Actions 워크플로 [.github/workflows/pr-check.yml](../.github/workflows/pr-check.yml)(#317·#320)이 `staging` 대상이 아닌 PR의 열기·push마다(`pull_request.branches-ignore: [staging]`, #367 — staging→main PR은 전체 검사를 돈다. staging 대상 PR에는 [public-names.yml](../.github/workflows/public-names.yml)이 공개 이름 검사만 돌린다, #621. 시험 쪼개기 금지 검사기는 `scripts/ci/split-lint.py`에 고정판을 둔다. 그리고 main push에는 release.yml이 workflow_call로 불러)
 GitHub 호스팅 실행기에서 PR 머지 결과로 잡을 나란히 돌린다: ① lint·deploy.sh·runtime-config·promote.sh(`CHECK_ONLY=lint`) · ② backend pytest(`backend`) ·
 ③ admin·widget vitest·typecheck(`vitest`) · ④ OpenAPI·orval 드리프트(`openapi`) · ⑤ nginx 계약 시험(`nginx`) · ⑥ e2e(`e2e`) ·
