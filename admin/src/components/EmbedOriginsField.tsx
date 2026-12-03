@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFocusNext } from '../lib/useFocusNext'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { HttpError } from '../mutator'
 import { Button } from './ui/button'
 import InfoTip from './InfoTip'
@@ -31,6 +32,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
   const announce = useAnnounceForm()
   const saveRef = useRef<HTMLButtonElement>(null)
   const focusNext = useFocusNext()
+  const { region: savedRegion, announce: say } = useAnnouncer() // 성공은 단추 이름만 바뀐다 — 말로 알린다(#684)
   useClearOnOtherForm('origins', () => { setError(''); setSaved(false) }) // 다른 폼을 저장했다 — 앞 거절 문구는 이제 사실이 아니다(#606)
   const joined = origins.join('\n')
   const [text, setText] = useState(joined)
@@ -44,6 +46,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
     try {
       setText((await onSave(parse(text))).join('\n'))
       setSaved(true)
+      say('허용 사이트를 저장했습니다.')
     } catch (err) {
       const body = err instanceof HttpError ? (err.body as { detail?: string } | undefined) : undefined
       setError(koreanDetail(body?.detail, '허용 사이트를 저장하지 못했습니다. 형식을 확인하고 다시 시도하세요.'))
@@ -72,6 +75,7 @@ export default function EmbedOriginsField({ origins, canManage, onSave, emptyHin
       {origins.length === 0 && <p className={hint}>{emptyHint}</p>}
       <InfoTip label="막는 범위 안내">다른 사이트가 붙이기 코드로 붙이는 것만 막습니다. 주소를 직접 여는 것은 막지 않습니다.</InfoTip>
       {!canManage && <p className={hint}>허용 사이트는 관리자만 바꿀 수 있습니다.</p>}
+      {savedRegion}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   )

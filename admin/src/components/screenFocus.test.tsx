@@ -105,7 +105,7 @@ describe('운영자 「추가」', () => {
     render(<MemoryRouter><OperatorTenants /></MemoryRouter>)
     await userEvent.type(await screen.findByPlaceholderText('조직 이름'), '모래상회')
     await userEvent.click(screen.getByRole('button', { name: '추가' }))
-    expect((await screen.findAllByRole('status')).map((s) => s.textContent)).toContain('「모래상회」 조직을 추가했습니다.')
+    expect((await screen.findAllByRole('status')).map((s) => s.textContent)).toContain('「모래상회」 조직을 추가했습니다. 키와 첫 관리자 링크는 한 번만 보입니다.')
   })
 })
 

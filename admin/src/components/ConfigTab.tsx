@@ -26,6 +26,7 @@ import CopiedStatus from './CopiedStatus'
 import LoadError from './LoadError'
 import { ACTION_FAILED, LOAD_FAILED, failureMessage, koreanDetail, settle } from '../lib/failure'
 import { copyText, selectContents } from '../lib/clipboard'
+import { useAnnouncer } from '../lib/useAnnouncer'
 import { panelProps, tabProps, tabsKeyDown } from '../lib/tabs'
 import ScreenTitle from './ScreenTitle'
 import { SCREEN } from '../lib/screenNames'
@@ -136,6 +137,8 @@ export default function ConfigTab() {
   })
   const announceForm = forms.announce
   const [holidayInput, setHolidayInput] = useState('')
+  const { region: doneRegion, announce: say } = useAnnouncer() // 한 번에 설정·키 재발급·모델 불러오기는 화면만 바뀐다 — 말로 알린다(#684)
+  const loaded = (kind: string, models: string[]) => { say(`${kind} ${models.length}개를 불러왔습니다.`); return models }
   // 링크로 도착하면(#659) section 이 있으면 그 섹션 제목에, 없으면 화면 제목(h1)에 초점을 둔다.
   const rootRef = useRef<HTMLDivElement>(null)
   const sectionTitle = sections.find(s => s.id === section)?.label
@@ -161,19 +164,19 @@ export default function ConfigTab() {
   const loadLlmModels = async () => {
     setLlmModelError('')
     try {
-      setLlmModels(await fetchProviderModels('llm', config.llm_provider_type, config.llm_base_url, config.llm_api_key, config.model_id))
+      setLlmModels(loaded('대화 모델', await fetchProviderModels('llm', config.llm_provider_type, config.llm_base_url, config.llm_api_key, config.model_id)))
     } catch { setLlmModelError('대화 모델 목록을 불러오지 못했습니다 — 접속 주소와 API 키를 확인하세요') }
   }
   const loadEmbedModels = async () => {
     setEmbedModelError('')
     try {
-      setEmbedModels(await fetchProviderModels('embed', config.embed_provider_type, config.embed_base_url, config.embed_api_key, config.embed_model))
+      setEmbedModels(loaded('문서 색인 모델', await fetchProviderModels('embed', config.embed_provider_type, config.embed_base_url, config.embed_api_key, config.embed_model)))
     } catch { setEmbedModelError('문서 색인 모델 목록을 불러오지 못했습니다 — 접속 주소와 API 키를 확인하세요') }
   }
   const loadOcrModels = async () => {
     setOcrModelError('')
     try {
-      setOcrModels(await fetchProviderModels('ocr', config.ocr_provider_type, config.ocr_base_url, config.ocr_api_key, config.ocr_model))
+      setOcrModels(loaded('이미지 글자 읽기 모델', await fetchProviderModels('ocr', config.ocr_provider_type, config.ocr_base_url, config.ocr_api_key, config.ocr_model)))
     } catch { setOcrModelError('이미지 글자 읽기 모델 조회 실패 — 접속 주소 / API 키를 확인하세요') }
   }
   // OpenAI 키 1개로 3종(대화·문서 색인·이미지 글자 읽기)을 기본값으로 한 번에 설정한다(한방).
@@ -184,6 +187,7 @@ export default function ConfigTab() {
       const updated = await quickSetupOpenAI(oneShotKey.trim())
       receive(updated as TenantConfigOut)   // 3종이 openai가 됨 → 요약 카드로 전환
       setOneShotKey('')
+      say('OpenAI 설정을 저장했습니다.')
       focusNext({ target: () => summaryRef.current }) // 카드가 사라진다 — 요약으로
     } catch (e) {
       // 키를 서버가 거절(400)했을 때만 「키를 확인하세요」 — 응답 없음·5xx 는 일반 문구(#474).
@@ -255,6 +259,7 @@ export default function ConfigTab() {
       setKeyCopyFailed(false)
       setKeyCopied(false)
       setResetConfirm(false)
+      say('새 서버 연동 키를 발급했습니다. 한 번만 보입니다.')
       focusNext({ target: () => copyKeyRef.current })
     } catch (e) { setResetError(failureMessage(e, '재발급하지 못했습니다. 잠시 뒤 다시 시도하세요.')); setResetConfirm(false) }
   }
@@ -282,6 +287,7 @@ export default function ConfigTab() {
     <SettingsFormsContext.Provider value={forms}>
     <div ref={rootRef} className="max-w-3xl">
       <ScreenTitle>{SCREEN.config}</ScreenTitle>
+      {doneRegion}
       <div role="tablist" className="mb-1 flex flex-wrap gap-x-1 border-b border-border">
         {sections.map(s => (
           <button key={s.id} type="button" title={s.tip} {...tabProps('config', s.id, tabCurrent)} onClick={() => setSection(s.id)}

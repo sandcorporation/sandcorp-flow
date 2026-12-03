@@ -32,6 +32,21 @@ test.describe('운영자 플로우', () => {
     await expect(page.locator(`text=${tenantName}`).first()).toBeVisible({ timeout: 5000 })
   })
 
+  // #684: Enter 와 「추가」 두 길 모두 한 번만 보이는 키 카드로 초점이 가고 낭독 줄이 뜬다.
+  for (const how of ['Enter', '추가 단추']) {
+    test(`조직을 ${how}로 추가하면 초점이 키 카드로 가고 알린다`, async ({ page }) => {
+      await openOperatorSession(page, ADMIN_URL)
+      await expect(page.getByRole('heading', { name: '조직 목록' })).toBeVisible()
+      const name = `E2E 키 카드 ${how} ${Date.now()}`
+      const input = page.getByRole('textbox', { name: '조직 이름' })
+      await input.fill(name)
+      if (how === 'Enter') await input.press('Enter')
+      else await page.getByRole('button', { name: '추가', exact: true }).press('Enter')
+      await expect(page.getByTestId('created-key')).toBeFocused()
+      await expect(page.getByRole('status').filter({ hasText: name })).toHaveText(`「${name}」 조직을 추가했습니다. 키와 첫 관리자 링크는 한 번만 보입니다.`)
+    })
+  }
+
   // #424: 서버가 「모든 기기 로그아웃」을 거절하면 화면에 남아 알린다 — 다른 기기 세션이 끊겼다고 믿게 두지 않는다.
   test('모든 기기 로그아웃이 서버에서 실패하면 화면에 남아 알린다', async ({ page }) => {
     await page.route('**/api/operator/auth/logout-all', (route) => route.fulfill({ status: 503, body: '{}' }))

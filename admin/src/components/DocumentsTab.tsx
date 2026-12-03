@@ -50,7 +50,7 @@ export default function DocumentsTab() {
   const [actionError, setActionError] = useState('')
   // 상태 칸 변화(업로드 중… → 사용 가능)를 한 번씩 낭독한다(#500). 주기 재조회에서 값이 같으면 문장을 바꾸지 않아 다시 읽지 않는다.
   const [announce, setAnnounce] = useState('')
-  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제 성공(#682) — 상태 변화 칸이 덮지 않게 따로 둔다
+  const { region: doneRegion, announce: say } = useAnnouncer() // 삭제·이름 저장 성공(#682, #684) — 상태 변화 칸이 덮지 않게 따로 둔다
   const seenStatus = useRef<Map<string, string> | null>(null)
   const seenGraph = useRef<string | null>(null)
   // 문서 상태와 지식그래프 상태가 같은 갱신에 함께 바뀌면(문서가 없던 조직의 첫 업로드) 한 문장으로 잇는다 —
@@ -145,6 +145,7 @@ export default function DocumentsTab() {
     // 실패하면 편집칸을 열어 둔 채 문구를 보인다(#413).
     const r = await runAction(() => updateDocument(id, name), setActionError, { fallback: '문서 이름을 저장하지 못했습니다. 다시 시도하세요.' })
     if (!r.ok) return
+    say(`${name} 문서 이름을 저장했습니다.`)
     setEditingId(null)
     setEditLabel('')
     await load()
@@ -203,7 +204,7 @@ export default function DocumentsTab() {
       </div>
 
       <p role="status" className="sr-only">{announce}</p>
-      {deletedRegion}
+      {doneRegion}
 
       {uploadError && <p ref={uploadErrorRef} tabIndex={-1} role="alert" className="text-sm text-destructive outline-none">{uploadError}</p>}
 

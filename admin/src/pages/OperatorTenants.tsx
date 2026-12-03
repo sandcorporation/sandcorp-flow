@@ -57,18 +57,22 @@ export default function OperatorTenants() {
     e.preventDefault()
     if (!newName.trim()) return
     setNotice('')
+    const opener = document.activeElement // Enter 면 아직 살아 있는 입력칸, 단추면 「추가」(#684)
     const r = await runAction(() => createTenant(newName.trim()), setError, { fallback: '조직을 만들지 못했습니다. 다시 시도하세요.', setBusy: setLoading })
     if (!r.ok) { focusNext({ target: () => nameRef.current }); return } // 「추가」는 요청 동안 비활성이었다(#659)
     setCreatedKey({ name: r.value.name, key: r.value.tenant_key, inviteUrl: r.value.admin_invite_url })
     setNewName('')
-    setNotice(`「${r.value.name}」 조직을 추가했습니다.`)
-    focusNext({ target: () => createdRef.current }) // 한 번만 보이는 키 안내로
+    setNotice(`「${r.value.name}」 조직을 추가했습니다. 키와 첫 관리자 링크는 한 번만 보입니다.`)
+    focusNext({ target: () => createdRef.current, opener }) // 한 번만 보이는 키 안내로
     await load()
   }
 
   const handleInvite = async (t: TenantOut) => {
     const r = await runAction(() => operatorAdminInvite(t.id), setError, { fallback: `${label(t)} 초대 링크를 만들지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) setInvite({ id: t.id, name: t.name, url: r.value.url })
+    if (r.ok) {
+      setInvite({ id: t.id, name: t.name, url: r.value.url })
+      say(`${label(t)}의 관리자 초대 링크를 만들었습니다. 한 번만 보입니다.`)
+    }
     return r.ok
   }
   // 그 행이 잠겼거나 단추가 사라졌으면(정지) 목록 제목이 받는다(#680).
@@ -93,12 +97,12 @@ export default function OperatorTenants() {
   // 확인은 행 잠금(runRow) 밖에서 받는다 — 잠긴(disabled) 단추로는 취소 뒤 초점이 돌아갈 수 없다(#542).
   const handleSuspend = async (t: TenantOut) => {
     const r = await runAction(() => suspendTenant(t.id), setError, { fallback: `${label(t)}을 정지하지 못했습니다. 다시 시도하세요.` })
-    if (r.ok) { await load(); focusSettled(listHeadRef.current, null) }
+    if (r.ok) { setNotice(''); say(`${label(t)}을 정지했습니다.`); await load(); focusSettled(listHeadRef.current, null) }
   }
   // 정지된 조직 되살리기(#555): 사유를 적는 확인 단계를 거치고, 끝나면 알린 뒤 초점이 그 행으로 돌아온다(누른 단추는 사라진다).
   const reasonRef = useRef('')
   const [notice, setNotice] = useState('')
-  const { region: deletedRegion, announce: say } = useAnnouncer() // 삭제하면 줄만 사라진다 — 말로 알린다(#682)
+  const { region: doneRegion, announce: say } = useAnnouncer() // 삭제·정지·초대 링크는 화면만 바뀐다 — 말로 알린다(#682, #684)
   const handleReactivate = async (t: TenantOut) => {
     setNotice('')
     const r = await runAction(() => reactivateTenant(t.id, reasonRef.current.trim()), setError, { fallback: `${label(t)}을 되살리지 못했습니다. 다시 시도하세요.` })
@@ -131,7 +135,7 @@ export default function OperatorTenants() {
     <div className="max-w-4xl space-y-6">
       <h1 className="text-lg font-semibold">조직</h1>
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="text-sm text-destructive focus:outline-none">{error}</p>}
-      {deletedRegion}
+      {doneRegion}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       {createdKey && (
         <Card ref={createdRef} tabIndex={-1} data-testid="created-key" className="border-primary bg-primary/15">

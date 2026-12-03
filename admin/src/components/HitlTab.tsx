@@ -200,7 +200,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const handleClaim = async (btn: HTMLElement) => {
     setNotice(null)
     const res = await claimEscalation(esc.id)
-    if (res.ok) { onFocusRequest?.('input', esc.id, btn); await onUpdate() }
+    if (res.ok) { onAnnounce?.(`${visitorName} 상담을 맡았습니다.`); onFocusRequest?.('input', esc.id, btn); await onUpdate() }
     else {
       if (res.status === 409) {
         // 카드가 목록에서 사라지는 경우(이미 끝남)는 다음 카드·제목으로, 남아 있으면 안내 문구로.
@@ -260,7 +260,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
   const handleClose = async (btn: HTMLElement) => {
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await closeEscalation(esc.id)
-    if (res.ok) onEnded?.()
+    if (res.ok) { onAnnounce?.(`${visitorName} 대화를 끝냈습니다.`); onEnded?.() } // 카드가 사라진다 — 말로 알린다(#684)
     if (!res.ok) { onFocusUsed?.(); setNotice({ tone: 'alert', text: res.status === 403 ? '맡은 상담원이나 관리자만 대화를 끝낼 수 있습니다.' : escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
@@ -270,6 +270,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
     setNotice(null)
     onFocusRequest?.('after-close', esc.id, btn)
     const res = await resolveEscalation(esc.id)
+    if (res.ok) onAnnounce?.(`${visitorName} 대화를 AI에게 넘겼습니다.`)
     if (!res.ok) { onFocusUsed?.(); setNotice({ tone: 'alert', text: escalationActionError(res.status) }); focusSettled(btn, btn) }
     await onUpdate()
     onFocusSettled?.()
@@ -564,6 +565,7 @@ export default function HitlTab() {
       if (r.status === 409) { notifyConsole('이미 다른 상담원이 상담 중인 대화입니다.', btn); return }
       if (r.status === 410) { markEnded(sessionId); await refresh(); notifyConsole('이미 끝난 대화입니다.', btn); return }
       if (!r.ok) { setTakeoverError({ sessionId, message: ACTION_FAILED }); focusSettled(btn, btn); return }
+      announce(`${nameOf(sessions.find(s => s.session_id === sessionId)?.visitor_id, sessionId)} 상담을 시작했습니다.`)
       if (r.escalation_id) requestFocus('input', r.escalation_id, btn)
       await refresh()
       settleFocus()
