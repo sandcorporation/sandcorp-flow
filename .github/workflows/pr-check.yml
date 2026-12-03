@@ -33,6 +33,30 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
+  # 계획(#691): PR 에서 바뀐 파일이 전부 문서면 docs_only=true — 무거운 잡은 건너뛴다. 정의는 scripts/ci/changed.sh 한 곳.
+  # push(main)·workflow_dispatch·workflow_call(release)은 늘 false(전체). workflow 에 paths-ignore 를 걸지 않는다 —
+  # 필수 검사가 아예 안 떠 병합이 막힌다. 건너뛴 잡(job 수준 if)은 필수 검사에서 성공으로 센다.
+  # 행렬 잡(vite build)은 건너뛰면 이름이 안 펼쳐져 필수 검사가 안 뜨므로 잡은 늘 돌고 단계만 건너뛴다.
+  plan:
+    name: 검사 계획
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # pull_request 는 머지 커밋을 받는다 — 첫 부모가 기준 브랜치다.
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then v="$(bash scripts/ci/changed.sh HEAD^1 HEAD)"; else v=false; fi
+          echo "docs_only=$v" >> "$GITHUB_OUTPUT"
+          echo "docs_only=$v"
+
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
@@ -70,6 +94,8 @@ jobs:
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
     steps:
@@ -89,6 +115,8 @@ jobs:
 
   nginx:
     name: ⑤ nginx 계약 시험
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -99,7 +127,8 @@ jobs:
 
   migrate:
     name: 파괴적 migrate 검사
-    if: github.event_name == 'pull_request'
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -112,6 +141,8 @@ jobs:
 
   backend:
     name: ② 백엔드 pytest
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
     steps:
@@ -144,6 +175,8 @@ jobs:
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -182,6 +215,8 @@ jobs:
 
   e2e:
     name: ⑥ e2e(Playwright)
+    needs: plan
+    if: needs.plan.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5  # 3분 예외 5분(대표 결정 2026-12-03, 후속 #648) — docs/deployment.md 「PR 검사」
     steps:
@@ -261,6 +296,7 @@ jobs:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -269,10 +305,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: setup-node
+        if: needs.plan.outputs.docs_only != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - working-directory: ${{ matrix.app }}
+        if: needs.plan.outputs.docs_only != 'true'
         run: npm ci --no-audit --no-fund --loglevel=error && npm run build
