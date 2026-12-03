@@ -101,7 +101,7 @@ async def test_reconnect_to_a_session_taken_over_before_any_message_says_it_is_h
     assert again["session_id"] == first["session_id"]
     assert again["is_hitl"] is True and again["agent_joined"] is True
     # 위젯은 history 가 있는 connected 에서 상담 상태를 읽는다. 처음 보였던 환영 인사는 그 맨 앞에 남는다(#612).
-    assert again["history"] == [{"role": "assistant", "content": "어서 오세요"}]
+    assert again["history"] == [{"role": "assistant", "content": "어서 오세요"}, {"role": "system", "kind": "hitl_joined"}]
     assert "welcome_message" not in again
 
 

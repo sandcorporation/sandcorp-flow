@@ -26,6 +26,20 @@ export const TURN_ERRORS: Record<string, string> = {
 const ENDED_NOTICE = '대화를 마쳤습니다.'
 const JOINED_NOTICE = '상담원이 들어왔어요'
 const WAITING_NOTICE = '잠시만 기다려 주세요. 상담원과 연결 중입니다.'
+const HANDED_BACK_NOTICE = 'AI 상담으로 전환되었습니다.'
+// 다시 붙은 history 의 상담 사건(`role: system` + `kind`, #670) — 자리는 서버가 시각 순서로 정하고 문구만 여기서 고른다.
+const EVENT_NOTICES: Record<string, string> = {
+  hitl_waiting: WAITING_NOTICE,
+  hitl_joined: JOINED_NOTICE,
+  hitl_ended: HANDED_BACK_NOTICE,
+}
+type HistoryEntry = ChatMessage | { role: 'system'; kind: string }
+/** 모르는 kind 는 빈 말풍선을 만들지 않고 버린다. */
+const fromHistory = (history: HistoryEntry[]): ChatMessage[] => history.flatMap(entry => {
+  if (!('kind' in entry)) return [entry]
+  const content = EVENT_NOTICES[entry.kind]
+  return content ? [{ role: 'system', content }] : []
+})
 // 말한 사람은 화면에서는 좌우·색으로 가르지만 낭독으로는 모른다 — 말풍선마다 시각 숨김 라벨을 붙인다(#509).
 const SPEAKER: Record<string, string> = { user: '나', assistant: 'AI', human_agent: '상담원', system: '안내' }
 const srOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
@@ -36,25 +50,6 @@ const showsAgentName = (messages: ChatMessage[], i: number): boolean => {
   if (role !== 'human_agent' || !agentName) return false
   if (prev?.role === 'human_agent' && prev.agentName === agentName) return false
   return !(agentName === SPEAKER.human_agent && prev?.content === JOINED_NOTICE)
-}
-/**
- * 다시 붙은 history 에 「연결 중」·「들어왔어요」 안내를 사건 자리에 끼운다(#643). 안내 줄은 이 화면에서만 만든 것이라 서버 history 에 없고,
- * 서버는 사건 시각을 주지 않으므로 말의 순서로 짐작한다 — 이번 상담은 마지막 AI 말 뒤에서 시작한다.
- * 「연결 중」은 그 뒤 첫 방문자 말 바로 아래(질문→대기), 「들어왔어요」는 첫 상담원 말 바로 위(입장→직원 답).
- * 상담원이 아직 말하지 않았으면 맨 끝이다. 환영 인사·앞선 대화는 건드리지 않는다.
- */
-export const withHitlNotices = (history: ChatMessage[], joined: boolean): ChatMessage[] => {
-  let start = 0
-  history.forEach((m, i) => { if (m.role === 'assistant') start = i + 1 })
-  const firstUser = history.findIndex((m, i) => i >= start && m.role === 'user')
-  const waitAt = firstUser === -1 ? start : firstUser + 1
-  const waiting: ChatMessage = { role: 'system', content: WAITING_NOTICE }
-  const out = [...history.slice(0, waitAt), waiting]
-  if (!joined) return [...out, ...history.slice(waitAt)]
-  const rest = history.slice(waitAt)
-  const firstAgent = rest.findIndex(m => m.role === 'human_agent')
-  const at = firstAgent === -1 ? rest.length : firstAgent
-  return [...out, ...rest.slice(0, at), { role: 'system', content: JOINED_NOTICE }, ...rest.slice(at)]
 }
 const Speaker = ({ role, name }: { role: string; name?: string }) => <span style={srOnly}>{(role === 'human_agent' && name) || SPEAKER[role] || role}: </span>
 const DISCONNECTED_NOTICE = '연결이 끊겼습니다.'
@@ -131,24 +126,15 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       setErrorNotice('')
       if (data.brand_name) setBrandName(data.brand_name)
       if (data.history) {
-        const history: ChatMessage[] = data.history
-        if (data.is_hitl) {
-          // 수락 여부는 서버가 안다(agent_joined, #529). 옛 서버는 상담원 말이 있었는지로 갈음한다.
-          const joined = typeof data.agent_joined === 'boolean' ? data.agent_joined : history.some(m => m.role === 'human_agent')
-          hitlRef.current = true
-          setIsHitl(true)
-          joinedRef.current = joined
-          setAgentJoined(joined)
-          // 안내 줄은 이 화면에서만 만든 것이라 history 에 없다 — 다시 붙으면 사건 순서 자리에 다시 만든다(#643).
-          setMessages(withHitlNotices(history, joined))
-        } else {
-          // 끊긴 사이 상담원이 「AI에게 넘기기」를 했으면 hitl_end 를 못 받았다 — 표지를 되돌려야 뒤의 AI 답이 버려지지 않는다(#579).
-          hitlRef.current = false
-          setIsHitl(false)
-          joinedRef.current = false
-          setAgentJoined(false)
-          setMessages(history)
-        }
+        // 사람 상담 표지는 서버를 따른다(is_hitl·agent_joined, #529) — 끊긴 사이 「AI에게 넘기기」를 해 hitl_end 를
+        // 못 받았어도 여기서 되돌아가, 뒤의 AI 답이 버려지지 않는다(#579).
+        const hitl = !!data.is_hitl
+        const joined = hitl && !!data.agent_joined
+        hitlRef.current = hitl
+        setIsHitl(hitl)
+        joinedRef.current = joined
+        setAgentJoined(joined)
+        setMessages(fromHistory(data.history))
       } else if (data.welcome_message) {
         // 환영 인사만 보고 끊겼다 다시 붙으면 서버는 또 환영 인사를 준다 — 이미 있으면 붙이지 않는다.
         setMessages(msgs => msgs.some(m => m.role === 'assistant' && m.content === data.welcome_message)
@@ -227,7 +213,7 @@ const ChatWidget = forwardRef<ChatWidgetHandle, ChatWidgetProps>(function ChatWi
       setAgentJoined(false)
       setMessages(msgs => [...msgs, {
         role: 'system',
-        content: 'AI 상담으로 전환되었습니다.',
+        content: HANDED_BACK_NOTICE,
       }])
     })
 
