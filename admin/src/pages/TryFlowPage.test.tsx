@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import TryFlowPage, { TryViewRedirect } from './TryFlowPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 // 체험 화면(#37): 편집기를 그대로 쓰되 체험 모드에서는 /api/try 경로·쿠키·배포/버전 UI 숨김.
 const GRAPH: FlowGraph = {
@@ -42,7 +43,7 @@ function renderTry(path = '/try/flow/f1') {
     </MemoryRouter>,
   )
 }
-const aside = () => screen.findByRole('complementary', { name: '노드 설정' })
+const aside = () => screen.findByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
 async function openTab(name: string) { await userEvent.click(await within(await aside()).findByRole('tab', { name })) }
 async function say(text: string) {
   await userEvent.type(await screen.findByLabelText('시험 메시지'), text)
@@ -51,10 +52,17 @@ async function say(text: string) {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
+  it('체험 편집기는 오른쪽이 시험 대화로 먼저 열린다(#538)', async () => {
+    fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
+    renderTry()
+    expect(await aside()).toHaveAccessibleName('시험 대화')
+    expect(await screen.findByLabelText('시험 메시지')).toBeInTheDocument()
+  })
+
   it('/api/try 경로로 사본을 읽고 쿠키(same-origin)로 보내며 Authorization 은 싣지 않는다', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: SESSION } })
     renderTry()
-    expect(await screen.findByText('N-02')).toBeInTheDocument()
+    expect(await findCard('ai1')).toBeInTheDocument()
     const paths = fake.calls.map((c) => c.path)
     expect(paths).toContain('/api/try/flows/f1/')
     expect(paths).toContain('/api/try/node-schema/')
@@ -79,18 +87,18 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
   it('버전 저장·배포·되돌리기 UI 는 숨기고 가입 뒤에 열린다고 알린다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
-    await screen.findByText('N-02')
-    expect(screen.queryByText('버전 이력')).toBeNull()
+    await findCard('ai1')
+    expect(screen.queryByRole('region', { name: '버전 이력' })).toBeNull()
     expect(screen.queryByRole('button', { name: /배포/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /되돌리기/ })).toBeNull()
-    expect(screen.getByText(/배포·버전 저장은 가입한 뒤/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '버전 안내' })).toHaveAccessibleDescription(/배포·버전 저장은 가입한 뒤/)
   })
 
-  it('남은 턴을 보이고 「이 흐름으로 가입」은 옮기기 로그인으로 보낸다(#42)', async () => {
+  it('남은 턴을 보이고 「흐름 가져오기」는 옮기기 로그인으로 보낸다(#42)', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { session: SESSION } })
     renderTry()
-    expect(await screen.findByText(/남은 대화 18턴/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '이 흐름으로 가입' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
+    expect(await screen.findByText(/남은 대화 18번/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '흐름 가져오기' })).toHaveAttribute('href', '/api/auth/authorize/member?then=try_claim')
   })
 
   it('시험 대화는 /api/try …/test/ 로 돌고 판단 기록을 그린다 — 저장된 판단 기록 API 는 부르지 않는다', async () => {
@@ -111,11 +119,11 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     let left = 18
     const fake = fakeFlowsApi({ graph: GRAPH, try: { session: () => ({ ...SESSION, turns_remaining: left }) }, testTurns: [ranTurn('답')] })
     renderTry()
-    await screen.findByText(/남은 대화 18턴/)
+    await screen.findByText(/남은 대화 18번/)
     left = 17
     await openTab('시험 대화')
     await say('안녕')
-    expect(await screen.findByText(/남은 대화 17턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/남은 대화 17번/)).toBeInTheDocument()
     expect(fake.calls.filter((c) => c.path === '/api/try/session/').length).toBeGreaterThanOrEqual(2)
   })
 
@@ -127,7 +135,7 @@ describe('TryFlowPage — 편집기 재사용(체험 모드)', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('내일 다시')
     expect(screen.getByLabelText('시험 메시지')).toBeEnabled() // 막지 않는다 — 편집은 물론 재시도도 서버가 가른다
-    expect(screen.getByText('N-02')).toBeInTheDocument()
+    expect(cardEl('ai1')!).toBeInTheDocument()
   })
 
   it('try_turns_exhausted 이면 가입을 권하고 입력을 막는다', async () => {

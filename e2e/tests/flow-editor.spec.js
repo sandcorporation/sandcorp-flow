@@ -2,7 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
-const { settled, trackRequests } = require('./settle')
+const { settled, trackRequests, watchConsoleErrors } = require('./settle')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -26,9 +26,9 @@ async function connect(page, from, to) {
 }
 
 test.describe('흐름 편집기 — 실제 스택', () => {
-  test('목록에서 새 흐름 만들기 → 노드 추가(이어지지 않은 노드는 검증 오류)', async ({ page }) => {
+  test('목록에서 새 흐름 만들기 → 단계 추가(이어지지 않은 단계는 검증 오류)', async ({ page }) => {
     const net = trackRequests(page)
-    page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log('[console]', m.type(), m.text().slice(0, 300)) })
+    const consoleErrors = watchConsoleErrors(page)
     const tenant = await provisionTenant(`Flow Editor ${Date.now()}`)
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/flows')
 
@@ -41,25 +41,25 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await page.waitForURL(/\/tenant\/flows\/[0-9a-f-]{36}$/)
     const editorUrl = page.url()
 
-    // 노드 추가(시작 → AI 답변 → 사람 넘김)
-    await page.getByRole('button', { name: '시작', exact: true }).click()
+    // 새 흐름은 시작 단계로 시작한다(#492) — 노드 추가(AI 답변 → 사람 넘김 → 가드레일)
     await page.getByRole('button', { name: 'AI 답변', exact: true }).click()
     await page.getByRole('button', { name: '사람 넘김', exact: true }).click()
-    await page.getByRole('button', { name: '가드레일', exact: true }).click()
+    await page.getByRole('button', { name: '말 검사', exact: true }).click()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
-    await expect(page.getByText('N-02', { exact: true })).toBeVisible()
+    await expect(page.locator('.react-flow__node').filter({ hasText: 'AI 답변' })).toBeVisible()
     // 시작 외에 이어지지 않은 노드는 검증 오류로 표시된다
-    await expect(page.getByLabel(/N-02 오류 \d건/)).toBeVisible({ timeout: 10000 })
+    await expect(page.getByLabel(/AI 답변 오류 \d건/)).toBeVisible({ timeout: 10000 })
+    expect(consoleErrors).toEqual([])
   })
 
-  test('선 잇기 → 새로고침해도 노드·선이 남는다', async ({ page }) => {
+  test('선 잇기 → 새로고침해도 단계·선이 남는다', async ({ page }) => {
     const tenant = await provisionTenant(`Flow Connect ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const graph = {
       nodes: [
         { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 40 }, config: {} },
         { id: 'ai_answer_1', kind: 'ai_answer', code: 'N-02', name: 'AI 답변', position: { x: 260, y: 40 }, config: { instructions: '임시' } },
-        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '가드레일', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
+        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '말 검사', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
         { id: 'handoff_1', kind: 'handoff', code: 'N-04', name: '사람 넘김', position: { x: 780, y: 40 }, config: { reason: '필요' } },
       ],
       // 뒤쪽 선(AI 답변 → 가드레일 → 사람 넘김)은 API로 준비하고, 끌어 잇기는 시작 → AI 답변 한 번만 한다(#257: 3초 한도).
@@ -73,13 +73,13 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
     await expect(page.locator('.react-flow__edge')).toHaveCount(2)
-    await expect(page.getByLabel(/N-02 오류 \d건/)).toBeVisible({ timeout: 10000 }) // 시작에서 이어지지 않은 노드는 검증 오류
+    await expect(page.getByLabel(/AI 답변 오류 \d건/)).toBeVisible({ timeout: 10000 }) // 시작에서 이어지지 않은 노드는 검증 오류
 
     // 선 잇기: 시작 → AI 답변을 끌어 잇는다(맞춤 보기가 끝나 점 위치가 멈춘 뒤)
     await settled(page)
     await connect(page, 'start', 'ai_answer_1')
     await expect(page.locator('.react-flow__edge')).toHaveCount(3)
-    await expect(page.getByLabel(/N-02 오류/)).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByLabel(/AI 답변 오류/)).toHaveCount(0, { timeout: 10000 })
 
     // 새로고침해도 노드·선이 남는다
     await page.reload()
@@ -96,7 +96,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
       nodes: [
         { id: 'start', kind: 'start', code: 'N-01', name: '시작', position: { x: 0, y: 40 }, config: {} },
         { id: 'ai_answer_1', kind: 'ai_answer', code: 'N-02', name: 'AI 답변', position: { x: 260, y: 40 }, config: { instructions: '임시' } },
-        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '가드레일', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
+        { id: 'guardrail_1', kind: 'guardrail', code: 'N-03', name: '말 검사', position: { x: 520, y: 40 }, config: { rules: ['banned_words'], banned_words: ['x'], action: 'block', target: 'output' } },
         { id: 'handoff_1', kind: 'handoff', code: 'N-04', name: '사람 넘김', position: { x: 780, y: 40 }, config: { reason: '필요' } },
       ],
       edges: [{ from: 'start', to: 'ai_answer_1' }, { from: 'ai_answer_1', to: 'guardrail_1' }, { from: 'guardrail_1', to: 'handoff_1' }],
@@ -107,12 +107,11 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
     await expect(page.locator('.react-flow__edge')).toHaveCount(3, { timeout: 15000 })
 
-    // 종류별 폼으로 설정: AI 답변 지침, 가드레일(처리=가리기 + 금지어 규칙·목록)
+    // 종류별 폼으로 설정: AI 답변 지침, 말 검사(처리=가리기 + 금지어 규칙·목록)
     await page.locator('[data-node-id="ai_answer_1"]').click()
     await page.getByLabel('답변 지침').fill('환불 규정을 안내한다')
     await page.getByLabel('답변 지침').blur()
     await page.locator('[data-node-id="guardrail_1"]').click()
-    await expect(page.getByText(/나가는 말을 바꾸거나 막을 수 있습니다/)).toBeVisible()
     await page.getByLabel('처리').selectOption('mask')
     await page.getByRole('checkbox', { name: '금지어' }).check()
     await page.getByLabel('금지어 목록').fill('환불 보장\n공짜')
@@ -134,7 +133,7 @@ test.describe('흐름 편집기 — 실제 스택', () => {
     await expect(page.getByText('검증 통과')).toBeVisible()
   })
 
-  test('노드를 끌어 옮기면 위치가 초안에 저장된다', async ({ page }) => {
+  test('단계를 끌어 옮기면 위치가 초안에 저장된다', async ({ page }) => {
     // 화면 좌표는 새로고침 때 맞춤 보기로 바뀌므로 저장된 초안의 좌표로 본다. 흐름은 화면이 아니라 API 로 만든다(#257, 3초 한도).
     const tenant = await provisionTenant(`Flow Move ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })

@@ -32,13 +32,45 @@ function comparisonsByPersonText(fileName: string, code: string): string[] {
     n.kind === ts.SyntaxKind.NullKeyword || n.getText() === 'undefined' || (ts.isStringLiteral(n) && n.text === '')
   const report = (node: ts.Node) =>
     found.push(`${fileName}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.getText()}`)
+  // 변수에 받아 두었다가 비교하는 꼴(`const myName = me.name` … `r.requested_by_name === myName`)도 본다(#479):
+  // 표시 이름·이메일을 담은 변수 이름을 먼저 모으고, 그 변수를 피연산자로 쓰는 비교를 잡는다.
+  const tainted = new Set<string>()
+  const taint = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      if (ts.isIdentifier(node.name) && isPersonValue(node.initializer)) tainted.add(node.name.text)
+      // const { name, email } = me
+      if (ts.isObjectBindingPattern(node.name) && /^(me|myself|user|currentUser|account|profile|session)$/.test(node.initializer.getText())) {
+        for (const el of node.name.elements) {
+          const prop = (el.propertyName ?? el.name).getText()
+          if ((prop === 'name' || prop === 'email') && ts.isIdentifier(el.name)) tainted.add(el.name.text)
+        }
+      }
+    }
+    ts.forEachChild(node, taint)
+  }
+  /** 값 자체가 표시 이름·이메일(또는 그것을 담은 변수)인가 — `me.name`, `me.name || me.email`, `myName ?? ''`. 객체·함수에 섞여 든 것은 아니다. */
+  const isPersonValue = (n: ts.Expression): boolean => {
+    if (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n)) return isPersonValue(n.expression)
+    if (ts.isBinaryExpression(n) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(n.operatorToken.kind)) return isPersonValue(n.left) || isPersonValue(n.right)
+    if (ts.isIdentifier(n)) return tainted.has(n.text)
+    if (ts.isPropertyAccessExpression(n)) return PERSON_TEXT.test(n.getText())
+    return false
+  }
+  const usesTainted = (n: ts.Node): boolean => {
+    let hit = false
+    const v = (x: ts.Node) => { if (hit) return; if (ts.isIdentifier(x) && tainted.has(x.text)) { hit = true; return } ts.forEachChild(x, v) }
+    v(n)
+    return hit
+  }
+  taint(file)
+  const personal = (s: ts.Node) => PERSON_TEXT.test(s.getText()) || usesTainted(s)
   const visit = (node: ts.Node) => {
     if (ts.isBinaryExpression(node) && COMPARISONS.has(node.operatorToken.kind)) {
       const sides = [node.left, node.right]
-      if (!sides.some(isEmptiness) && sides.some((s) => PERSON_TEXT.test(s.getText()))) report(node)
+      if (!sides.some(isEmptiness) && sides.some(personal)) report(node)
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'includes') {
-      if ([node.expression.expression, ...node.arguments].some((s) => PERSON_TEXT.test(s.getText()))) report(node)
+      if ([node.expression.expression, ...node.arguments].some(personal)) report(node)
     }
     ts.forEachChild(node, visit)
   }
@@ -55,6 +87,22 @@ describe('본인 판정은 사람 id 로(소스)', () => {
       'const d = r.requested_by_name !== null && r.requested_by_id === me.user_id',
     ].join('\n')
     expect(comparisonsByPersonText('a.ts', code).map((f) => f.split(' ')[0])).toEqual(['a.ts:1', 'a.ts:2', 'a.ts:3'])
+  })
+
+  it('검사는 변수에 받아 둔 표시 이름·이메일의 비교도 잡는다 (#479)', () => {
+    const code = [
+      'const myName = me.name',
+      'const label = me.name || me.email',
+      'const { name, email: mail } = me',
+      'const a = r.requested_by_name === myName',
+      'const b = label !== owner',
+      'const c = list.includes(name)',
+      'const d = r.requested_by_id === me.user_id',
+      'const e = x === mail',
+      'const other = 3',
+      'const f = other === 3',
+    ].join('\n')
+    expect(comparisonsByPersonText('a.ts', code).map((f) => f.split(' ')[0])).toEqual(['a.ts:4', 'a.ts:5', 'a.ts:6', 'a.ts:8'])
   })
 
   it('admin 소스에 표시 이름·이메일로 사람을 가리는 비교가 없다', () => {

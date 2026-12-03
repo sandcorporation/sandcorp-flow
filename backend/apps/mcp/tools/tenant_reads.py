@@ -1,4 +1,4 @@
-"""테넌트 설정·팀·비밀 이름·사용량·배포 요청·방문자 읽기 도구(#211, 우산 #207) — 모두 `flow.read`.
+"""조직 설정·팀·비밀 이름·사용량·배포 요청·방문자 읽기 도구(#211, 우산 #207) — 모두 `flow.read`.
 
 데이터는 같은 일을 하는 HTTP 핸들러와 같은 함수·쿼리를 쓴다(권한 비트도 같다 — `list_deploy_requests`는
 HTTP 목록과 같은 `DEPLOY_REQUEST_LIST_PERMISSION`(flow.approve), #371).
@@ -26,7 +26,7 @@ from apps.tenants import tenant_secrets as secrets_service
 from apps.tenants.api import _config_out, _invite_out, _member_out
 from apps.tenants.members import pending_invites
 from apps.tenants.models import Membership
-from apps.tenants.permissions import AGENTS_MANAGE
+from apps.tenants.permissions import AGENTS_MANAGE, SETTINGS_ACCESS
 from apps.usage.api import tenant_usage_report
 
 
@@ -74,12 +74,12 @@ def settings_view(config_out: dict[str, JSON]) -> JSONObject:
 
 @register(
     "get_settings",
-    "테넌트 설정(비밀 제외): 시스템 프롬프트·상담 문구·주제 범위·사람 넘김(hitl_*)·본인 확인·배포 승인 필요·공개 흐름 보기, 위젯을 붙일 수 있는 사이트(embed_origins), "
+    "조직 설정(비밀 제외): 시스템 프롬프트·상담 문구·주제 범위·사람 넘김(hitl_*)·본인 확인·배포 승인 필요·공개 흐름 보기, 위젯을 붙일 수 있는 사이트(embed_origins), "
     "providers{llm|embed|ocr: provider_type·model·api_key_set}, webhook{webhook_set·webhook_type}. "
-    "API 키 값·base_url·웹훅 주소·TENANT_KEY는 주지 않는다(설정 여부 bool만). 인자: tenant?.",
+    "API 키 값·base_url·알림 주소·TENANT_KEY는 주지 않는다(설정 여부 bool만). 인자: tenant?. 실패: admin_required.",
     TenantArgs,
     scope="flow.read",
-    permission=None,
+    permission=SETTINGS_ACCESS,  # HTTP 설정 화면과 같은 비트(#611·#626). 일반 설정 쓰기(update_settings)는 팀원도 한다
     idempotent=True,
 )
 async def get_settings(ctx: ToolContext, args: TenantArgs) -> JSONObject:
@@ -93,10 +93,10 @@ async def get_settings(ctx: ToolContext, args: TenantArgs) -> JSONObject:
 @register(
     "list_members",
     "팀원 목록(만든 순): id·이름·이메일·역할(admin|member)·활성 여부(is_active). 인자: tenant?, limit?, cursor?(next_cursor). "
-    "실패: invalid_cursor.",
+    "실패: admin_required, invalid_cursor.",
     PageArgs,
     scope="flow.read",
-    permission=None,
+    permission=AGENTS_MANAGE,  # HTTP 팀원 화면과 같은 비트(#611·#626)
     idempotent=True,
 )
 async def list_members(ctx: ToolContext, args: PageArgs) -> JSONObject:
@@ -116,7 +116,7 @@ async def list_members(ctx: ToolContext, args: PageArgs) -> JSONObject:
 @register(
     "list_invites",
     "아직 쓸 수 있는 팀원 초대(최신순): id·역할·만료 시각(expires_at)·만든 시각(created_at)만. 초대 토큰·링크는 주지 않는다. "
-    "Admin만. 인자: tenant?, limit?, cursor?. 실패: admin_required, invalid_cursor.",
+    "인자: tenant?, limit?, cursor?. 실패: admin_required, invalid_cursor.",
     PageArgs,
     scope="flow.read",
     permission=AGENTS_MANAGE,
@@ -178,7 +178,7 @@ class GetUsageArgs(TenantArgs):
 
 @register(
     "get_usage",
-    "테넌트의 토큰 사용량·비용(USD): 합계(total_tokens·cost_usd)·call_type별(by_call_type)·일별(daily). "
+    "조직의 토큰 사용량·비용(USD): 합계(total_tokens·cost_usd)·call_type별(by_call_type)·일별(daily). "
     "단가 모름(기록할 때 단가 표에 없던) 호출은 합계에서 빠지고 모델 이름이 unpriced_models, 호출 수가 unpriced_requests에 나온다(비어 있지 않으면 합계는 일부 미포함). 인자: tenant?, days?(기본 30).",
     GetUsageArgs,
     scope="flow.read",
@@ -204,15 +204,15 @@ class ListDeployRequestsArgs(PageArgs):
 @register(
     "list_deploy_requests",
     "배포 요청 목록(최신순): id·flow_id·flow_name·version·status(pending|approved|rejected|superseded)·요청자·결정자·메모·시각. "
-    "Admin만(승인 권한). 인자: tenant?, status?, limit?, cursor?. 실패: admin_required, invalid_cursor.",
+    "인자: tenant?, status?, limit?, cursor?. 실패: admin_required, invalid_cursor.",
     ListDeployRequestsArgs,
     scope="flow.read",
     permission=DEPLOY_REQUEST_LIST_PERMISSION,  # HTTP 목록과 같은 비트(#371)
     idempotent=True,
 )
 async def list_deploy_requests(ctx: ToolContext, args: ListDeployRequestsArgs) -> JSONObject:
-    tenant_id = ctx.require_membership().tenant_id
-    rows = await sync_to_async(lambda: jsonable(deploy_request_rows(tenant_id, args.status)))()
+    membership = ctx.require_membership()
+    rows = await sync_to_async(lambda: jsonable(deploy_request_rows(membership.tenant_id, membership, args.status)))()
     assert isinstance(rows, list)
     page, next_cursor = page_of(rows, args.cursor, args.limit)
     return {"deploy_requests": page, "next_cursor": next_cursor}

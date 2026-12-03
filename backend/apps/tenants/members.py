@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -26,6 +28,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.tenants.models import Membership, Operator, Tenant, TenantInvite, User
+from apps.tenants.permissions import AGENTS_MANAGE, has_permission
 from apps.tenants.refresh_tokens import revoke_all
 
 if TYPE_CHECKING:
@@ -35,7 +38,7 @@ INVITE_LIFETIME = timedelta(days=7)
 TICKET_MAX_AGE_SECONDS = 600
 _TICKET_SALT = "flow.member-login.ticket"
 
-InviteRejectReason = Literal["invite_invalid", "invite_expired", "invite_used"]
+InviteRejectReason = Literal["invite_invalid", "invite_revoked", "invite_expired", "invite_used"]
 
 
 class InviteRejected(Exception):
@@ -101,10 +104,12 @@ def owner_operator(iss: str, sub: str, identity: IdentityClaims | None = None) -
         operator = Operator.objects.filter(user=user).first()
         if operator is None:
             operator, op_created = Operator.objects.get_or_create(username=sub)
+            fields = ["user"]  # 행 전체를 덮어쓰지 않는다(#534) — 바꾼 열만 저장한다.
             if op_created:
                 operator.set_unusable_password()
+                fields.append("password")
             operator.user = user
-            operator.save()
+            operator.save(update_fields=fields)
     return operator
 
 
@@ -116,6 +121,17 @@ def active_memberships(user: User) -> list[Membership]:
         .filter(user=user, is_active=True, tenant__is_active=True)
         .exclude(tenant__kind__in=HIDDEN_KINDS)  # 체험·도서관 테넌트는 고를 수 없다(#134)
         .order_by("created_at")
+    )
+
+
+def has_suspended_membership(user: User) -> bool:
+    """활성 멤버십이 정지된 조직에 걸려 있는가(#527). 체험·도서관 조직은 사람이 고르는 조직이 아니라 세지 않는다."""
+    from apps.tenants.try_tenant import HIDDEN_KINDS
+
+    return (
+        Membership.objects.filter(user=user, is_active=True, tenant__is_active=False)
+        .exclude(tenant__kind__in=HIDDEN_KINDS)
+        .exists()
     )
 
 
@@ -153,8 +169,10 @@ def accept_invite(user: User, raw: str) -> Membership:
             .filter(token_hash=_hash(raw))
             .first()
         )
-        if invite is None or invite.revoked or not invite.tenant.is_active:
+        if invite is None or not invite.tenant.is_active:
             raise InviteRejected("invite_invalid")
+        if invite.revoked:
+            raise InviteRejected("invite_revoked")
         if invite.used_at is not None:
             raise InviteRejected("invite_used")
         if timezone.now() >= invite.expires_at:
@@ -172,18 +190,35 @@ def accept_invite(user: User, raw: str) -> Membership:
     return membership
 
 
-def issue_member_ticket(user: User) -> str:
-    return signing.dumps({"u": str(user.id)}, salt=_TICKET_SALT)
+def issue_member_ticket(user: User, *, claim: bool = False) -> str:
+    """콜백 뒤 표. ``claim=True`` 는 「이 흐름으로 가입」(체험 흐름 옮기기) 로그인에서 받은 표다 — 새 조직을 시드 없이 만든다(#494)."""
+    payload: dict[str, object] = {"u": str(user.id)}
+    if claim:
+        payload["c"] = 1
+    return signing.dumps(payload, salt=_TICKET_SALT)
 
 
-def read_member_ticket(raw: str | None) -> User | None:
+def _ticket_payload(raw: str | None) -> dict | None:
     if not raw:
         return None
     try:
         payload = signing.loads(raw, salt=_TICKET_SALT, max_age=TICKET_MAX_AGE_SECONDS)
     except signing.BadSignature:  # 만료(SignatureExpired)도 여기로 온다
         return None
-    user_id = payload.get("u") if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) else None
+
+
+def member_ticket_is_for_claim(raw: str | None) -> bool:
+    """이 표가 체험 흐름 옮기기 로그인에서 나왔는가(#494). 서명된 표라 위조할 수 없다."""
+    payload = _ticket_payload(raw)
+    return bool(payload and payload.get("c") == 1)
+
+
+def read_member_ticket(raw: str | None) -> User | None:
+    payload = _ticket_payload(raw)
+    if payload is None:
+        return None
+    user_id = payload.get("u")
     if not isinstance(user_id, str):
         return None
     # 대표도 받는다 — 합쳐진 회원 계정의 멤버십으로 고객 진입을 한다(#350).
@@ -196,8 +231,25 @@ def forget_user(iss: str, sub: str) -> bool:
     대표(`acct="owner"`)는 지우지 않는다(Operator가 함께 사라진다). 지운 게 있으면 True.
     마지막 Admin이 떠난 Tenant는 TENANT_KEY로 Admin 초대 링크를 다시 발급해 복구한다(ADR-0025 D).
     """
-    deleted, _ = User.objects.filter(iss=iss, sub=sub, acct=User.Acct.MEMBER).delete()
+    from apps.tenants.trial_history import remember_withdrawal
+
+    with transaction.atomic():
+        users = list(User.objects.select_for_update().filter(iss=iss, sub=sub, acct=User.Acct.MEMBER))
+        lock_orgs(Membership.objects.filter(user__in=users).values_list("tenant_id", flat=True))
+        for user in users:
+            remember_withdrawal(user)  # 무료 대화를 받은 계정이면 이메일 해시를 이력으로 남긴다(#600)
+        deleted, _ = User.objects.filter(pk__in=[u.pk for u in users]).delete()
     return deleted > 0
+
+
+def member_label(user: User, viewer: Membership | Tenant | None) -> str:
+    """``viewer`` 에게 보이는 이름 — 이름 → 이메일 → 「계정 …sub 끝 6자리」(팀원 화면 ``AgentsTab`` 과 같은 규칙, #460).
+
+    이메일은 팀원 목록과 같이 팀원 관리 권한이 있는 사람과 본인에게만 보인다(#593·#626). 나머지와 보는 사람이 없는 응답은 계정 꼬리표.
+    """
+    own = isinstance(viewer, Membership) and viewer.user_id == user.pk
+    email = user.email if own or has_permission(viewer, AGENTS_MANAGE) else None
+    return user.name or email or f"계정 …{user.sub[-6:]}"
 
 
 class MemberRuleError(Exception):
@@ -221,28 +273,53 @@ def is_last_active_admin(member: Membership) -> bool:
 
 def check_deactivate(member: Membership) -> None:
     if is_last_active_admin(member):
-        raise MemberRuleError("last_admin", "마지막 Admin은 비활성화할 수 없습니다.", 409)
+        raise MemberRuleError("last_admin", "마지막 관리자는 비활성화할 수 없습니다.", 409)
 
 
 def check_role_change(member: Membership, role: str) -> None:
     if role not in (Membership.ROLE_ADMIN, Membership.ROLE_MEMBER):
         raise MemberRuleError("invalid_role", "유효하지 않은 역할입니다.", 400)
     if role == Membership.ROLE_MEMBER and is_last_active_admin(member):
-        raise MemberRuleError("last_admin", "마지막 Admin은 강등할 수 없습니다.", 409)
+        raise MemberRuleError("last_admin", "마지막 관리자는 팀원으로 바꿀 수 없습니다.", 409)
+
+
+def lock_orgs(tenant_ids: Iterable[uuid.UUID]) -> None:
+    """활성 관리자 수를 보거나 줄이는 일을 조직마다 한 줄로 세운다(#457·#627) — ``transaction.atomic`` 안에서 부른다.
+
+    「마지막 Admin」 검사, 「배포에 승인 필요」 켜기, 강등·비활성화·탈퇴·계정 합치기가 같은 잠금을 쓴다. 잠금을 기다리던
+    쪽은 앞 쪽이 끝난 뒤의 행으로 판정한다. 하위 행 삽입은 막지 않고(NO KEY UPDATE), 여러 조직은 id 순으로 잠근다.
+    """
+    list(Tenant.objects.select_for_update(no_key=True).filter(id__in=list(tenant_ids)).order_by("id").values_list("id", flat=True))
+
+
+def active_admin_user_ids(tenant_id: uuid.UUID) -> frozenset[uuid.UUID]:
+    """지금 승인·관리를 할 수 있는 사람들(활성 Admin 멤버십의 User id)."""
+    admins = Membership.objects.filter(tenant_id=tenant_id, role=Membership.ROLE_ADMIN, is_active=True)
+    return frozenset(admins.values_list("user_id", flat=True))
+
+
+def _lock_member(member: Membership) -> None:
+    """이 멤버의 조직을 잠그고 멤버를 다시 읽는다 — 검사와 쓰기를 이 잠금 안에서 한다."""
+    lock_orgs([member.tenant_id])
+    member.refresh_from_db(fields=["role", "is_active"])
 
 
 def deactivate_member(member: Membership) -> None:
     """멤버를 비활성화하고 열린 테넌트 세션(refresh)을 닫는다. 액세스 토큰·MCP는 요청마다 `is_active`를 본다."""
-    check_deactivate(member)
-    member.is_active = False
-    member.save(update_fields=["is_active"])
-    revoke_all(member)
+    with transaction.atomic():
+        _lock_member(member)
+        check_deactivate(member)
+        member.is_active = False
+        member.save(update_fields=["is_active"])
+        revoke_all(member)
 
 
 def change_member_role(member: Membership, role: str) -> None:
-    check_role_change(member, role)
-    member.role = role
-    member.save(update_fields=["role"])
+    with transaction.atomic():
+        _lock_member(member)
+        check_role_change(member, role)
+        member.role = role
+        member.save(update_fields=["role"])
 
 
 def revoke_invite(invite: TenantInvite) -> None:

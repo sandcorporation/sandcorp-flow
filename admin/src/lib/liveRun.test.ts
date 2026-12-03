@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { applyLiveEvent, emptyLiveRun, liveEdgeKeys, liveRunFromEntries, liveStatusOf } from './liveRun'
 
@@ -23,7 +24,7 @@ describe('liveRun', () => {
     expect([...liveEdgeKeys(r)].sort()).toEqual(['a:next', 'b:refund'])
   })
 
-  it('같은 노드를 다시 지나면 마지막 값과 횟수를 쓴다', () => {
+  it('같은 단계를 다시 지나면 마지막 값과 횟수를 쓴다', () => {
     let r = applyLiveEvent(emptyLiveRun, end('a', 0, 'x', { duration_ms: 1 }))
     r = applyLiveEvent(r, start('a', 3))
     expect(liveStatusOf(r, 'a')).toBe('running')
@@ -42,7 +43,7 @@ describe('liveRun', () => {
     expect(r.finished).toBe(true)
   })
 
-  it('done 에서 끝났음을 표시하고, 모르는 이벤트와 내부 끝 노드는 무시한다', () => {
+  it('done 에서 끝났음을 표시하고, 모르는 이벤트와 내부 끝 단계는 무시한다', () => {
     let r = applyLiveEvent(emptyLiveRun, { event: 'reply', data: { text: 'x' } })
     expect(r).toBe(emptyLiveRun)
     r = applyLiveEvent(r, end('__flow_finish__', 2))
@@ -51,14 +52,14 @@ describe('liveRun', () => {
     expect(r.finished).toBe(true)
   })
 
-  it('아직 안 돈 노드는 상태가 없다', () => {
+  it('아직 안 돈 단계는 상태가 없다', () => {
     expect(liveStatusOf(emptyLiveRun, 'zzz')).toBeNull()
   })
 })
 
 describe('liveRunFromEntries', () => {
   const entry = (node_id: string, o = {}) => ({ node_id, kind: 'ai_answer', handle: 'default', record: {}, duration_ms: 50, input_tokens: 4, output_tokens: 2, cost_usd: '0.0001', calls: [], ...o })
-  it('저장된 마지막 턴을 끝난 상태로 되살린다(summary 없이, 같은 노드는 ×N)', () => {
+  it('저장된 마지막 턴을 끝난 상태로 되살린다(summary 없이, 같은 단계는 ×N)', () => {
     const run = liveRunFromEntries([entry('a'), entry('b', { cost_usd: null, calls: [{ model: 'm', input_tokens: 4, output_tokens: 2, cost_usd: null }] }), entry('a'), entry('__flow_finish__')])
     expect(run.finished).toBe(true)
     expect(Object.keys(run.nodes).sort()).toEqual(['a', 'b'])

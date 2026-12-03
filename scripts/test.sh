@@ -7,13 +7,14 @@
 #   (ollama-test를 띄우고 bge-m3를 받은 뒤 마커 시험만 돈다. 첫 실행은 모델 내려받기로 오래 걸린다.)
 # - 코드 변경 즉시 반영을 위해 호스트 backend/를 컨테이너에 마운트한다(rebuild 불필요).
 #   리눅스에선 컨테이너를 호스트 uid:gid로 돌려, 마운트 안에 root 소유 파일(media/ 등)을 남기지 않는다.
-# - 종료 시(성공/실패/중단 무관) db/redis(/ollama) 테스트 컨테이너를 stop한다.
-#   stop이라 다음 실행은 start로 빠르게 재개된다(워밍업 회피).
+# - 종료 시(성공/실패/중단 무관, trap EXIT) 이 실행이 띄운 테스트 컨테이너(test·db·redis·fake-llm(+ollama))를 지운다(#521).
+#   db·redis 는 tmpfs 라 남길 데이터가 없고, 스택이 안 남는다. 같은 체크아웃에서 e2e 스택(api-e2e 등)이 떠 있어도 건드리지 않는다.
+#   실제 bge-m3 모델 볼륨(ollama_test_data)은 일부러 남긴다(다시 받지 않게).
 # - compose 프로젝트 이름은 체크아웃마다 다르다(scripts/compose-project.sh, #386) — 다른 워크트리의 실행과 겹치지 않는다.
 # - e2e 서비스(api-e2e 등)는 별도 워크플로우이므로 건드리지 않는다.
 #
 # 사용법:
-#   bash scripts/test.sh
+#   bash scripts/test.sh                  (전체)
 #   bash scripts/test.sh tests/test_rag.py
 #   bash scripts/test.sh tests/test_rag.py::test_pdf_normal_text_skips_ocr
 #   TEST_REAL_EMBEDDING=1 bash scripts/test.sh
@@ -47,9 +48,12 @@ fi
 HOST_BACKEND="${HOST_ROOT}/backend"
 
 cleanup() {
-    MSYS_NO_PATHCONV=1 docker compose "${COMPOSE_FILES[@]}" stop "${INFRA[@]}" >/dev/null 2>&1 || true
+    MSYS_NO_PATHCONV=1 docker compose "${COMPOSE_FILES[@]}" rm -s -f -v "${INFRA[@]}" >/dev/null 2>&1 || true
+    # 프로젝트 기본 네트워크는 서비스가 하나도 안 남았을 때만 지워진다(쓰는 스택이 있으면 거절당해 그대로 둔다)
+    docker network rm "${COMPOSE_PROJECT_NAME:?}_default" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 if [ "${TEST_REAL_EMBEDDING:-0}" = "1" ]; then
     # bge-m3 내려받기가 끝날 때까지 기다린다(이미 받았으면 바로 끝난다).

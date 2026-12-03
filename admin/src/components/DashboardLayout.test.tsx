@@ -15,7 +15,7 @@ function renderAt(initial: string) {
       <Routes>
         <Route
           path="/tenant"
-          element={<DashboardLayout brand="Tenant" navItems={nav} onLogout={() => {}} onLogoutAll={() => {}} />}
+          element={<DashboardLayout brand="조직" navItems={nav} onLogout={() => {}} onLogoutAll={() => {}} />}
         >
           <Route index element={<Navigate to="documents" replace />} />
           <Route path="documents" element={<div>DOCS_SECTION</div>} />
@@ -25,6 +25,15 @@ function renderAt(initial: string) {
     </MemoryRouter>,
   )
 }
+
+describe('DashboardLayout — 탭 제목(#572)', () => {
+  it('화면 이름 · 조직 이름 꼴이고, 메뉴로 옮기면 따라 바뀐다', async () => {
+    renderAt('/tenant/config')
+    expect(document.title).toBe('설정 · 조직')
+    await userEvent.click(screen.getAllByRole('link', { name: '문서' })[0])
+    expect(document.title).toBe('문서 · 조직')
+  })
+})
 
 describe('DashboardLayout — 셸 + 중첩 라우트', () => {
   it('머리에 Flow 아이콘(마크)이 보인다 — 옛 그라데이션 네모가 아니다 (#142)', () => {
@@ -64,8 +73,20 @@ describe('DashboardLayout — 셸 + 중첩 라우트', () => {
     )
     expect(screen.getByText('Alpha')).toBeInTheDocument()
     expect(screen.getByText('김고객')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '계정' }))
     expect(screen.getByRole('link', { name: '내 계정' })).toHaveAttribute('href', 'https://auth.sandcorp.co.kr/account')
     await userEvent.click(screen.getByRole('button', { name: '조직 바꾸기' }))
     expect(onSwitch).toHaveBeenCalled()
+  })
+
+  it('메뉴 항목에 badge 가 있으면 수와 낭독 이름 「대기 N건」을 보이고, 0 이면 없다 (#467)', () => {
+    const withBadge: NavItem[] = [{ to: '/tenant/hitl', label: '상담', badge: 3 }, { to: '/tenant/config', label: '설정', badge: 0 }]
+    render(
+      <MemoryRouter initialEntries={['/tenant/config']}>
+        <Routes><Route path="/tenant" element={<DashboardLayout brand="조직" navItems={withBadge} onLogout={() => {}} onLogoutAll={() => {}} />}><Route path="config" element={<div />} /></Route></Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: '상담 대기 3건' })).toHaveTextContent('3')
+    expect(screen.getByRole('link', { name: '설정' })).toBeInTheDocument()
   })
 })

@@ -64,3 +64,29 @@ def member_token(membership):
     from apps.tenants.auth import create_member_access_token
 
     return create_member_access_token(membership)
+
+
+def capture_ai_publishes(monkeypatch, tokens: list | None = None, on_done=None) -> None:
+    """AI 의 발행(token·done)을 Redis 로 내지 않고 받아 적는다. 토큰은 ``tokens`` 에, done 은 ``on_done()`` 으로."""
+    from apps.agent import nodes
+
+    async def _publish(_sid, _epoch, payload) -> bool:
+        if payload["type"] == "token" and tokens is not None:
+            tokens.append(payload["content"])
+        elif payload["type"] == "done" and on_done is not None:
+            on_done()
+        return True
+
+    monkeypatch.setattr(nodes, "apublish_if_current", _publish)
+
+
+def expire_refresh_grace() -> None:
+    """이미 소비된 refresh 토큰을 유예 창(#592) 밖으로 민다 — 「오래전에 쓴 토큰의 재사용」을 만든다."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.tenants.models import RefreshToken
+    from apps.tenants.refresh_tokens import REUSE_GRACE
+
+    RefreshToken.objects.filter(used=True).update(used_at=timezone.now() - REUSE_GRACE - timedelta(seconds=1))

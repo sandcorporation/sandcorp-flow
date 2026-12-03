@@ -29,6 +29,7 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.retry import format_wait_approx
 from apps.flows import services
 from apps.flows.schema import JSON
 from apps.flows.services import DraftResult, FlowServiceError
@@ -46,13 +47,15 @@ TURNS_EXHAUSTED = "try_turns_exhausted"
 DAILY_BUDGET = "try_daily_budget"
 UNAVAILABLE = "try_unavailable"
 
-TURNS_EXHAUSTED_NOTE = "이 체험의 대화 턴을 다 썼어요. 가입하면 내 흐름으로 계속 시험할 수 있어요."
+TURNS_EXHAUSTED_NOTE = "이 체험의 대화를 다 썼어요. 가입하면 내 흐름으로 계속 시험할 수 있어요."
 DAILY_BUDGET_NOTE = "오늘 체험 대화가 모두 찼어요. 내일 다시 찾아 주세요. 편집은 계속할 수 있어요."
 UNAVAILABLE_NOTE = "지금은 체험 대화를 준비하고 있어요. 잠시 후 다시 찾아 주세요."
 
 
 class TryRefused(FlowServiceError):
-    """공개 체험 API의 거부. ``code``는 위 사유 코드 중 하나."""
+    """공개 체험 API의 거부. ``code``는 위 사유 코드 중 하나. 429 는 ``retry_after``(초)를 싣는다."""
+
+    retry_after: int | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,14 @@ class Started:
 
 def quota_day(now: dt.datetime | None = None) -> dt.date:
     return timezone.localtime(now or timezone.now(), ZoneInfo(settings.TRY_QUOTA_TIMEZONE)).date()
+
+
+def seconds_until_next_quota_day(now: dt.datetime | None = None) -> int:
+    """다음 체험 하루(``TRY_QUOTA_TIMEZONE`` 자정)가 시작되기까지 남은 초. 1 이상."""
+    zone = ZoneInfo(settings.TRY_QUOTA_TIMEZONE)
+    local = timezone.localtime(now or timezone.now(), zone)
+    midnight = dt.datetime.combine(local.date() + dt.timedelta(days=1), dt.time.min, tzinfo=zone)
+    return max(1, int((midnight - local).total_seconds()))
 
 
 def hash_token(raw: str) -> str:
@@ -120,7 +131,13 @@ def start(template: str, ip: str, *, graph: JSON | None = None, now: dt.datetime
     raw = secrets.token_urlsafe(32)
     with transaction.atomic():
         if not admit_ip(ip, now=now):
-            raise TryRefused("오늘 이 네트워크에서 만들 수 있는 체험을 모두 만들었어요. 내일 다시 찾아 주세요.", code=IP_LIMIT)
+            wait = seconds_until_next_quota_day(now)  # 하루 한도라 다음 하루가 시작될 때까지(#460)
+            refused = TryRefused(
+                f"오늘 이 네트워크에서 만들 수 있는 체험을 모두 만들었어요. {format_wait_approx(wait)} 뒤에 다시 시도해 주세요.",
+                code=IP_LIMIT,
+            )
+            refused.retry_after = wait
+            raise refused
         created = try_tenant.create_try_tenant(template, now=now)
         turns = settings.TRY_SESSION_TURNS
         Tenant.objects.filter(pk=created.tenant_id).update(trial_turns_remaining=turns)

@@ -2,7 +2,7 @@
 
 우리 DB 롤업(TokenUsage)을 집계해 인앱 화면에 제공한다. 호출 상세·디버깅은 Langfuse가 담당.
 """
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Sum
@@ -11,6 +11,7 @@ from ninja import Router, Schema
 from apps.tenants.auth import operator_auth, member_auth
 from .models import TokenUsage
 from .pricing import is_priced
+from .recording import usage_today
 
 tenant_usage_router = Router(tags=["usage"], auth=member_auth)
 operator_usage_router = Router(tags=["usage"], auth=operator_auth)
@@ -63,7 +64,7 @@ class OperatorUsageOut(Schema):
 
 
 def _since(days: int):
-    return date.today() - timedelta(days=max(1, days))
+    return usage_today() - timedelta(days=max(1, days))
 
 
 def _fmt(cost) -> str:

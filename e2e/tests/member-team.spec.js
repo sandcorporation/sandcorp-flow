@@ -32,6 +32,7 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     // 상단 바: 조직 이름·내 이름·내 계정 링크
     await expect(page.getByText('E2E 고객사').first()).toBeVisible()
     await expect(page.getByText('E2E 관리자').first()).toBeVisible()
+    await page.getByRole('button', { name: '계정' }).click()
     await expect(page.getByRole('link', { name: '내 계정' })).toHaveAttribute('href', 'https://auth.sandcorp.co.kr/account')
 
     // 초대 링크 만들기 → 링크가 한 번 보이고 대기 목록에 오른다
@@ -56,17 +57,23 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await expect(row).toContainText('팀원')
     await expect(row).toContainText('활성')
 
-    // 수락한 사람의 세션은 이 조직으로 열린다
+    // 수락한 사람의 세션은 이 조직으로 열린다 — 팀원은 메뉴에 없는 팀원·설정 화면을 주소로 열어도 막힌다(#611)
     const inviteePage = await page.context().newPage()
     await openMemberSession(inviteePage, ADMIN_URL, inviteeToken(), 'tenant/agents')
     await expect(inviteePage.getByText('E2E 고객사').first()).toBeVisible()
-    await expect(inviteePage.getByRole('row', { name: /E2E 관리자/ })).toBeVisible()
+    const h1 = inviteePage.getByRole('heading', { level: 1, name: '권한이 없습니다' })
+    await expect(h1).toBeFocused() // 키보드·낭독기가 제목에서 시작한다
+    await expect(inviteePage.getByRole('row', { name: /E2E 관리자/ })).toHaveCount(0)
+    await expect(inviteePage.getByRole('navigation').first().getByRole('link', { name: '팀원' })).toHaveCount(0)
+    const status = (path) => inviteePage.evaluate(async (p) => (await fetch(p, { headers: { Authorization: `Bearer ${sessionStorage.getItem('agent_access')}` } })).status, path)
+    expect(await status('/api/tenant/members/')).toBe(403) // 서버도 같은 일을 막는다
+    expect(await status('/api/tenant/config/')).toBe(403)
     await inviteePage.close()
 
   })
 
   // 역할·마지막 Admin 보호·내보내기는 초대 수락까지를 API로 준비해 따로 본다 — 한 시험에 다 담으면 3초 한도를 넘는다(#257).
-  test('역할 변경은 새로고침해도 유지되고, 마지막 관리자는 내보낼 수 없고, 내보낸 사람은 「내보냄」으로 남는다', async ({ page }) => {
+  test('역할 변경은 새로고침해도 유지되고, 마지막 관리자는 단추가 꺼져 내보낼 수 없고, 내보낸 사람은 「내보냄」으로 남는다', async ({ page }) => {
     const api = await adminApi()
     const created = await (await api.post('/api/tenant/invites/', { data: { role: 'member' } })).json()
     dropInvite(created.token)
@@ -86,16 +93,34 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '팀원으로' }).click()
     // 바뀐 버튼 글을 보고 나서 다음 동작 — 앞의 역할 변경보다 뒤의 내보내기가 먼저 처리되면 관리자가 둘이라 시드 Admin 이 실제로 내보내진다(#417)
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '관리자로' })).toBeVisible()
-    page.once('dialog', (d) => d.accept())
-    await page.getByRole('row', { name: /E2E 관리자/ }).getByRole('button', { name: '내보내기' }).click()
-    await expect(page.getByRole('alert')).toContainText('마지막 관리자는 내보낼 수 없습니다')
+    // 마지막 관리자 줄은 누르기 전에 단추가 꺼지고 이유가 보인다(#477). 서버의 409 보호는 백엔드 시험이 본다.
+    const lastAdmin = page.getByRole('row', { name: /E2E 관리자/ })
+    await expect(lastAdmin.getByRole('button', { name: '내보내기' })).toBeDisabled()
+    await expect(lastAdmin).toContainText('마지막 관리자라 바꾸거나 내보낼 수 없습니다')
 
     // 초대받은 사람을 내보낸다 → 새로고침해도 「내보냄」
-    page.once('dialog', (d) => d.accept())
     const removed = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tenant/members/${invitee.id}/deactivate`))
     await page.getByRole('row', { name: /E2E 초대받은 사람/ }).getByRole('button', { name: '내보내기' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '내보내기' }).click() // 화면 안 확인(#542)
     expect((await removed).ok()).toBeTruthy() // 응답 전에 새로고침하면 요청이 끊긴다(#417)
     await page.reload()
     await expect(page.getByRole('row', { name: /E2E 초대받은 사람/ })).toContainText('내보냄')
   })
+})
+
+// 초대 합류 콜백은 `?joined=1` 을 붙여 화면을 연다(#489) — 화면은 그 쿼리로 합류 안내 status 를 한 번 보인다.
+// 콜백이 쿼리를 붙이는 것은 백엔드 시험이 보고(대역이 sandcorp-auth 를 대신하므로 여기선 쿼리를 열쇠로 건넨다), 여기선 화면 길을 본다.
+test.describe('초대 합류 안내 (#489)', () => {
+  for (const [label, size] of [['데스크톱', { width: 1280, height: 800 }], ['터치 390', { width: 390, height: 844 }]]) {
+    test(`합류 직후 「…조직에 합류했어요」가 status 로 보이고 닫으면 사라진다 — ${label}`, async ({ page }) => {
+      await page.setViewportSize(size)
+      await openMemberSession(page, ADMIN_URL, memberToken(), 'tenant/agents?joined=1')
+
+      const notice = page.getByRole('status').filter({ hasText: '합류했어요' })
+      await expect(notice).toBeVisible() // 초점 이동 없이 status 로 읽힌다
+      await expect(notice).toContainText(/E2E 고객사 조직에 관리자.{1,2} 합류했어요\./) // 조사는 화면 쪽(JoinedNotice) 몫이라 묶지 않는다
+      await notice.getByRole('button', { name: '합류 안내 닫기' }).click()
+      await expect(notice).toHaveCount(0)
+    })
+  }
 })

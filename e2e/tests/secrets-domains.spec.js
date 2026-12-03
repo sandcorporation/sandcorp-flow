@@ -14,6 +14,7 @@ test.describe('설정 > 비밀·허용 도메인 (#113)', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, ROUTE)
 
     // 허용 도메인: 와일드카드 설명 → 추가 → IP 는 서버 422 문구 → 삭제
+    await page.getByRole('button', { name: '도메인 적는 법' }).click() // 와일드카드 설명은 ⓘ 툴팁이다(#541)
     await expect(page.getByText(/example\.com.*하위 도메인/)).toBeVisible()
     await page.getByLabel('허용 도메인 패턴').fill('*.E2E-Example.com')
     await page.getByRole('button', { name: '도메인 추가' }).click()
@@ -53,19 +54,18 @@ test.describe('설정 > 비밀·허용 도메인 (#113)', () => {
     await expect(page.getByText('E2E_TOKEN', { exact: true })).toHaveCount(0)
   })
 
-  test('Member 로 강등된 계정은 (토큰은 옛 Admin 이어도) 목록만 보이고 쓰기 컨트롤이 없다', async ({ page }) => {
+  test('Member 로 강등된 계정은 (토큰은 옛 Admin 이어도) 설정 화면이 막히고 쓰기 컨트롤이 없다(#611)', async ({ page }) => {
     const tenant = await provisionTenant(`Secrets Member ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const members = await (await api.get('/api/tenant/members/')).json()
     const second = members.find((m) => m.name.includes('둘째'))
     expect((await api.patch(`/api/tenant/members/${second.id}/role`, { data: { role: 'member' } })).ok()).toBeTruthy()
-    // 읽기는 된다 — 관리자가 만든 도메인이 Member 에게도 보인다
     expect((await api.post('/api/tenant/allowed-domains/', { data: { pattern: 'seen.example.com' } })).status()).toBe(201)
 
     await openMemberSession(page, ADMIN_URL, tenant.secondToken, ROUTE)
-    await expect(page.getByText('seen.example.com', { exact: true })).toBeVisible()
-    // 토큰은 로그인 때의 admin 이지만 화면은 서버 역할(members/me)을 따른다 — 쓰기 컨트롤이 없다(#120).
-    await expect(page.getByText(/관리자만/).first()).toBeVisible()
+    // 토큰은 로그인 때의 admin 이지만 화면은 서버 역할(members/me)을 따른다 — 팀원 메뉴에 없는 설정 화면은 막히고 쓰기 컨트롤이 없다(#120, #611).
+    await expect(page.getByRole('heading', { level: 1, name: '권한이 없습니다' })).toBeVisible()
+    await expect(page.getByText('seen.example.com', { exact: true })).toHaveCount(0)
     await expect(page.getByLabel('허용 도메인 패턴')).toHaveCount(0)
     await expect(page.getByLabel('비밀 값')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /삭제|값 바꾸기|도메인 추가|비밀 저장/ })).toHaveCount(0)
@@ -80,7 +80,7 @@ test.describe('설정 > 비밀·허용 도메인 (#113)', () => {
     expect((await api.patch(`/api/tenant/members/${second.id}/role`, { data: { role: 'member' } })).ok()).toBeTruthy()
 
     await openMemberSession(page, ADMIN_URL, tenant.secondToken, 'tenant/agents')
-    await expect(page.getByText(/팀원 관리는 관리자만/)).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '권한이 없습니다' })).toBeVisible() // 팀원 화면은 팀원 메뉴에 없다(#611)
     await expect(page.getByRole('button', { name: /초대/ })).toHaveCount(0)
     await page.goto(`${ADMIN_URL}/admin-ui/tenant/flows`)
     await expect(page.getByRole('heading', { name: '흐름', exact: true })).toBeVisible()
@@ -104,6 +104,7 @@ test.describe('설정 > 비밀·허용 도메인 (#113)', () => {
       const root = document.documentElement
       if (root.scrollWidth > root.clientWidth) bad.push(`page ${root.scrollWidth}>${root.clientWidth}`)
       for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('.sr-only')) continue // 낭독 전용 글(1px 로 잘려 있다) — 보이지 않는 것이라 넘침이 아니다(narrow-overflow 와 같다)
         if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible') bad.push(`${el.tagName}.${el.className} ${el.scrollWidth}>${el.clientWidth}`)
       }
       const main = document.querySelector('main')

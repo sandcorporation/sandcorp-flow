@@ -27,7 +27,7 @@ const GRAPH = {
 }
 
 test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)', () => {
-  test('두 턴을 돌리면 판단 기록에 노드별 항목·토큰·비용이 쌓이고, 항목을 누르면 캔버스 노드가 강조된다', async ({ page }) => {
+  test('두 턴을 돌리면 판단 기록에 단계별 항목·토큰·비용이 쌓이고, 항목을 누르면 캔버스 단계가 강조된다', async ({ page }) => {
     const tenant = await provisionTenant(`Flow Test Chat ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const made = await (await api.post('/api/tenant/flows/', { data: { name: '시험 흐름', graph: GRAPH } })).json()
@@ -36,7 +36,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await page.reload()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요, 견적이 궁금해요')
     await aside.getByRole('button', { name: '보내기' }).click()
@@ -50,17 +50,17 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
 
     await aside.getByRole('tab', { name: '판단 기록' }).click()
     const log = aside.getByRole('region', { name: '판단 기록' })
-    await expect(log.getByText(/^턴 \d$/)).toHaveCount(2)
-    await expect(log.getByText('N-02 되묻기')).toBeVisible()
-    await expect(log.getByText('N-03 초안 답변')).toBeVisible()
+    await expect(log.getByText(/^대화 \d$/)).toHaveCount(2)
+    await expect(log.getByText('되묻기', { exact: true })).toBeVisible()
+    await expect(log.getByText('초안 답변', { exact: true })).toBeVisible()
     await expect(log.getByText('1/1').first()).toBeVisible() // Fake LLM 이 보고한 토큰
     await expect(log.getByText('$0.0000').first()).toBeVisible() // Fake LLM 모델명이 단가표에 있어 비용이 계산된다(#85)
-    await expect(log.getByText('단가 모름')).toHaveCount(0)
-    await expect(log.getByText(/세션 합계/)).toBeVisible()
+    await expect(log.getByText(/단가 모름/)).toHaveCount(0)
+    await expect(log.getByText(/대화 합계/)).toBeVisible()
     expect(await log.innerText()).not.toContain('__flow_finish__')
 
     // 첫 턴의 되묻기 항목 → 그 노드 강조(호박색) + 지나간 경로, 안 지난 노드는 꺼짐
-    await log.getByRole('button', { name: /N-02 되묻기/ }).first().click()
+    await log.getByRole('button', { name: /되묻기/ }).first().click()
     await expect(page.locator('[data-node-id="ask"]')).toHaveAttribute('data-active', 'true')
     await expect(page.locator('[data-node-id="start"]')).toHaveAttribute('data-active', 'true')
     await expect(page.locator('[data-node-id="side"]')).not.toHaveAttribute('data-active', 'true')
@@ -92,10 +92,10 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
     // 저장된 판단 기록에서 복원(#85)
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '판단 기록' }).click()
-    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/^턴 \d$/)).toHaveCount(2)
-    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/세션 합계/)).toBeVisible()
+    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/^대화 \d$/)).toHaveCount(2)
+    await expect(aside.getByRole('region', { name: '판단 기록' }).getByText(/대화 합계/)).toBeVisible()
     await shot(page, 'log-restored-1600x900')
 
     // 새 대화는 시험 대화를 비운다
@@ -119,7 +119,7 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
         }
         await shot(page, `chat-${theme}-1600x900`)
         await aside.getByRole('tab', { name: '판단 기록' }).click()
-        await aside.getByRole('region', { name: '판단 기록' }).getByRole('button', { name: /N-03 초안 답변/ }).first().click()
+        await aside.getByRole('region', { name: '판단 기록' }).getByRole('button', { name: /초안 답변/ }).first().click()
         await settled(page)
         await shot(page, `log-${theme}-1600x900`)
         if (theme === 'light') {
@@ -133,7 +133,6 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
             document.querySelectorAll('aside, section, ul, ol, li, button').forEach((el) => { if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.closest('aside')) bad.push(el.tagName + ':' + (el.getAttribute('aria-label') || el.textContent.slice(0, 20))) })
             return bad
           })
-          console.log('[overflow-768]', JSON.stringify(over))
           expect(over).toEqual([])
         }
       }

@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from apps.usage import pricing
 from apps.usage.models import TokenUsage
+from apps.usage.recording import usage_today
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ def _per_mtok(entry: dict, key: str, model: str) -> Decimal:
 
 
 def _recent_unpriced(days: int) -> list[str]:
-    since = timezone.localdate() - timedelta(days=days)
+    since = usage_today() - timedelta(days=days)
     names = TokenUsage.objects.filter(date__gte=since).values_list("model", flat=True).distinct()
     return sorted(n for n in names if pricing.canonical_model(n) is None)
 

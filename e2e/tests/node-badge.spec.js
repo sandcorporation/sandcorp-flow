@@ -45,10 +45,10 @@ const noOverflow = (page) => page.evaluate(() => {
 
 const badge = (page, id) => live(page, id).locator('[data-testid="node-badge"]')
 
-test.describe('노드 배지', () => {
-  test('시험 한 턴 뒤 노드마다 시간과 핵심 결과가 뜨고 노드 조작을 막지 않으며 새 대화에서 사라진다', async ({ page }) => {
+test.describe('단계 배지', () => {
+  test('시험 한 턴 뒤 단계마다 시간과 핵심 결과가 뜨고 단계 조작을 막지 않으며 새 대화에서 사라진다', async ({ page }) => {
     await setup(page, 1600)
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요')
     await aside.getByRole('button', { name: '보내기' }).click()
@@ -70,9 +70,9 @@ test.describe('노드 배지', () => {
     await expect(badge(page, 'answer')).toHaveCount(0)
   })
 
-  test('실패한 노드에는 배지가 없고 끝난 노드에는 있다', async ({ page }) => {
+  test('실패한 단계에는 배지가 없고 끝난 단계에는 있다', async ({ page }) => {
     await setup(page, 1600)
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요 [[fail]]')
     await aside.getByRole('button', { name: '보내기' }).click()
@@ -84,7 +84,7 @@ test.describe('노드 배지', () => {
   test('다크 모드에서도 배지가 읽힌다', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('admin_theme', 'dark'))
     await setup(page, 1600)
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     await aside.getByRole('tab', { name: '시험 대화' }).click()
     await aside.getByLabel('시험 메시지').fill('안녕하세요')
     await aside.getByRole('button', { name: '보내기' }).click()

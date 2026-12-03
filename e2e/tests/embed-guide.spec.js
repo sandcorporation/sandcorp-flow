@@ -1,7 +1,7 @@
 const { test, expect, request } = require('@playwright/test')
 const fs = require('fs')
 const path = require('path')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -26,7 +26,7 @@ async function overflow(page) {
       page: de.scrollWidth > de.clientWidth,
       card: !!card && card.scrollWidth > card.clientWidth,
       preOutsideCard: !!card && !!pre && pre.getBoundingClientRect().right > card.getBoundingClientRect().right + 1,
-      preScrollsInside: !!pre && getComputedStyle(pre).overflowX === 'auto',
+      preCut: !!pre && pre.scrollWidth > pre.clientWidth, // 코드는 줄을 바꿔 전부 보인다(#637)
     }
   })
 }
@@ -42,16 +42,16 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
     await openMemberSession(page, ADMIN_URL, tenant.token, ROUTE)
 
     // slug 없음: 안내만, 코드·복사 없음
-    await expect(page.getByText(/slug를 먼저 정하고 저장/)).toBeVisible()
+    await expect(page.getByText(/공개 주소를 먼저 정하고 저장/)).toBeVisible()
     await expect(page.getByTestId('embed-code')).toHaveCount(0)
 
-    const slug = `embed-e2e-${Date.now()}`
-    await page.getByLabel('Tenant Slug').fill(slug)
-    await page.getByRole('button', { name: 'Slug 저장' }).click()
+    const slug = uniqueSlug('embed-e2e')
+    await page.getByLabel('조직 공개 주소').fill(slug)
+    await page.getByRole('button', { name: '공개 주소 저장' }).click()
     await expect(page.getByTestId('embed-code')).toContainText(`/chatbot/${slug}/`)
 
     // 복사 → 앱이 clipboard 에 쓴 값. 비밀 값은 없다.
-    await page.getByRole('button', { name: '임베드 코드 복사' }).click()
+    await page.getByRole('button', { name: '사이트에 붙이기 코드 복사' }).click()
     const code = await page.evaluate(() => window.__copied)
     expect(code).toMatch(/^<iframe title="채팅 상담" src="[^"]+\/chatbot\/[^"]+\/"/)
     expect(code).toContain('allow="microphone"')
@@ -81,11 +81,11 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
         expect(o.page).toBe(false)
         expect(o.card).toBe(false)
         expect(o.preOutsideCard).toBe(false)
-        expect(o.preScrollsInside).toBe(true)
+        expect(o.preCut).toBe(false)
         // #174: 접두 라벨 「/chatbot/」이 줄바꿈되지 않고(한 줄 높이), 입력칸은 쓸 만한 폭을 가진다.
         const row = await page.evaluate(() => {
           const label = [...document.querySelectorAll('span')].find(e => e.textContent === '/chatbot/')
-          const input = document.querySelector('input[aria-label="Tenant Slug"]')
+          const input = document.querySelector('input[aria-label="조직 공개 주소"]')
           const l = label.getBoundingClientRect(), i = input.getBoundingClientRect()
           return { labelH: l.height, labelW: l.width, inputH: i.height, inputW: i.width }
         })

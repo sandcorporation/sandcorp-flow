@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, Any
+from django.core.exceptions import ValidationError as DjangoValidationError
 from ninja import Router, Schema
-from django.http import StreamingHttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from apps.chat.models import ChatSession, ChatMessage
 from apps.tenants.auth import tenant_key_auth
 
@@ -80,15 +81,18 @@ async def stream(request, slug: str, visitor_id: str = "", hash: str = "", flow:
         defaults={"opened_by_key": bool(flow)},
     )
 
-    existing = await sync_to_async(
-        lambda: [{"role": m.role, "content": m.content}
-                 for m in ChatMessage.objects.filter(session=session).order_by("created_at")]
-    )()
+    existing = await sync_to_async(_timeline)(session)
+    welcome = config.welcome_message if config else ""
     stream_kwargs: dict[str, Any]
-    if existing:
-        stream_kwargs = {"history": existing, "is_hitl": session.is_hitl}
+    # 메시지가 없어도 사람이 맡은 상담이면 그 상태를 싣는다(#585) — 위젯은 history(빈 목록 포함)가 있는 connected 에서 읽는다.
+    if existing or session.is_hitl:
+        # 환영 인사는 저장하지 않는다 — history 맨 앞에 붙여야 다시 붙거나 새로고침한 화면에도 남는다(#612).
+        greeting = [{"role": "assistant", "content": welcome}] if welcome else []
+        stream_kwargs = {"history": greeting + existing, "is_hitl": session.is_hitl}
+        if session.is_hitl:
+            stream_kwargs["agent_joined"] = await sync_to_async(_agent_joined)(session)
     else:
-        stream_kwargs = {"welcome_message": config.welcome_message if config else ""}
+        stream_kwargs = {"welcome_message": welcome}
     if config and config.brand_name:
         stream_kwargs["brand_name"] = config.brand_name
     # presence: 이 SSE 연결을 어드민 콘솔 활성 계층에 반영(issue 138).
@@ -114,10 +118,51 @@ def resolve_widget(request, slug: str, flow: str = ""):
     """
     resolved = _widget_flow(slug, flow)
     if not resolved:
-        return 404, {"detail": "Not found"}
+        return 404, {"detail": "열려 있지 않은 상담 주소입니다.", "code": "widget_not_found"}
     tenant, chat_flow = resolved
     config = getattr(tenant, "config", None)
-    return 200, {"brand_name": (config.brand_name if config else ""), "flow_name": chat_flow.name if chat_flow else ""}
+    return 200, {
+        "brand_name": (config.brand_name if config else ""),
+        "flow_name": chat_flow.name if chat_flow else "",
+        # 배포한 버전이 없는 기본 흐름이면 false — 위젯은 플랫폼 기본 흐름으로 답하지 않고 「아직 준비 중」으로 닫는다(#463).
+        "ready": _flow_ready(chat_flow),
+        # 신원 확인을 쓰는 조직인가 — 위젯은 첫 연결이 실패했을 때 이 값이 true 일 때만 「?hash=값 이 필요합니다」를 보인다(#529).
+        "identity_required": bool(config and config.require_identity_verification),
+    }
+
+
+def _flow_ready(flow: "Flow | None") -> bool:
+    """답할 배포 버전이 있는가. 흐름이 아예 없는 옛 조직은 늘 플랫폼 기본 흐름으로 답하므로 준비된 것으로 본다."""
+    return flow is None or flow.deployed_version_id is not None
+
+
+def _agent_joined(session: ChatSession) -> bool:
+    """활성 넘김을 상담원이 수락했는가(claimed — 넘겨받기로 만든 넘김도 claimed). 다시 붙은 위젯이 수락 상태를 잇는다(#529)."""
+    from apps.escalation.models import Escalation
+
+    return Escalation.objects.filter(session=session, status=Escalation.STATUS_CLAIMED).exists()
+
+
+def _timeline(session: ChatSession) -> list[dict[str, str]]:
+    """대화 말과 상담 사건(요청·입장·AI 에게 넘김)을 일어난 시각 순서로(#670). 사건은 ``role: system`` + ``kind`` 이고
+    문구는 위젯이 고른다. 상담원이 먼저 넘겨받은 상담에는 요청 사건이 없다. 사람이 대화를 마친 세션은 다시 붙지 않는다(#471).
+    """
+    from apps.escalation.models import Escalation
+
+    entries = [
+        (m.created_at, {"role": m.role, "content": m.content})
+        for m in ChatMessage.objects.filter(session=session).order_by("created_at")
+    ]
+    for esc in Escalation.objects.filter(session=session).select_related("claim"):
+        claim = getattr(esc, "claim", None)  # 수락 전·수락 없이 끝낸 상담에는 없다
+        events = (
+            ("hitl_waiting", esc.created_at if esc.trigger_type != Escalation.TRIGGER_AGENT else None),
+            ("hitl_joined", claim.claimed_at if claim else None),
+            ("hitl_ended", esc.resolved_at),
+        )
+        entries += [(at, {"role": "system", "kind": kind}) for kind, at in events if at]
+    entries.sort(key=lambda entry: entry[0])
+    return [item for _, item in entries]
 
 
 def _flow_closed(session: ChatSession) -> bool:
@@ -130,18 +175,37 @@ def _flow_closed(session: ChatSession) -> bool:
     return flow is None or not flow.embeddable
 
 
+def _flow_not_ready(session: ChatSession) -> bool:
+    """아직 배포한 버전이 없는 흐름의 세션인가(#463). 이미 버전에 고정된 대화·시험 세션은 막지 않는다."""
+    from apps.flows.models import Flow
+
+    if session.flow_version_id is not None or session.is_test:
+        return False
+    flow = (
+        Flow.objects.filter(pk=session.flow_id).first()
+        if session.flow_id is not None
+        else Flow.default_for(session.tenant_id)
+    )
+    return not _flow_ready(flow)
+
+
 @chat_router.post("/message", response={202: dict, 403: dict, 404: dict, 429: dict})
-async def send_message(request, body: MessageIn):
+async def send_message(request, body: MessageIn, response: HttpResponse):
     from django.conf import settings
     from asgiref.sync import sync_to_async
-    from apps.chat.rate_limit import allow_message
+    from apps.chat.rate_limit import allow_message, retry_after
+    from apps.core.retry import retry_message
 
     try:
-        session = await ChatSession.objects.aget(id=body.session_id, ended_at=None)
-    except ChatSession.DoesNotExist:
-        return 404, {"detail": "Session not found"}
+        # 시험 한 턴(is_test)은 이 공개 경로로 받지 않는다 — 체험 하루 비용 누적을 비켜 가지 못하게. 세션 없음과 같은 응답(#460).
+        session = await ChatSession.objects.aget(id=body.session_id, ended_at=None, is_test=False)
+    except (ChatSession.DoesNotExist, DjangoValidationError, ValueError):  # 비었거나 UUID 모양이 아닌 id 도 「세션 없음」(#459)
+        return 404, {"detail": "상담 세션을 찾을 수 없습니다. 새로고침한 뒤 다시 시도해 주세요.", "code": "session_not_found"}
     if await sync_to_async(_flow_closed)(session):
-        return 403, {"detail": "Flow not open"}  # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다
+        # 위젯은 「지금 열려 있지 않은 상담입니다」를 보이고 입력을 막는다. 사유 코드는 문구와 따로 굳는다(#491).
+        return 403, {"detail": "지금 열려 있지 않은 상담입니다.", "code": "flow_not_open"}
+    if await sync_to_async(_flow_not_ready)(session):
+        return 403, {"detail": "아직 준비 중인 상담입니다.", "code": "flow_not_ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
 
     if not await sync_to_async(allow_message)(
         str(session.tenant_id),
@@ -149,9 +213,14 @@ async def send_message(request, body: MessageIn):
         per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR,
         per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
     ):
-        return 429, {"detail": "Rate limit exceeded"}
+        wait = await sync_to_async(retry_after)(
+            str(session.tenant_id), session.visitor_id,
+            per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR, per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
+        )
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "메시지를 너무 빨리 보내고 있어요.")}
 
-    await ChatMessage.objects.acreate(
+    saved = await ChatMessage.objects.acreate(
         session=session,
         role=ChatMessage.ROLE_USER,
         content=body.content,
@@ -159,9 +228,11 @@ async def send_message(request, body: MessageIn):
 
     if session.is_hitl:
         from apps.chat.sse import publish_visitor_message
-        await sync_to_async(publish_visitor_message)(str(session.tenant_id), str(session.id), body.content)
+        await sync_to_async(publish_visitor_message)(
+            str(session.tenant_id), str(session.id), body.content, str(saved.id)
+        )
     else:
         from apps.chat.chat_task import dispatch_chat
-        await dispatch_chat(str(session.id), body.content)  # taskiq 워커로 1턴 enqueue(issue 194/195)
+        await dispatch_chat(str(session.id), body.content, str(saved.id))  # taskiq 워커로 1턴 enqueue(issue 194/195)
 
     return 202, {"status": "processing"}

@@ -24,7 +24,9 @@ from typing import Literal
 from django.conf import settings
 from django.db import models, transaction
 
+from apps.tenants.members import lock_orgs
 from apps.tenants.models import Membership, Operator, RefreshToken, User
+from apps.tenants.refresh_tokens import revoke_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -94,19 +96,19 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
         return MergeReport("refused_from_owner", dry_run=dry_run)
 
     source_memberships = Membership.objects.filter(user=source)
-    open_refresh = RefreshToken.objects.filter(membership__in=source_memberships, revoked=False)
-    refresh_count = open_refresh.count()
+    refresh_count = RefreshToken.objects.filter(membership__in=source_memberships, revoked=False).count()
 
     if target is None:
         report = MergeReport("renamed", moved={"users.sub": 1}, refresh_revoked=refresh_count, dry_run=dry_run)
         if not dry_run:
-            open_refresh.update(revoked=True)
+            revoke_memberships(source_memberships)
             source.sub = to_sub
             if to_sub == settings.AUTH_OWNER_SUB:
                 source.acct = User.Acct.OWNER
             source.save(update_fields=["sub", "acct", "updated_at"])
         return report
 
+    lock_orgs(source_memberships.values_list("tenant_id", flat=True))  # 겹치는 멤버십이 지워지면 관리자가 줄 수 있다(#627)
     source_operator = Operator.objects.filter(user=source).first()
     if source_operator is not None and Operator.objects.filter(user=target).exists():
         return MergeReport("refused_both_operators", dry_run=dry_run)
@@ -115,7 +117,7 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
     overlapping = {m.id: target_tenants[m.tenant_id] for m in source_memberships if m.tenant_id in target_tenants}
 
     if not dry_run:
-        open_refresh.update(revoked=True)  # 멤버십을 옮기기 전에 — 옮긴 뒤엔 이 질의가 from 멤버십을 못 찾는다
+        revoke_memberships(source_memberships)  # 멤버십을 옮기기 전에 — 옮긴 뒤엔 이 질의가 from 멤버십을 못 찾는다
     moved: dict[str, int] = {}
     for fk in _user_relations():
         # 기본 QuerySet으로 — FlowVersion은 `update()`를 막는다(내용 불변). 작성자 FK만 옮기는 것은 사용자를 지울 때
@@ -144,5 +146,8 @@ def _merge(iss: str, from_sub: str, to_sub: str, *, dry_run: bool) -> MergeRepor
     if source_operator is not None:
         source_operator.user = target
         source_operator.save(update_fields=["user"])
+    if source.trial_granted_at is not None and target.trial_granted_at is None:  # 합쳐도 무료 대화를 새로 받지 않는다(#570)
+        target.trial_granted_at = source.trial_granted_at
+        target.save(update_fields=["trial_granted_at", "updated_at"])
     source.delete()
     return report

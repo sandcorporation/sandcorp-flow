@@ -42,12 +42,12 @@ describe('시험 대화 뒤 체험 배너 (#103)', () => {
         <Routes><Route path="/tenant/flows/:id" element={<FlowEditorPage />} /></Routes>
       </MemoryRouter>,
     )
-    expect(await screen.findByTestId('trial-banner')).toHaveTextContent('남은 대화 20/20턴')
+    expect(await screen.findByTestId('trial-banner')).toHaveTextContent('체험 · 무료 20/20번')
     await userEvent.click(await screen.findByRole('tab', { name: '시험 대화' }))
     await userEvent.type(await screen.findByLabelText('시험 메시지'), '안녕')
     await userEvent.click(screen.getByRole('button', { name: '보내기' }))
     await screen.findByText('답')
-    expect(await screen.findByText(/남은 대화 19\/20턴/)).toBeInTheDocument()
+    expect(await screen.findByText(/체험 · 무료 19\/20번/)).toBeInTheDocument()
     expect(fake.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/test/'))).toHaveLength(1)
   })
 })

@@ -7,7 +7,10 @@
 import type {
   AppsTenantsApiProviderModels400,
   AppsTenantsApiProviderQuickSetup400,
+  AppsTenantsApiProviderQuickSetup502,
   AppsTenantsApiUpdateConfig400,
+  AppsTenantsApiUpdateConfig409,
+  AppsTenantsApiUpdateSlug409,
   ProviderModelsIn,
   ProviderModelsOut,
   QuickSetupIn,
@@ -67,11 +70,16 @@ export type appsTenantsApiUpdateConfigResponse400 = {
   data: AppsTenantsApiUpdateConfig400
   status: 400
 }
+
+export type appsTenantsApiUpdateConfigResponse409 = {
+  data: AppsTenantsApiUpdateConfig409
+  status: 409
+}
     
 export type appsTenantsApiUpdateConfigResponseSuccess = (appsTenantsApiUpdateConfigResponse200) & {
   headers: Headers;
 };
-export type appsTenantsApiUpdateConfigResponseError = (appsTenantsApiUpdateConfigResponse400) & {
+export type appsTenantsApiUpdateConfigResponseError = (appsTenantsApiUpdateConfigResponse400 | appsTenantsApiUpdateConfigResponse409) & {
   headers: Headers;
 };
 
@@ -148,7 +156,7 @@ export const appsTenantsApiProviderModels = async (providerModelsIn: ProviderMod
 /**
  * OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).
 
-키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
+키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
 (신규 테넌트엔 no-op).
  * @summary Provider Quick Setup
  */
@@ -161,11 +169,16 @@ export type appsTenantsApiProviderQuickSetupResponse400 = {
   data: AppsTenantsApiProviderQuickSetup400
   status: 400
 }
+
+export type appsTenantsApiProviderQuickSetupResponse502 = {
+  data: AppsTenantsApiProviderQuickSetup502
+  status: 502
+}
     
 export type appsTenantsApiProviderQuickSetupResponseSuccess = (appsTenantsApiProviderQuickSetupResponse200) & {
   headers: Headers;
 };
-export type appsTenantsApiProviderQuickSetupResponseError = (appsTenantsApiProviderQuickSetupResponse400) & {
+export type appsTenantsApiProviderQuickSetupResponseError = (appsTenantsApiProviderQuickSetupResponse400 | appsTenantsApiProviderQuickSetupResponse502) & {
   headers: Headers;
 };
 
@@ -234,13 +247,20 @@ export type appsTenantsApiUpdateSlugResponse200 = {
   data: SlugIn
   status: 200
 }
+
+export type appsTenantsApiUpdateSlugResponse409 = {
+  data: AppsTenantsApiUpdateSlug409
+  status: 409
+}
     
 export type appsTenantsApiUpdateSlugResponseSuccess = (appsTenantsApiUpdateSlugResponse200) & {
   headers: Headers;
 };
-;
+export type appsTenantsApiUpdateSlugResponseError = (appsTenantsApiUpdateSlugResponse409) & {
+  headers: Headers;
+};
 
-export type appsTenantsApiUpdateSlugResponse = (appsTenantsApiUpdateSlugResponseSuccess)
+export type appsTenantsApiUpdateSlugResponse = (appsTenantsApiUpdateSlugResponseSuccess | appsTenantsApiUpdateSlugResponseError)
 
 export const getAppsTenantsApiUpdateSlugUrl = () => {
 

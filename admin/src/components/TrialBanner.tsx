@@ -3,19 +3,23 @@ import { Link, useLocation } from 'react-router-dom'
 import { getTrial, type TrialState } from '../api'
 import { cn } from '@/lib/utils'
 import { useIsAdmin } from '../lib/useAgentRole'
+import { TEST_CHAT_DEDUCT_TIP } from '../lib/pricing'
+import InfoTip from './InfoTip'
 
 type Trial = { state: TrialState; remaining: number; limit: number }
 
-// 체험 한도(#41) 안내 — 자기 LLM 키가 없는 조직에만 보인다(BYOK·dev 기본 제공자면 숨김).
+// 체험 한도(#41) 안내 — 자기 AI 모델 키가 없는 조직에만 보인다(BYOK·dev 기본 제공자면 숨김).
 // 방문자에게는 내부 사정을 말하지 않으므로, 한도·키 이야기는 이 관리 화면에서만 한다.
-export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string } | null {
+export function trialMessage(t: Trial): { tone: 'info' | 'warn'; text: string; tip?: string } | null {
   switch (t.state) {
     case 'trial':
-      return { tone: 'info', text: `플랫폼 체험 중 — 남은 대화 ${t.remaining}/${t.limit}턴. LLM 키를 넣으면 한도 없이 씁니다.` }
+      return { tone: 'info', text: `체험 · 무료 ${t.remaining}/${t.limit}번`, tip: TEST_CHAT_DEDUCT_TIP }
     case 'exhausted':
-      return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 LLM 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
+      return { tone: 'warn', text: '체험 한도를 다 썼습니다 — 설정에서 AI 모델 키를 넣어 주세요. 그동안 손님에게는 「상담 준비 중」으로 안내됩니다.' }
+    case 'not_granted':
+      return { tone: 'warn', text: '무료 AI 대화: 첫 조직에만' } // 다 쓴 것이 아니라 처음부터 없다(#570) — 키를 넣으라는 링크는 띠 끝에 있다
     case 'unavailable':
-      return { tone: 'warn', text: '플랫폼 체험이 준비되지 않았습니다 — 설정에서 LLM 키를 넣으면 바로 쓸 수 있습니다.' }
+      return { tone: 'warn', text: '플랫폼 체험이 준비되지 않았습니다 — 설정에서 AI 모델 키를 넣으면 바로 쓸 수 있습니다.' }
     default:
       return null
   }
@@ -41,7 +45,8 @@ export default function TrialBanner() {
   }, [])
 
   const msg = trial && trialMessage(trial)
-  if (!msg) return null
+  // 키는 관리자가 넣는다 — 팀원에게는 할 일이 아닌 띠를 보이지 않는다(#546, ADR-0025 권한은 그대로).
+  if (!msg || !isAdmin) return null
   return (
     <div
       role={msg.tone === 'warn' ? 'alert' : 'status'}
@@ -53,14 +58,10 @@ export default function TrialBanner() {
           : 'border-border bg-muted/50 text-muted-foreground',
       )}
     >
-      <span className="min-w-0 flex-1">{msg.text}</span>
-      {isAdmin ? (
-        <Link to="/tenant/config?section=ai" className="shrink-0 font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4">
-          LLM 키 넣기
-        </Link>
-      ) : (
-        <span className="shrink-0 text-xs">관리자에게 알려 주세요.</span>
-      )}
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{msg.text}{msg.tip && <>{' '}<InfoTip label="남은 무료 대화 차감 안내">{msg.tip}</InfoTip></>}</span>
+      <Link to="/tenant/config?section=ai" className="shrink-0 font-medium text-foreground underline decoration-primary decoration-2 underline-offset-4">
+        AI 모델 키 넣기
+      </Link>
     </div>
   )
 }

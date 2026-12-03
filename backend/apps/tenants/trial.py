@@ -2,8 +2,9 @@
 
 자기 LLM Provider가 없는 테넌트는 체험 턴이 남아 있는 동안 플랫폼 OpenAI 키로 돈다.
 
-- `trial_state(config)`      : 관리 화면에 보일 상태(byok / trial / exhausted / unavailable / platform_default).
-- `admit_turn(config)`       : 방문자 한 턴을 들일지 정한다. 체험 테넌트면 조건부 UPDATE로 1 차감(원자적).
+- `trial_state(config)`      : 관리 화면에 보일 상태(byok / trial / exhausted / not_granted / unavailable / platform_default).
+- `charge_turn(config)`      : 한 턴을 들일지 정한다. 체험 테넌트면 조건부 UPDATE로 1 차감(원자적)하고 영수증을 낸다.
+- `admit_turn(config)`       : 같은 일, 들였는지만(방문자 대화).
 - `platform_llm(...)`        : 플랫폼 키 LLM Provider. `platform_embedding(dim)`: 플랫폼 키 임베딩.
 - `uses_platform_key(config)`: 이 테넌트의 LLM 호출이 플랫폼 키 경로인가.
 
@@ -12,6 +13,8 @@ dev(`PLATFORM_DEFAULT_PROVIDERS_ENABLED=True`)는 기존 fake-llm/ollama 폴백�
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from django.conf import settings
@@ -23,7 +26,7 @@ if TYPE_CHECKING:
     from apps.agent.providers import EmbeddingProvider, LLMProvider
     from apps.tenants.models import TenantConfig
 
-TrialState = Literal["byok", "trial", "exhausted", "unavailable", "platform_default"]
+TrialState = Literal["byok", "trial", "exhausted", "not_granted", "unavailable", "platform_default"]
 
 # 방문자에게 보이는 문구 — 한도·키 같은 내부 사정을 말하지 않는다.
 VISITOR_PAUSED_MESSAGE = "지금은 상담을 준비하고 있어요. 잠시 후 다시 찾아 주세요."
@@ -65,23 +68,48 @@ def trial_state(config: TenantConfig) -> TrialState:
         return "platform_default"
     if not platform_key_ready():
         return "unavailable"
-    return "trial" if remaining(config) > 0 else "exhausted"
+    if remaining(config) > 0:
+        return "trial"
+    # 처음부터 0 인 조직(계정의 두 번째 조직부터, #570)은 「다 썼다」가 아니다.
+    not_granted = Tenant.objects.filter(pk=config.tenant_id, trial_not_granted=True).exists()
+    return "not_granted" if not_granted else "exhausted"
 
 
-def admit_turn(config: TenantConfig) -> bool:
-    """방문자 한 턴을 들이면 True. 체험 테넌트는 남은 턴이 있을 때만 1 차감한다.
+@dataclass(frozen=True)
+class Admission:
+    """한 턴을 들인 결과 — ``charged``는 무료 몫에서 실제로 1 뺐다는 영수증이다(환불은 이 값만 본다, #628)."""
+
+    admitted: bool
+    charged: bool = False
+
+
+def charge_turn(config: TenantConfig) -> Admission:
+    """한 턴을 들일지 정한다. 체험 테넌트는 남은 턴이 있을 때만 1 차감한다.
 
     `UPDATE … SET n = n - 1 WHERE n > 0`은 DB가 행 잠금으로 직렬화하므로, 동시 요청이 몰려도
     음수가 되거나 남은 수보다 많이 들어가지 않는다.
     """
     if not uses_platform_key(config):
-        return True
+        return Admission(admitted=True)
     if not platform_key_ready():
-        return False
+        return Admission(admitted=False)
     updated = Tenant.objects.filter(pk=config.tenant_id, trial_turns_remaining__gt=0).update(
         trial_turns_remaining=F("trial_turns_remaining") - 1
     )
-    return updated == 1
+    return Admission(admitted=updated == 1, charged=updated == 1)
+
+
+def admit_turn(config: TenantConfig) -> bool:
+    """방문자 한 턴을 들이면 True(``charge_turn`` — 환불하지 않는 방문자 대화용)."""
+    return charge_turn(config).admitted
+
+
+def refund_turn(tenant_id: uuid.UUID) -> None:
+    """실제로 뺀 한 턴을 돌려준다 — 답이 하나도 나가지 않고 오류로 멈춘 시험 대화는 무료 몫에서 빼지 않는다(#599).
+
+    지금 설정(자기 키·플랫폼 키)은 보지 않는다. ``Admission.charged``인 턴에 한 번만 부르는 것은 부르는 쪽 몫이다.
+    """
+    Tenant.objects.filter(pk=tenant_id).update(trial_turns_remaining=F("trial_turns_remaining") + 1)
 
 
 def platform_llm(model: str | None = None) -> LLMProvider:

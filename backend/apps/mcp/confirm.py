@@ -120,7 +120,7 @@ def verify(token: str, binding: Binding) -> Verified:
     if (claims.t, claims.n, claims.h) != (binding.tool, binding.tenant_id, binding.args_hash):
         raise ToolError(
             "confirm_token_mismatch",
-            "confirm_token을 받을 때와 도구·테넌트·인자가 다릅니다. 미리보기와 같은 인자로 부르거나 새 미리보기를 받으세요.",
+            "confirm_token을 받을 때와 도구·조직·인자가 다릅니다. 미리보기와 같은 인자로 부르거나 새 미리보기를 받으세요.",
         )
     return Verified(jti=claims.j, expires_at=datetime.fromtimestamp(claims.e, tz=timezone.utc))
 

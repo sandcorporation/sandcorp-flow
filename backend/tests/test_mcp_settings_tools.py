@@ -13,7 +13,9 @@ import pytest
 from apps.flows import services
 from apps.mcp.models import McpAuditEvent
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — 픽스처
+from mcp_helpers import (
+    error_code,
+    invalid_fields,  # noqa: F401 — 픽스처
     call,
     clock,
     flow_validator,
@@ -23,12 +25,11 @@ from mcp_helpers import (  # noqa: F401 — 픽스처
     post,
     rpc,
     signer,
+    step_up_header,
     tool_text,
 )
 from authkit_fakes import Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
+from tests.utils import make_membership
 
 ADMIN_SCOPES = "flow.read flow.write flow.admin"
 
@@ -128,7 +129,7 @@ def test_fields_outside_the_allow_list_are_invalid_arguments(signer: Signer, fie
     tenant = tenant_as(Membership.ROLE_ADMIN)
     before = (tenant.slug, tenant.config.webhook_url, tenant.config.llm_api_key, tenant.config.deploy_requires_approval)
 
-    assert "invalid_arguments" in err(call(mcp_token(signer), "update_settings", {field: "x", "brand_name": "바뀌면 안 됨"}))
+    assert invalid_fields(call(mcp_token(signer), "update_settings", {field: "x", "brand_name": "바뀌면 안 됨"})) == {field: ["invalid_args"]}
 
     config = config_of(tenant)
     assert (tenant.slug, config.webhook_url, config.llm_api_key, config.deploy_requires_approval) == before
@@ -150,7 +151,7 @@ def test_topic_scope_rule_matches_the_http_patch(signer: Signer) -> None:
 
 @pytest.mark.django_db
 def test_settings_survive_a_get_settings_round_trip(signer: Signer) -> None:
-    tenant_as(Membership.ROLE_MEMBER)
+    tenant_as(Membership.ROLE_ADMIN)  # get_settings 는 설정 화면 권한(#626), 팀원의 update_settings 는 아래 감사 시험
     token = mcp_token(signer)
     ok(call(token, "update_settings", {"hitl_timezone": "Asia/Seoul", "scope_refusal_message": "범위 밖이에요", "require_identity_verification": True}))
 
@@ -205,12 +206,12 @@ def test_restore_flow_is_two_step_and_brings_the_flow_back(signer: Signer) -> No
 def test_restore_flow_unknown_flow_and_name_clash_and_member(signer: Signer) -> None:
     tenant = tenant_as(Membership.ROLE_ADMIN)
     token = mcp_token(signer)
-    assert "flow_not_found" in err(call(token, "restore_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"}))
+    assert error_code(call(token, "restore_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"})) == "flow_not_found"
 
     flow = archived_flow(tenant, "중복")
     services.create_flow(tenant.id, "중복")
     preview = ok(call(token, "restore_flow", {"flow_id": str(flow.id)}))
-    assert "duplicate_name" in err(call(token, "restore_flow", {"flow_id": str(flow.id), "confirm_token": preview["confirm_token"]}))
+    assert error_code(call(token, "restore_flow", {"flow_id": str(flow.id), "confirm_token": preview["confirm_token"]})) == "duplicate_name"
 
 
 @pytest.mark.django_db
@@ -218,7 +219,7 @@ def test_member_cannot_restore(signer: Signer) -> None:
     tenant = tenant_as(Membership.ROLE_MEMBER)
     flow = archived_flow(tenant)
 
-    assert "admin_required" in err(call(mcp_token(signer), "restore_flow", {"flow_id": str(flow.id)}))
+    assert error_code(call(mcp_token(signer), "restore_flow", {"flow_id": str(flow.id)})) == "admin_required"
     assert services.Flow.objects.get(pk=flow.pk).archived_at is not None
 
 
@@ -236,6 +237,8 @@ def test_toggle_is_two_step_and_sets_the_value(signer: Signer, tool: str, field:
     tenant = tenant_as(Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
     assert getattr(config_of(tenant), field) is False
+    if field == "deploy_requires_approval":
+        make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
 
     first = ok(call(token, tool, {"enabled": True}))
 
@@ -254,6 +257,19 @@ def test_toggle_is_two_step_and_sets_the_value(signer: Signer, tool: str, field:
 
 
 @pytest.mark.django_db
+def test_deploy_approval_cannot_be_turned_on_when_the_only_admin_would_be_the_approver(signer: Signer) -> None:
+    """활성 관리자가 한 명뿐이면 화면과 같은 규칙으로 막는다(#610) — 승인자가 영영 없는 막다른 길."""
+    tenant = tenant_as(Membership.ROLE_ADMIN)
+    token = mcp_token(signer, scope=ADMIN_SCOPES)
+    first = ok(call(token, "set_deploy_approval", {"enabled": True}))
+
+    message = err(call(token, "set_deploy_approval", {"enabled": True, "confirm_token": first["confirm_token"]}))
+
+    assert "다른 관리자" in message
+    assert config_of(tenant).deploy_requires_approval is False
+
+
+@pytest.mark.django_db
 def test_preview_effect_lines_name_the_consequence(signer: Signer) -> None:
     tenant = tenant_as(Membership.ROLE_ADMIN)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
@@ -264,7 +280,7 @@ def test_preview_effect_lines_name_the_consequence(signer: Signer) -> None:
     tenant.config.deploy_requires_approval = True
     tenant.config.save()
     approval = ok(call(token, "set_deploy_approval", {"enabled": False}))["preview"]["effect"]
-    assert "Admin 배포가 곧바로 반영" in approval
+    assert "관리자 배포가 곧바로 반영" in approval
 
 
 @pytest.mark.django_db
@@ -272,7 +288,7 @@ def test_preview_effect_lines_name_the_consequence(signer: Signer) -> None:
 def test_member_cannot_toggle(signer: Signer, tool: str, field: str) -> None:
     tenant = tenant_as(Membership.ROLE_MEMBER)
 
-    assert "admin_required" in err(call(mcp_token(signer, scope=ADMIN_SCOPES), tool, {"enabled": True}))
+    assert error_code(call(mcp_token(signer, scope=ADMIN_SCOPES), tool, {"enabled": True})) == "admin_required"
     assert getattr(config_of(tenant), field) is False
 
 
@@ -284,7 +300,7 @@ def test_flow_write_only_token_is_403_asking_for_flow_admin(signer: Signer, tool
     response = post(rpc("tools/call", {"name": tool, "arguments": {"enabled": True}}), mcp_token(signer, scope="flow.read flow.write"))
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.admin"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.admin")
     assert getattr(config_of(tenant), field) is False
 
 
@@ -292,13 +308,14 @@ def test_flow_write_only_token_is_403_asking_for_flow_admin(signer: Signer, tool
 def test_toggle_requires_a_boolean(signer: Signer) -> None:
     tenant_as(Membership.ROLE_ADMIN)
 
-    assert "invalid_arguments" in err(call(mcp_token(signer, scope=ADMIN_SCOPES), "set_public_flow_view", {}))
-    assert "invalid_arguments" in err(call(mcp_token(signer, scope=ADMIN_SCOPES), "set_public_flow_view", {"enabled": "maybe"}))
+    assert invalid_fields(call(mcp_token(signer, scope=ADMIN_SCOPES), "set_public_flow_view", {})) == {"enabled": ["invalid_args"]}
+    assert invalid_fields(call(mcp_token(signer, scope=ADMIN_SCOPES), "set_public_flow_view", {"enabled": "maybe"})) == {"enabled": ["invalid_args"]}
 
 
 @pytest.mark.django_db
 def test_toggle_audit_records_both_stages_without_the_token(signer: Signer) -> None:
-    tenant_as(Membership.ROLE_ADMIN)
+    tenant = tenant_as(Membership.ROLE_ADMIN)
+    make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
     token = mcp_token(signer, scope=ADMIN_SCOPES)
     first = ok(call(token, "set_deploy_approval", {"enabled": True}))
     ok(call(token, "set_deploy_approval", {"enabled": True, "confirm_token": first["confirm_token"]}))

@@ -38,13 +38,20 @@ services:
       POSTGRES_DB: sandcorp_flow
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+      # 요청마다 새 연결을 여는 시험 스택이라 비밀번호 확인(SCRAM, 일부러 느린 해시)을 끈다(#686).
+      POSTGRES_HOST_AUTH_METHOD: trust
+    # 시험 DB 는 버리는 것이라 디스크 보장을 끈다(#521) — 커밋·체크포인트마다 하던 동기 쓰기를 건너뛴다.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
+      # -h 127.0.0.1: initdb 중의 임시 서버(유닉스 소켓만)를 준비됨으로 보지 않는다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
+      start_period: 60s
+      start_interval: 500ms  # 뜨는 동안은 자주 본다 — 첫 확인을 2초 뒤로 미루면 의존 사슬마다 그만큼 늦는다(#561)
 
   redis-test:
     image: redis:7-alpine
@@ -52,9 +59,11 @@ services:
       - /data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 2s
       timeout: 3s
-      retries: 10
+      retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # OCR 서비스 없음 — OCR은 테넌트 Vision Provider 하나(ADR-0020 보충). 시험은 transcribe_image Fake.
 
@@ -67,9 +76,11 @@ services:
       dockerfile: Dockerfile
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8090/health').status==200 else 1)\""]
-      interval: 5s
+      interval: 2s
       timeout: 3s
-      retries: 10
+      retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── 백엔드 단위/통합 테스트 ───────────────────────────────────────────────
   test:
@@ -106,15 +117,8 @@ services:
     build:
       context: ./backend
     image: ${E2E_BACKEND_IMAGE:-flow-backend-e2e:local}
-    command: >
-      sh -c "python manage.py migrate --noinput &&
-             python manage.py seed_e2e_operator --token-file /e2e-shared/operator_token &&
-             python manage.py seed_e2e_member --token-file /e2e-shared/member_token &&
-             (python manage.py seed_e2e_member --sub m_E2EINVITEE0000000000000001 --name 'E2E 초대받은 사람' --email e2e-invitee@example.com --accept-invite-from /e2e-shared/invite_token --token-file /e2e-shared/invitee_token &) &&
-             (python manage.py seed_e2e_member --sub m_E2EOWNERINV000000000000001 --name 'E2E 주인 초대받은 사람' --email e2e-owner-invitee@example.com --accept-invite-from /e2e-shared/owner_invite_token --token-file /dev/null &) &&
-             (python manage.py seed_e2e_member --token-file /dev/null --issue-tickets-to /e2e-shared/onboarding_ticket &) &&
-             (python manage.py seed_e2e_member --token-file /dev/null --serve-tenants-from /e2e-shared/tenant_requests &) &&
-             uvicorn $${E2E_ASGI_APP:-config.asgi:application} --lifespan off --host 0.0.0.0 --port 8000 --workers $${E2E_API_WORKERS:-2}"
+    # migrate·시드·시드 대역·uvicorn 을 한 프로세스에서 시작한다(e2e/boot/boot.py). exec 로 그 프로세스가 정지 신호를 받는다.
+    command: sh -c "exec python manage.py shell < /e2e-boot/boot.py"
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DB_HOST: db-test
@@ -132,10 +136,11 @@ services:
       TRY_ALLOWED_ORIGINS: http://admin-e2e:5174,http://localhost:5174,http://flow.flowtest.test:5174
       # e2e는 브라우저가 모두 같은 IP다 — /try 고쳐 보기 스펙(try-flow·try-phone·try-claim ×3)이 하루 3세션 한도를 넘는다(#42). 한도 자체는 백엔드 시험 몫.
       TRY_SESSIONS_PER_IP_PER_DAY: "50"
-      E2E_API_WORKERS: ${E2E_API_WORKERS:-2}  # uvicorn 워커 수(#280 실측으로 고른 기본값). 명령의 $${E2E_API_WORKERS}가 이 값을 읽는다
+      E2E_API_WORKERS: ${E2E_API_WORKERS:-2}  # uvicorn 워커 수(#280 실측으로 고른 기본값). e2e/boot/boot.py 가 읽는다
     volumes:
       - media-e2e:/app/media
       - e2e-shared:/e2e-shared  # seed_e2e_operator·seed_e2e_member가 세션 토큰을 쓴다(#21·#56)
+      - ./e2e/boot:/e2e-boot:ro  # 기동 스크립트(#648·#686)
     depends_on:
       db-test:
         condition: service_healthy
@@ -144,25 +149,33 @@ services:
       fake-llm:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8000/.well-known/oauth-protected-resource || true"]
-      interval: 5s
+      # backend 이미지(python slim)에는 wget 이 없다 — 파이썬으로 부른다. uvicorn 은 migrate·시드가 끝난 뒤에야 뜨므로
+      # 그 전에는 접속이 거절돼 unhealthy 다(옛 `wget … || true` 는 늘 참이라 worker·e2e 러너가 시드 전에 떠 버렸다, #671).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/.well-known/oauth-protected-resource')"]
+      interval: 2s
       timeout: 5s
-      retries: 15
+      retries: 38
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Admin UI ───────────────────────────────────────────────────────
   admin-e2e:
     build:
       context: ./admin
       dockerfile: Dockerfile.e2e
+      args:
+        VITE_ACCOUNT_URL: https://auth.sandcorp.co.kr/account  # 계정 링크 e2e(member-team)가 보는 값(#465)
     environment:
       VITE_PROXY_TARGET: http://api-e2e:8000
     depends_on:
       - api-e2e
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5174/ || true"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Widget UI ──────────────────────────────────────────────────────
   widget-e2e:
@@ -175,16 +188,28 @@ services:
       - api-e2e
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ || true"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 10
+      retries: 25
+      start_period: 60s
+      start_interval: 500ms
 
   # ── E2E용 Celery Worker(배치 전담) ────────────────────────────────────────
   # chat은 taskiq(chat-worker-e2e)로 분리됐다 — 여기선 기본 큐(ingest/OCR/community 등)만 소비.
   worker-e2e:
     image: ${E2E_BACKEND_IMAGE:-flow-backend-e2e:local}  # api-e2e 가 굽는다(#332)
     pull_policy: never
-    command: celery -A config worker --loglevel=info
+    # -I: 자식(prefork)을 만들기 전에 main 프로세스가 langchain_openai·openai.resources 를 불러 둔다(#453). 안 그러면 자식마다 첫 색인이
+    # build_llm_client 안에서 이 import 를 처음 치러(여유 있는 머신 1.2초, CPU 1개로 묶으면 7초) 업로드한 문서가 3초 안에 ready 가 못 된다.
+    command: celery -A config worker --loglevel=info -I langchain_openai,openai.resources
+    # 준비됐다 = worker_ready(자식까지 뜬 뒤)에 apps.core.heartbeat 가 만지는 파일이 있다(prod 와 같은 신호, #362). e2e 는 이걸 기다린다.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/flow-heartbeat -newermt '-90 seconds' 2>/dev/null)\" || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+      start_interval: 500ms
     environment: &worker-e2e-env
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DB_HOST: db-test
@@ -200,7 +225,12 @@ services:
     volumes:
       - media-e2e:/app/media
     depends_on:
+      # api 의 migrate·시드를 기다리지 않고 함께 뜬다 — 일감은 e2e 러너(api healthy 뒤)부터 생긴다(#686).
       api-e2e:
+        condition: service_started
+      db-test:
+        condition: service_healthy
+      redis-test:
         condition: service_healthy
       fake-llm:
         condition: service_healthy
@@ -215,7 +245,12 @@ services:
     volumes:
       - media-e2e:/app/media
     depends_on:
+      # api 의 migrate·시드를 기다리지 않고 함께 뜬다 — 일감은 e2e 러너(api healthy 뒤)부터 생긴다(#686).
       api-e2e:
+        condition: service_started
+      db-test:
+        condition: service_healthy
+      redis-test:
         condition: service_healthy
       fake-llm:
         condition: service_healthy
@@ -237,7 +272,7 @@ services:
       api-e2e:
         condition: service_healthy
 
-  # ── 운영 nginx(nginx.oracle.conf) — 위젯 주소의 동적 frame-ancestors e2e(#248) ─────
+  # ── 운영 nginx(nginx.prod.conf) — 위젯 주소의 동적 frame-ancestors e2e(#248) ─────
   # 운영 설정을 그대로 올리고 api 이름을 api-e2e 로 잇는다(links 별칭 — 동적 resolver 가 푼다). 위젯 본문은 작은 고정 페이지다
   # (CSP 헤더와 iframe 막힘만 본다 — 위젯 동작은 widget-e2e 가 본다).
   nginx-e2e:
@@ -250,7 +285,7 @@ services:
       METRICS_SITE_KEY: flow
       TRY_EMBED_ORIGINS: ""
     volumes:
-      - ./backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro
+      - ./backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
       - ./backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro
       - ./e2e/fixtures/nginx-widget:/app/widget:ro
       - ./e2e/fixtures/nginx-widget:/app/admin:ro
@@ -262,6 +297,10 @@ services:
   e2e:
     build:
       context: ./e2e
+    # headless chromium 의 프로필·공유 메모리(--disable-dev-shm-usage)·Playwright 아티팩트가 /tmp 에 쌓인다. 디스크에 두면
+    # 한 판에 수백 MB 를 써서, IO 가 느리거나 묶인 머신에서는 브라우저가 쓰기에 막혀 3초 한도를 넘긴다 — 메모리에 둔다.
+    tmpfs:
+      - /tmp
     environment:
       ADMIN_URL: http://admin-e2e:5174
       WIDGET_URL: http://widget-e2e:5173
@@ -269,8 +308,7 @@ services:
       NGINX_URL: http://nginx-e2e
       E2E_OPERATOR_TOKEN_FILE: /e2e-shared/operator_token
       E2E_SHARED_DIR: /e2e-shared
-      E2E_WORKERS: ${E2E_WORKERS:-4}  # Playwright 워커 수(playwright.config.js 기본 4). Actions 2 vCPU 실행기는 2
-      E2E_SHARD: ${E2E_SHARD:-}  # i/N 이면 N 조각 중 i번째만(playwright.config.js). 비면 전부
+      E2E_WORKERS: ${E2E_WORKERS:-1}  # Playwright 워커 수(playwright.config.js 기본 1, #625). PR 검사는 넘기지 않는다
     volumes:
       - e2e-shared:/e2e-shared  # 초대 원문(invite_token)을 써서 수락 대역에 넘긴다(#56)
     depends_on:
@@ -282,8 +320,8 @@ services:
         condition: service_healthy
       nginx-e2e:
         condition: service_started
-      worker-e2e:
-        condition: service_started
+      worker-e2e:  # 색인 작업을 받을 준비가 된 뒤에 시작한다(#453)
+        condition: service_healthy
       chat-worker-e2e:  # 챗 답변은 taskiq 워커가 만든다 — 없으면 위젯이 답을 못 받는다(#65)
         condition: service_started
       events-e2e:

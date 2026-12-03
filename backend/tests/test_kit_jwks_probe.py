@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import json
 from io import StringIO
 
 import pytest
@@ -93,21 +92,13 @@ def test_default_jwks_url_raises_no_warning() -> None:
     assert "flow_mcp.W001" not in _ids()
 
 
-def test_other_origin_jwks_url_warns_when_kit_validator_is_on(settings) -> None:
+def test_other_origin_jwks_url_warns(settings) -> None:
     settings.AUTH_JWKS_URL = "https://jwks.example.test/jwks.json"
-    settings.FLOW_MCP_TOKEN = "kit"
 
     found = [m for m in run_checks() if m.id == "flow_mcp.W001"]
 
     assert len(found) == 1 and found[0].level < 40  # 경고 — 오류가 아니다
     assert "check_mcp_jwks" in (found[0].hint or "")
-
-
-def test_other_origin_is_silent_on_the_authkit_rollback(settings) -> None:
-    settings.AUTH_JWKS_URL = "https://jwks.example.test/jwks.json"
-    settings.FLOW_MCP_TOKEN = "authkit"
-
-    assert "flow_mcp.W001" not in _ids()
 
 
 @pytest.mark.parametrize(
@@ -119,7 +110,6 @@ def test_other_origin_is_silent_on_the_authkit_rollback(settings) -> None:
 )
 def test_same_origin_spelled_differently_does_not_warn(settings, jwks_url: str) -> None:
     settings.AUTH_JWKS_URL = jwks_url
-    settings.FLOW_MCP_TOKEN = "kit"
 
     assert "flow_mcp.W001" not in _ids()
 
@@ -128,6 +118,5 @@ def test_same_origin_spelled_differently_does_not_warn(settings, jwks_url: str) 
 def test_unparseable_jwks_url_warns(settings, jwks_url: str) -> None:
     """키트 관문이 해석하지 못하는 주소면 받기가 거부되므로 경고한다(다른 출처로 보든 말든)."""
     settings.AUTH_JWKS_URL = jwks_url
-    settings.FLOW_MCP_TOKEN = "kit"
 
     assert "flow_mcp.W001" in _ids()

@@ -1,6 +1,6 @@
 """#55 — sandcorp-auth 탈퇴 웹훅(`user.deleted`)을 `/api/auth/webhook`으로 받는다.
 
-규칙 원문은 sandcorp-auth `docs/resource-server-token-validation.md` 11절(W1~W5).
+규칙은 ADR-0028 「고객 토큰 검증」의 탈퇴 항목(W1~W5).
 auth가 보내는 요청을 그대로 흉내 낸다 — 본문 바이트에 `HMAC-SHA256(비밀, "<t>." + 본문)`을 붙인다.
 엔드포인트·검증·DB·세션 폐기는 실제로 돈다. 시계 경계(300/301초)는 문서 예시의 `now=` 인자로 고정한다.
 """
@@ -89,10 +89,10 @@ def test_owner_sub_is_never_removed() -> None:
     from apps.tenants.models import Operator
     from apps.tenants.members import owner_operator
 
-    owner_operator(ISS, "farrar142")
+    owner_operator(ISS, "owner-sub")
 
-    assert deliver(event_body(sub="farrar142")).status_code == 200
-    assert Operator.objects.filter(user__sub="farrar142").exists()
+    assert deliver(event_body(sub="owner-sub")).status_code == 200
+    assert Operator.objects.filter(user__sub="owner-sub").exists()
 
 
 @pytest.mark.django_db
@@ -301,6 +301,7 @@ def test_operator_admin_invite_needs_operator_and_active_tenant(operator_token) 
         f"/api/operator/tenants/{tenant.id}/admin-invite", HTTP_AUTHORIZATION=f"Bearer {operator_token}"
     )
     assert r.status_code == 400
+    assert r.json()["detail"] == "정지된 조직에는 초대를 만들 수 없습니다."  # 옛 낱말(Tenant) 없음(#532)
 
 
 @pytest.mark.django_db

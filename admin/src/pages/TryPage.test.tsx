@@ -26,11 +26,11 @@ function renderPage(path = '/try') {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('TryPage — 템플릿 고르기', () => {
-  it('템플릿 셋을 카드로 보이고 각 카드에 「고쳐 보기」만 있다(「흐름 보기」는 없앴다, #199)', async () => {
+  it('템플릿 셋을 카드로 보이고 각 카드에 「체험해 보기」만 있다(「흐름 보기」는 없앴다, #199)', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Sandcorp 홈 상담' })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: '고쳐 보기' })).toHaveLength(3)
+    expect(screen.getAllByRole('link', { name: /^(?!이어서).*체험해 보기$/ })).toHaveLength(3)
     expect(screen.queryByRole('link', { name: '흐름 보기' })).toBeNull()
     expect(screen.getByText(/지식 문서 · 환불 규정/)).toBeInTheDocument()
   })
@@ -46,10 +46,10 @@ describe('TryPage — 템플릿 고르기', () => {
     expect(screen.queryByText(/진행 중인 체험이 있어요/)).not.toBeInTheDocument()
   })
 
-  it('카드 「고쳐 보기」는 이동만 한다 — ?template= 편집기로 가고 POST 는 없다(#199)', async () => {
+  it('카드 「체험해 보기」는 이동만 한다 — ?template= 편집기로 가고 POST 는 없다(#199)', async () => {
     const fake = fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage()
-    const link = (await screen.findAllByRole('link', { name: '고쳐 보기' }))[1]
+    const link = (await screen.findAllByRole('link', { name: /^(?!이어서).*체험해 보기$/ }))[1]
     expect(link).toHaveAttribute('href', '/try?template=shop')
     await userEvent.click(link)
     expect(await screen.findByRole('heading', { name: '쇼핑몰 고객 지원' })).toBeInTheDocument()
@@ -73,18 +73,18 @@ describe('TryPage — 템플릿 고르기', () => {
     expect(fake.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
   })
 
-  it('살아 있는 세션이 있으면 남은 턴과 함께 「이어서 고쳐 보기」를 준다', async () => {
+  it('살아 있는 세션이 있으면 남은 턴과 함께 「이어서 체험하기」를 준다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: { flow_id: 'f7', template: 'shop_support', turns_remaining: 12 } } })
     renderPage()
-    const link = await screen.findByRole('link', { name: /이어서 고쳐 보기/ })
+    const link = await screen.findByRole('link', { name: /이어서 체험하기/ })
     expect(link).toHaveAttribute('href', '/try/flow/f7')
-    expect(screen.getByText(/남은 대화 12턴/)).toBeInTheDocument()
+    expect(screen.getByText(/남은 대화 12번/)).toBeInTheDocument()
   })
 
   it('세션이 만료돼 돌아왔으면(?expired=1) 안내한다', async () => {
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null } })
     renderPage('/try?expired=1')
     expect(await screen.findByText(/체험이 끝났거나 만료/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByRole('link', { name: '고쳐 보기' })).toHaveLength(3))
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^(?!이어서).*체험해 보기$/ })).toHaveLength(3))
   })
 })

@@ -51,11 +51,11 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     await screen.findByText(/김모래님/)
 
     await userEvent.type(screen.getByLabelText('조직 이름'), ' 모래 상회! ')
-    expect(screen.getByLabelText('공개 주소')).toHaveValue('모래-상회')
+    expect(screen.getByLabelText('공개 주소')).toHaveValue('morae-sanghoe')
     await userEvent.click(screen.getByRole('button', { name: '조직 만들기' }))
 
-    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회!', '모래-상회')
-    expect(onLogin).toHaveBeenCalledWith('김모래')
+    expect(api.createOrganization).toHaveBeenCalledWith('모래 상회!', 'morae-sanghoe')
+    expect(onLogin).toHaveBeenCalledWith('김모래', { created: true })
   })
 
   it('직접 고친 공개 주소는 이름을 바꿔도 덮어쓰지 않는다', async () => {
@@ -90,6 +90,7 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
   it.each([
     ['owner', /대표 계정은 고객 화면에 들어올 수 없습니다/],
     ['invite_used', /이미 사용된 초대 링크/],
+    ['invite_revoked', /관리자가 취소한 초대입니다\. 새 링크를 받으세요/],
     ['invite_invalid', /유효하지 않은 초대 링크/],
     ['denied', /취소했습니다/],
     ['nonsense', /로그인하지 못했습니다/],
@@ -128,6 +129,43 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     expect(onLogin).toHaveBeenCalledWith('김고객')
   })
 
+  it('머리띠의 조직 구분 표식은 같은 이름의 조직이 있을 때만 켜진다(#608)', async () => {
+    at('?select_tenant=1')
+    const tenants = [
+      { tenant_id: 'aaaaaaaa-1', tenant_name: '모래상회', role: 'admin' },
+      { tenant_id: 'bbbbbbbb-2', tenant_name: '모래상회', role: 'admin' },
+      { tenant_id: 'cccccccc-3', tenant_name: '바다상점', role: 'member' },
+    ]
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김고객', email: null, tenants })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 't' })
+    sessionStorage.removeItem('flow:many-tenants')
+    render(<TenantLogin onLogin={vi.fn()} />)
+    const buttons = await screen.findAllByRole('button', { name: /모래상회|바다상점/ })
+    expect(buttons[0]).toHaveTextContent('#aaaaaaaa') // 같은 이름은 id 로 가르고
+    expect(buttons.find((b) => /바다상점/.test(b.textContent ?? ''))).not.toHaveTextContent('#') // 이름이 다르면 id 표시가 없다
+    await userEvent.click(buttons.find((b) => /바다상점/.test(b.textContent ?? ''))!)
+    expect(sessionStorage.getItem('flow:many-tenants')).toBe('') // 고른 조직과 이름이 같은 조직이 없다
+  })
+
+  it('마지막으로 들어간 조직이 맨 위에 놓이고 초점을 받는다(#578)', async () => {
+    at('?select_tenant=1')
+    localStorage.setItem('flow:last-tenant', 't2')
+    vi.mocked(api.memberTenants).mockResolvedValue({
+      name: '김고객', email: null,
+      tenants: [
+        { tenant_id: 't1', tenant_name: 'Alpha', role: 'admin' },
+        { tenant_id: 't2', tenant_name: 'Beta', role: 'member' },
+      ],
+    })
+    vi.mocked(api.selectTenant).mockResolvedValue({ access_token: 't' })
+    render(<TenantLogin onLogin={vi.fn()} />)
+    const buttons = await screen.findAllByRole('button', { name: /Alpha|Beta/ })
+    expect(buttons.map((b) => b.textContent)).toEqual([expect.stringContaining('Beta'), expect.stringContaining('Alpha')])
+    expect(buttons[0]).toHaveFocus()
+    await userEvent.click(buttons[1])
+    expect(localStorage.getItem('flow:last-tenant')).toBe('t1') // 다음엔 이 조직이 먼저다
+  })
+
   it('이름이 같은 조직은 공개 주소로 구분해 고른다(#402)', async () => {
     at('?select_tenant=1')
     vi.mocked(api.memberTenants).mockResolvedValue({
@@ -161,5 +199,56 @@ describe('TenantLogin — sandcorp-auth 고객 로그인 (#40)', () => {
     await userEvent.click(screen.getByRole('button', { name: /#9f8e7d6c/ }))
 
     expect(api.selectTenant).toHaveBeenCalledWith('9f8e7d6c-0000-4000-8000-000000000002')
+  })
+})
+
+describe('TenantLogin — 정지 사유·일시 오류·제목·링크 이름(#544)', () => {
+  it('조직이 정지됐으면 사유 문구가 나오고, 「대표」(운영자를 부르는 안쪽 말) 없이 서비스 운영팀으로 안내한다', () => {
+    at('?login_error=tenant_suspended')
+    render(<TenantLogin onLogin={vi.fn()} />)
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('조직이 정지되어 로그인할 수 없습니다. 서비스 운영팀에 문의하세요.')
+    expect(alert.textContent).not.toMatch(/대표|로그인하지 못했습니다/)
+  })
+
+  it('조직 고르기가 서버 오류(503)면 권한 거절이 아니라 잠시 뒤 다시 시도하라고 말한다', async () => {
+    at('?select_tenant=1')
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: '김모래', email: null, tenants: [{ tenant_id: 't1', tenant_name: '모래상회', role: 'admin' }] })
+    const { HttpError } = await import('../mutator')
+    vi.mocked(api.selectTenant).mockRejectedValue(new HttpError(503, '/x'))
+    render(<TenantLogin onLogin={vi.fn()} />)
+    await userEvent.click(await screen.findByRole('button', { name: /모래상회/ }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('잠시 뒤 다시 시도하세요')
+    expect(alert.textContent).not.toMatch(/들어갈 수 없습니다/)
+
+    vi.mocked(api.selectTenant).mockRejectedValue(new HttpError(403, '/x'))
+    await userEvent.click(screen.getByRole('button', { name: /모래상회/ }))
+    expect(await screen.findByText('이 조직에 들어갈 수 없습니다.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['', '로그인'], ['?onboarding=1', '시작하기'], ['?login_error=owner', '로그인할 수 없습니다'],
+  ])('첫 제목은 h1 이다(%s)', async (search, title) => {
+    at(search)
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [] })
+    render(<TenantLogin onLogin={vi.fn()} />)
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+  })
+
+  it('조직 선택도 h1 이고, 운영자 쪽 링크는 「여기」가 아니라 「운영자 로그인」이다', async () => {
+    at('?select_tenant=1')
+    vi.mocked(api.memberTenants).mockResolvedValue({ name: null, email: null, tenants: [{ tenant_id: 't1', tenant_name: '모래상회', role: 'admin' }] })
+    render(<TenantLogin onLogin={vi.fn()} />)
+    expect(await screen.findByRole('heading', { level: 1, name: '조직 선택' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '운영자 로그인' })).toHaveAttribute('href', '/admin-ui/operator')
+    expect(screen.queryByRole('link', { name: '여기' })).toBeNull()
+  })
+
+  it('초대 링크 안내는 설명 문장이 아니라 ⓘ 툴팁이다', () => {
+    at('')
+    render(<TenantLogin onLogin={vi.fn()} />)
+    expect(screen.queryByText(/sandcorp 계정으로 로그인합니다/)).toBeNull()
+    expect(screen.getByRole('button', { name: '초대받았다면' })).toHaveAccessibleDescription(/그 링크를 열어 로그인하세요/)
   })
 })

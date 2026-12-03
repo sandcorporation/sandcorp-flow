@@ -9,7 +9,7 @@ import { LazyTryEditor } from './TryFlowPage'
 
 /**
  * /try — `?template=<짧은 이름|id>` 면 그 템플릿 편집기를 곧바로 연다(방문 즉시 편집기, #195 — 세션은 첫 쓰기에 생긴다).
- * 없거나 모르는 템플릿이면 카드로 고른다: 「고쳐 보기」는 `?template=` 편집기로 이동만 한다(세션은 첫 쓰기에, #199).
+ * 없거나 모르는 템플릿이면 카드로 고른다: 「체험해 보기」는 `?template=` 편집기로 이동만 한다(세션은 첫 쓰기에, #199).
  */
 export default function TryPage() {
   const [params] = useSearchParams()
@@ -35,18 +35,16 @@ function TryPicker({ missing }: { missing: boolean }) {
     <TryShell fill>
       <div className="mx-auto w-full max-w-5xl space-y-5">
         <div className="space-y-1">
-          <h1 className="font-cond text-xl font-semibold tracking-wide text-ink">흐름을 직접 고쳐 보세요</h1>
-          <p className="text-sm text-muted-foreground break-keep">
-            가입 없이 예제 상담 흐름의 사본을 열어 노드를 바꾸고, 시험 대화로 바로 확인합니다. 24시간 뒤 사라지고, 배포는 가입한 뒤에 할 수 있어요.
-          </p>
+          <h1 className="font-cond text-xl font-semibold tracking-wide text-ink">흐름을 직접 체험해 보세요</h1>
+          <p className="hmi-label">체험 사본은 24시간 뒤 사라짐</p>
         </div>
 
         {missing && <p role="alert" className="border-l-2 border-alarm pl-2 text-sm">그 템플릿을 찾지 못했어요. 아래에서 골라 주세요.</p>}
         {params.get('expired') && <p role="status" className="border-l-2 border-line-soft pl-2 text-sm">체험이 끝났거나 만료됐어요. 템플릿을 골라 새로 시작하세요.</p>}
         {session && (
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-ink bg-raised px-3 py-2 text-sm">
-            <span>진행 중인 체험이 있어요 — 남은 대화 {session.turns_remaining}턴.</span>
-            <Link to={`/try/flow/${session.flow_id}`} className={buttonVariants({ size: 'sm' }) + ' ml-auto'}>이어서 고쳐 보기</Link>
+            <span>진행 중인 체험이 있어요 — 남은 대화 {session.turns_remaining}번.</span>
+            <Link to={`/try/flow/${session.flow_id}`} className={buttonVariants({ size: 'sm' }) + ' ml-auto'}>이어서 체험하기</Link>
           </div>
         )}
         {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
@@ -59,7 +57,7 @@ function TryPicker({ missing }: { missing: boolean }) {
               <p className="text-sm text-muted-foreground break-keep">{BLURB[t.id] ?? ''}</p>
               {t.documents.length > 0 && <p className="hmi-label break-keep">지식 문서 · {t.documents.join(' · ')}</p>}
               <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                <Link to={`/try?template=${encodeURIComponent(shortTemplate(t.id))}`} className={buttonVariants()}>고쳐 보기</Link>
+                <Link to={`/try?template=${encodeURIComponent(shortTemplate(t.id))}`} aria-label={`${t.name} 체험해 보기`} className={buttonVariants()}>체험해 보기</Link>
               </div>
             </article>
           ))}

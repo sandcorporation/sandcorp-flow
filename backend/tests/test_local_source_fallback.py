@@ -5,6 +5,7 @@ LLM은 결정적 Fake(CLAUDE.md). 임베딩·vector_search는 실제로 검증�
 """
 import pytest
 from asgiref.sync import sync_to_async
+from tests.utils import capture_ai_publishes
 
 adb = sync_to_async
 
@@ -75,7 +76,6 @@ async def test_local_search_falls_back_to_source_text(tenant_with_key, fake_chat
 @pytest.mark.django_db(transaction=True)
 async def test_fallback_streams_answer_once(tenant_with_key, fake_chat_llm, monkeypatch):
     """폴백으로 call_llm이 2회 실행돼도 응답은 1번만 스트리밍된다(중복 방지)."""
-    from apps.agent import nodes
     from apps.flows.chat_turn import run_chat_turn_async
     from apps.agent.nodes import HITLResponse
     from apps.chat.models import ChatSession
@@ -93,12 +93,7 @@ async def test_fallback_streams_answer_once(tenant_with_key, fake_chat_llm, monk
     fake_chat_llm.override = fake
 
     dones = {"n": 0}
-    async def _adone(*a, **k):
-        dones["n"] += 1
-    async def _atok(*a, **k):
-        pass
-    monkeypatch.setattr(nodes, "apublish_done", _adone)
-    monkeypatch.setattr(nodes, "apublish_token", _atok)
+    capture_ai_publishes(monkeypatch, on_done=lambda: dones.__setitem__("n", dones["n"] + 1))
 
     session = await adb(ChatSession.objects.create)(tenant_id=tenant.id, visitor_id="v-dup")
     answer = await run_chat_turn_async(session, "지원하는 모니터의 해상도")

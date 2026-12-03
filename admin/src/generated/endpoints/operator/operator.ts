@@ -6,11 +6,14 @@
  */
 import type {
   AdminInviteOut,
+  AppsTenantsApiDeleteTenant409,
   AppsTenantsApiOperatorAdminInvite400,
   AppsTenantsApiOperatorLogout200,
   AppsTenantsApiOperatorLogoutAll200,
   AppsTenantsApiOperatorRefresh401,
+  AppsTenantsApiReactivateTenant409,
   LoginOut,
+  ReactivateIn,
   TenantCreatedOut,
   TenantIn,
   TenantOut
@@ -208,13 +211,20 @@ export type appsTenantsApiDeleteTenantResponse204 = {
   data: void
   status: 204
 }
+
+export type appsTenantsApiDeleteTenantResponse409 = {
+  data: AppsTenantsApiDeleteTenant409
+  status: 409
+}
     
 export type appsTenantsApiDeleteTenantResponseSuccess = (appsTenantsApiDeleteTenantResponse204) & {
   headers: Headers;
 };
-;
+export type appsTenantsApiDeleteTenantResponseError = (appsTenantsApiDeleteTenantResponse409) & {
+  headers: Headers;
+};
 
-export type appsTenantsApiDeleteTenantResponse = (appsTenantsApiDeleteTenantResponseSuccess)
+export type appsTenantsApiDeleteTenantResponse = (appsTenantsApiDeleteTenantResponseSuccess | appsTenantsApiDeleteTenantResponseError)
 
 export const getAppsTenantsApiDeleteTenantUrl = (tenantId: string,) => {
 
@@ -275,6 +285,52 @@ export const appsTenantsApiOperatorAdminInvite = async (tenantId: string, option
     method: 'POST'
     
     
+  }
+);}
+
+
+/**
+ * 정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.
+되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409.
+ * @summary Reactivate Tenant
+ */
+export type appsTenantsApiReactivateTenantResponse200 = {
+  data: TenantOut
+  status: 200
+}
+
+export type appsTenantsApiReactivateTenantResponse409 = {
+  data: AppsTenantsApiReactivateTenant409
+  status: 409
+}
+    
+export type appsTenantsApiReactivateTenantResponseSuccess = (appsTenantsApiReactivateTenantResponse200) & {
+  headers: Headers;
+};
+export type appsTenantsApiReactivateTenantResponseError = (appsTenantsApiReactivateTenantResponse409) & {
+  headers: Headers;
+};
+
+export type appsTenantsApiReactivateTenantResponse = (appsTenantsApiReactivateTenantResponseSuccess | appsTenantsApiReactivateTenantResponseError)
+
+export const getAppsTenantsApiReactivateTenantUrl = (tenantId: string,) => {
+
+
+  
+
+  return `/api/operator/tenants/${tenantId}/reactivate`
+}
+
+export const appsTenantsApiReactivateTenant = async (tenantId: string,
+    reactivateIn: ReactivateIn, options?: RequestInit): Promise<appsTenantsApiReactivateTenantResponse> => {
+  
+  return customInstance<appsTenantsApiReactivateTenantResponse>(getAppsTenantsApiReactivateTenantUrl(tenantId),
+  {      
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      reactivateIn,)
   }
 );}
 

@@ -1,7 +1,6 @@
 import os
 from decimal import Decimal
 from pathlib import Path
-from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -121,7 +120,7 @@ OPEN_ROUTER_DEFAULT_MODEL = os.environ.get("OPEN_ROUTER_DEFAULT_MODEL", "openrou
 OPEN_ROUTER_BASE_URL = os.environ.get("OPEN_ROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
 # 플랫폼 기본 Provider 폴백(OpenRouter LLM + ollama 임베딩)을 켤지 여부.
-# dev에서만 True(개발 편의), prod(GPU 없는 Oracle A1)는 False로 두어 Tenant가 자기
+# dev에서만 True(개발 편의), prod(GPU 없는 운영 서버(A1))는 False로 두어 Tenant가 자기
 # LLM·Embedding Provider를 설정하지 않으면 거부한다(ADR-0012). dev.py/prod.py에서 명시.
 # base 기본은 안전하게 False(미설정 환경에서 실수로 플랫폼 비용을 떠안지 않도록).
 PLATFORM_DEFAULT_PROVIDERS_ENABLED = False
@@ -173,22 +172,22 @@ GRAPH_EXTRACTION_MODEL = os.environ.get("GRAPH_EXTRACTION_MODEL", OPEN_ROUTER_DE
 # JWT signing key (derived from SECRET_KEY)
 JWT_SIGNING_KEY = SECRET_KEY
 
-# sandcorp-auth Resource Token 검증(ADR-0028, #20). 규칙: sandcorp-auth docs/resource-server-token-validation.md
-AUTH_ISSUER = os.environ.get("AUTH_ISSUER", "https://auth.sandcorp.co.kr")
+# sandcorp-auth Resource Token 검증(ADR-0028, #20). 규칙은 ADR-0028 「고객 토큰 검증」.
+# 인증·계정 주소는 기본값이 없다(#465) — 운영(prod.py)은 `config.settings.required.REQUIRED_ENV` 가 비어 있으면 부팅을 막고,
+# 개발·시험(dev.py)은 가짜 값을 채운다. 환경 변수가 빠진 배포가 조용히 다른 환경의 값을 쓰지 않게.
+AUTH_ISSUER = os.environ.get("AUTH_ISSUER", "")
 AUTH_JWKS_URL = os.environ.get("AUTH_JWKS_URL", f"{AUTH_ISSUER}/.well-known/jwks.json")
 # 이 서비스의 리소스(`aud`). 사이트 원점(메타데이터 주소)은 여기서 뽑는다.
-AUTH_RESOURCE = os.environ.get("AUTH_RESOURCE", "https://flow.sandcorp.co.kr/api")
+AUTH_RESOURCE = os.environ.get("AUTH_RESOURCE", "")
 # MCP 서버(`/mcp`, #74)의 리소스(`aud`). API와 다른 리소스라 API 토큰은 /mcp에서, MCP 토큰은 /api에서 거부된다.
-AUTH_MCP_RESOURCE = os.environ.get("AUTH_MCP_RESOURCE", "https://flow.sandcorp.co.kr/mcp")
+AUTH_MCP_RESOURCE = os.environ.get("AUTH_MCP_RESOURCE", "")
 # 대표 계정 username. 비어 있으면 대표 토큰(acct 없음)은 모두 거부된다.
 AUTH_OWNER_SUB = os.environ.get("AUTH_OWNER_SUB", "")
-# 관리 화면 Operator 로그인 — sandcorp-auth 기밀 클라이언트(#21, 규칙 문서 7절).
+# 관리 화면 Operator 로그인 — sandcorp-auth 기밀 클라이언트(#21).
 AUTH_CLIENT_ID = os.environ.get("AUTH_CLIENT_ID", "")
 AUTH_CLIENT_SECRET = os.environ.get("AUTH_CLIENT_SECRET", "")
 # sandcorp-auth에 등록한 값과 문자 하나까지 같아야 한다.
-AUTH_REDIRECT_URI = os.environ.get(
-    "AUTH_REDIRECT_URI", "https://flow.sandcorp.co.kr/api/auth/callback"
-)
+AUTH_REDIRECT_URI = os.environ.get("AUTH_REDIRECT_URI", "")
 AUTH_AUTHORIZE_URL = os.environ.get("AUTH_AUTHORIZE_URL", f"{AUTH_ISSUER}/authorize")
 AUTH_TOKEN_URL = os.environ.get("AUTH_TOKEN_URL", f"{AUTH_ISSUER}/token")
 # 콜백이 끝나면 돌아갈 관리 화면(거절이면 ?login_error=<사유>를 붙인다).
@@ -215,23 +214,14 @@ def env_list(name: str, default: list[str]) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-def env_choice(name: str, allowed: tuple[str, ...], default: str) -> str:
-    """허용 값만 받는 환경변수. 없으면 `default`, 있는데 허용 값이 아니면(빈 문자열·오타 포함) 시작 때 설정 오류 —
-    조용히 다른 경로로 내려가지 않는다."""
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    if raw not in allowed:
-        raise ImproperlyConfigured(f"{name}={raw!r} — 허용 값은 {' | '.join(allowed)} (환경변수를 아예 빼면 기본 {default})")
-    return raw
-
-
-# MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 롤백 스위치와 무관하게 늘 켜 있다.
+# MCP `Origin` 허용 목록 — scheme 포함 정확한 값. `Origin` 헤더가 없는 요청(서버 커넥터)은 통과한다. 늘 켜 있다.
 FLOW_MCP_ALLOWED_ORIGINS = env_list("FLOW_MCP_ALLOWED_ORIGINS", ["https://claude.ai"])
-# MCP Bearer 검증기: kit(기본, F04) | authkit. 롤백은 환경변수 FLOW_MCP_TOKEN=authkit 으로 재배포.
-FLOW_MCP_TOKEN = env_choice("FLOW_MCP_TOKEN", ("authkit", "kit"), "kit")
-# MCP 전송·프로토콜 엔진: legacy | kit (단계 B, F05 부터)
-FLOW_MCP_ENGINE = env_choice("FLOW_MCP_ENGINE", ("legacy", "kit"), "kit")
+
+# 테넌트 비밀(공급자 API 키·TenantSecret) 암호화 키(#439) — Fernet 키를 쉼표로, 첫 키가 쓰기 키. 비면 SECRET_KEY 파생 키로 쓴다(옛 암호문은 늘 풀린다).
+TENANT_SECRET_KEYS = env_list("TENANT_SECRET_KEYS", [])
+
+# 탈퇴 이력(무료 대화 지급) 이메일 해시의 전용 키(#630) — 쉼표로 여러 개, 첫 키가 쓰기 키. 비면 SECRET_KEY 로 쓴다.
+TRIAL_HISTORY_KEYS = env_list("TRIAL_HISTORY_KEYS", [])
 
 # 키트 메일 가드(kit_core.E141 — 메일을 쓰든 안 쓰든 `manage.py check` 가 본다). flow 는 메일을 보내지 않는다.
 MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}
@@ -260,9 +250,9 @@ SANDCORP_KIT = {
         "SERVER_NAME": _MCP_SERVER_INFO["name"],
         "SERVER_VERSION": _MCP_SERVER_INFO["version"],
         "INSTRUCTIONS": _MCP_INSTRUCTIONS,
-        # 엔진 스위치 FLOW_MCP_ENGINE=kit 일 때만 쓰인다. 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
+        # 인증은 flow 뷰가 이미 끝냈다 — 해석기는 그 결과를 주체로 옮길 뿐이다.
         "PRINCIPAL_RESOLVER": "apps.mcp.kit_bridge.resolve_principal",
-        "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다) — legacy 와 같다
+        "LIST": "all",  # tools/list 는 스코프와 무관하게 전부(호출 때 막는다)
         # `AUDIT_ARGS`(도구별 호출 감사 인자 제한)는 쓰지 않는다 — 키트 호출 감사 행이 없고, flow 는 `McpAuditEvent.arguments`를 4000자로 자른다.
         "CALL_AUDIT": "apps.mcp.kit_bridge.FlowCallAudit",  # 키트 호출 감사 행(mcp.tool.called) 대신 flow 의 McpAuditEvent 자리
     },

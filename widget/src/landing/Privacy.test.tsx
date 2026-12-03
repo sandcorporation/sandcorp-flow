@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import Privacy from './Privacy'
+import Terms from './Terms'
 
 describe('Privacy (처리방침) — 보호책임자 전화 (#326)', () => {
   afterEach(() => { window.__FLOW_RUNTIME__ = undefined })
@@ -64,5 +65,49 @@ describe('Privacy (처리방침) — 서비스 오류 기록 (#312)', () => {
     expect(text).toContain('IPv6는 /64 이후')
     expect(text).not.toContain('회원 식별 번호')
     expect(screen.getByText(/개정 이력: 2026\. 11\. 7\. — 오류 기록에 가린 접속 IP 추가/)).toBeInTheDocument()
+  })
+})
+
+describe('Privacy·Terms — 틀린 말·개발 낱말 (#550)', () => {
+  it('비밀번호를 저장한다고 하지 않고, 지식그래프·Provider 낱말이 없다', () => {
+    const { container } = render(<Privacy />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('비밀번호는 저장하지 않습니다')
+    expect(text).not.toMatch(/암호화 저장|지식그래프|Provider|임베딩/)
+    expect(text).toContain('지식으로 답하기·검색')
+    expect(text).toContain('AI 모델·문서 색인 공급자')
+  })
+
+  it('이용약관에 지식그래프가 없다', () => {
+    const { container } = render(<Terms />)
+    expect(container.textContent).not.toContain('지식그래프')
+    expect(container.textContent).toContain('지식으로 답하기')
+  })
+})
+
+describe('Privacy (처리방침) — 탈퇴 회원 이메일 해시 (#600)', () => {
+  it('보유 기간 절에 목적·1년 보관 뒤 삭제를 밝히고 개정 이력을 남긴다', () => {
+    render(<Privacy />)
+    const heading = screen.getByRole('heading', { name: '3. 보유 및 이용 기간' })
+    expect(heading.nextElementSibling?.nextElementSibling).toHaveTextContent('부정 이용 방지 목적으로 탈퇴 회원의 이메일 해시를 1년 보관한 뒤 삭제합니다.')
+    expect(screen.getByText(/개정 이력: 2026\. 12\. 3\. — 탈퇴 회원 이메일 해시 보관 항목 추가/)).toBeInTheDocument()
+  })
+})
+
+describe('Privacy (처리방침) — 낱말(#510)', () => {
+  it('「상담원 연결(HITL)」·영어 괄호 낱말이 없다', () => {
+    render(<Privacy />)
+    const main = screen.getByRole('main')
+    expect(main).toHaveTextContent('사람 상담 연결')
+    expect(main).not.toHaveTextContent(/HITL|\(Visitor\)|\(Tenant\)/)
+  })
+})
+
+describe('Privacy (처리방침) — 개정일 (#580)', () => {
+  it('머리의 「최근 개정」은 개정 이력의 마지막 날짜다', () => {
+    const { container } = render(<Privacy />)
+    const history = [...container.querySelectorAll('main p')].map(p => p.textContent ?? '').filter(t => t.startsWith('개정 이력:'))
+    const last = history[history.length - 1].match(/^개정 이력: (\d{4}\. \d{1,2}\. \d{1,2}\.)/)![1]
+    expect(container.querySelector('.doc-meta')!.textContent).toBe(`시행일: 2026. 6. 24. (최근 개정: ${last})`)
   })
 })

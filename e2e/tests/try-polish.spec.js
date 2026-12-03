@@ -23,12 +23,12 @@ function watch4xx(page) {
 }
 
 test.describe('체험 모드 콘솔 정리·폰 시트 팬(#150)', () => {
-  test('/try 진입 → 고쳐 보기 → HTTP 노드 시트까지 4xx 응답 0', async ({ page }) => {
+  test('/try 진입 → 고쳐 보기 → HTTP 단계 시트까지 4xx 응답 0', async ({ page }) => {
     const bad = watch4xx(page)
     const net = trackRequests(page)
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`${ADMIN_URL}/admin-ui/try`)
-    await page.locator('[data-template="shop_support"]').getByRole('link', { name: '고쳐 보기' }).click()
+    await page.locator('[data-template="shop_support"]').getByRole('link', { name: /체험해 보기$/ }).click()
     await expect(page).toHaveURL(/\/try\?template=shop$/)
     await page.locator('[data-node-id="order"]').click()
     await expect(page.getByText('가짜 API').first()).toBeVisible()
@@ -59,11 +59,11 @@ test.describe('체험 모드 콘솔 정리·폰 시트 팬(#150)', () => {
   })
 
   for (const scheme of ['light', 'dark']) {
-    test(`390폭 ${scheme}: 노드를 누르면 그 노드가 시트 위 보이는 영역 안으로 온다`, async ({ page }) => {
+    test(`390폭 ${scheme}: 단계를 누르면 그 단계가 시트 위 보이는 영역 안으로 온다`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto(`${ADMIN_URL}/admin-ui/try`)
-      await page.locator('[data-template="shop_support"]').getByRole('link', { name: '고쳐 보기' }).click()
+      await page.locator('[data-template="shop_support"]').getByRole('link', { name: /체험해 보기$/ }).click()
       await expect(page).toHaveURL(/\/try\?template=shop$/)
       await expect(page.locator('.react-flow__node').first()).toBeVisible()
       // 캔버스 아래쪽(시트에 가려질 자리)에 있는 노드를 고른다

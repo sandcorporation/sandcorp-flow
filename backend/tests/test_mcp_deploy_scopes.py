@@ -20,6 +20,7 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     MCP,
     call,
     clock,
+    error_code,
     flow_validator,
     make_tenant,
     mcp_token,
@@ -27,13 +28,11 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     post,
     rpc,
     signer,
+    step_up_header,
     tool_text,
 )
 from authkit_fakes import Signer
 from test_mcp_flow_tools import SIMPLE_OPS, err, new_flow, ok
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 DEPLOYERS = ["deploy_version", "rollback_flow"]
 FULL = "flow.read flow.write flow.deploy flow.admin"
@@ -92,7 +91,7 @@ def test_flow_write_only_token_gets_403_asking_for_flow_deploy(signer: Signer) -
         response = post(rpc("tools/call", {"name": name, "arguments": args}), mcp_token(signer, scope=LEGACY))
 
         assert response.status_code == 403, name
-        assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.deploy"', name
+        assert response["WWW-Authenticate"] == step_up_header("flow.deploy"), name
         event = last_event(name)
         assert event.result_code == "insufficient_scope" and event.legacy_scope is False
 
@@ -105,7 +104,7 @@ def test_flow_read_only_token_gets_403_asking_for_flow_deploy(signer: Signer) ->
         response = post(rpc("tools/call", {"name": name, "arguments": args}), mcp_token(signer, scope="flow.read"))
 
         assert response.status_code == 403, name
-        assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.deploy"', name
+        assert response["WWW-Authenticate"] == step_up_header("flow.deploy"), name
         assert last_event(name).result_code == "insufficient_scope"
 
 
@@ -116,7 +115,7 @@ def test_other_write_tools_keep_flow_write(signer: Signer) -> None:
     response = post(rpc("tools/call", {"name": "create_flow", "arguments": {"name": "x"}}), mcp_token(signer, scope="flow.read flow.deploy"))
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.write"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.write")
 
 
 @pytest.mark.django_db
@@ -137,9 +136,9 @@ def test_rollback_flow_redeploys_the_previous_version(signer: Signer) -> None:
 def test_rollback_flow_without_earlier_version_fails_readably(signer: Signer) -> None:
     flow_id = two_versions(signer)  # 버전 1이 배포 중 — 그 앞은 없다
 
-    message = err(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
+    code = error_code(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
 
-    assert message.startswith("version_not_found")
+    assert code == "version_not_found"
 
 
 @pytest.mark.django_db
@@ -148,9 +147,9 @@ def test_member_cannot_rollback_even_with_flow_deploy(signer: Signer) -> None:
     # 같은 테넌트의 Member로 바꿔 부른다.
     Membership.objects.update(role=Membership.ROLE_MEMBER)
 
-    message = err(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
+    code = error_code(call(mcp_token(signer, scope=FULL), "rollback_flow", {"flow_id": flow_id}))
 
-    assert message.startswith("admin_required")
+    assert code == "admin_required"
     assert last_event("rollback_flow").result_code == "admin_required"
 
 

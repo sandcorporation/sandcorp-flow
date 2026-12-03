@@ -32,9 +32,9 @@ describe('EmbedGuideCard', () => {
     const code = buildIframeCode(ORIGIN, 'sandcorp')
     expect(screen.getByText('내 사이트에 붙이기')).toBeInTheDocument()
     expect(screen.getByTestId('embed-code')).toHaveTextContent(code)
-    await userEvent.click(screen.getByRole('button', { name: /임베드 코드 복사/ }))
+    await userEvent.click(screen.getByRole('button', { name: /사이트에 붙이기 코드 복사/ }))
     expect(writeText).toHaveBeenCalledWith(code)
-    await userEvent.click(screen.getByRole('button', { name: /URL 복사/ }))
+    await userEvent.click(screen.getByRole('button', { name: /주소 복사/ }))
     expect(writeText).toHaveBeenCalledWith('https://flow.example.com/chatbot/sandcorp/')
   })
 
@@ -46,17 +46,17 @@ describe('EmbedGuideCard', () => {
     expect(link.getAttribute('rel')).toContain('noopener')
   })
 
-  it('slug가 없으면 코드·복사 대신 slug 정하기 안내를 보인다', () => {
+  it('공개 주소가 없으면 코드·복사 대신 공개 주소 정하기 안내를 보인다', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="" isAdmin />)
-    expect(screen.getByText(/slug를 먼저 정하고 저장/)).toBeInTheDocument()
+    expect(screen.getByText(/공개 주소를 먼저 정하고 저장/)).toBeInTheDocument()
     expect(screen.queryByTestId('embed-code')).toBeNull()
     expect(screen.queryByRole('button', { name: /복사/ })).toBeNull()
     expect(screen.queryByRole('link', { name: /미리보기/ })).toBeNull()
   })
 
-  it('Member는 slug가 없으면 관리자에게 요청하라고 안내한다', () => {
+  it('Member는 공개 주소가 없으면 관리자에게 요청하라고 안내한다', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="" isAdmin={false} />)
-    expect(screen.getByText(/관리자가 slug를 정하면/)).toBeInTheDocument()
+    expect(screen.getByText(/관리자가 공개 주소를 정하면/)).toBeInTheDocument()
   })
 
   it('비밀키를 화면에 내지 않고 서버 서명 안내만 한다', () => {
@@ -66,7 +66,7 @@ describe('EmbedGuideCard', () => {
   })
 })
 
-describe('EmbedGuideCard — 임베드를 켠 흐름(#247)', () => {
+describe('EmbedGuideCard — 추가 흐름(#247)', () => {
   const flow = (over: object) => ({ id: 'f1', name: '봄 이벤트', is_public: false, embed_key: 'abcd1234', embed_enabled: true, embed_path: '/chatbot/sandcorp/abcd1234/', deployed_version: 1, updated_at: '', ...over }) as never
   let writeText: ReturnType<typeof vi.fn>
   beforeEach(() => { writeText = vi.fn().mockResolvedValue(undefined); Object.assign(navigator, { clipboard: { writeText } }) })
@@ -80,18 +80,22 @@ describe('EmbedGuideCard — 임베드를 켠 흐름(#247)', () => {
     expect(writeText).toHaveBeenCalledWith('<iframe title="채팅 상담" src="https://flow.example.com/chatbot/sandcorp/abcd1234/" width="400" height="600" style="border:none" allow="microphone"></iframe>')
   })
 
-  it('켠 흐름이 없으면 안내와 흐름 목록 링크를 보인다', () => {
+  it('추가 흐름이 없으면 기본 흐름 코드와 따로 「추가 흐름 없음」과 흐름 목록 링크를 보인다(#637)', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[]} />)
-    expect(screen.getByText(/임베드를 켠 흐름이 없습니다/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '기본 흐름' })).toHaveTextContent('/chatbot/sandcorp/')
+    expect(screen.getByRole('region', { name: '기본 흐름' }).className).toMatch(/whitespace-pre-wrap/)
+    expect(screen.getByRole('heading', { name: '추가 흐름' })).toBeInTheDocument()
+    expect(screen.getByText('추가 흐름 없음')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /설치 도움/ })).toHaveAttribute('href', '/admin-ui/help/embed')
     expect(screen.getByRole('link', { name: /흐름 목록으로/ })).toHaveAttribute('href', '/tenant/flows')
   })
 })
 
-describe('EmbedGuideCard — 허용 사이트(테넌트 목록, #248)', () => {
+describe('EmbedGuideCard — 허용 사이트(조직 목록, #248)', () => {
   it('Admin이 저장하면 onSaveOrigins로 넘기고 정규화된 값을 보인다', async () => {
     const onSaveOrigins = vi.fn().mockResolvedValue(['https://sandcorp.co.kr'])
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[]} embedOrigins={[]} onSaveOrigins={onSaveOrigins} />)
-    expect(screen.getByText(/비어 있으면 어디서나 붙일 수 있습니다/)).toBeInTheDocument()
+    expect(screen.getByText('비어 있음 — 어디서나 허용')).toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox', { name: '허용 사이트' }), 'HTTPS://sandcorp.co.kr/')
     await userEvent.click(screen.getByRole('button', { name: '허용 사이트 저장' }))
     expect(onSaveOrigins).toHaveBeenCalledWith(['HTTPS://sandcorp.co.kr/'])
@@ -125,8 +129,8 @@ describe('EmbedGuideCard — 복사 실패', () => {
   })
 
   it.each([
-    ['임베드 코드 복사', buildIframeCode(ORIGIN, 'sandcorp')],
-    ['URL 복사', `${ORIGIN}/chatbot/sandcorp/`],
+    ['사이트에 붙이기 코드 복사', buildIframeCode(ORIGIN, 'sandcorp')],
+    ['주소 복사', `${ORIGIN}/chatbot/sandcorp/`],
     ['상담 코드 복사', buildKeyIframeCode(ORIGIN, '/chatbot/shop/k1/')],
   ])('「%s」가 거부되면 실패 문구를 보이고 복사할 글을 선택해 둔다', async (button, text) => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin flows={[flow]} />)
@@ -140,16 +144,16 @@ describe('EmbedGuideCard — 복사 실패', () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin />)
     const user = userEvent.setup()
     stubClipboard(undefined)
-    await user.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    await user.click(screen.getByRole('button', { name: '사이트에 붙이기 코드 복사' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('복사하지 못했어요')
   })
 
   it('다시 눌러 성공하면 실패 문구가 사라지고 「✓ 복사됨」이 보인다', async () => {
     render(<EmbedGuideCard origin={ORIGIN} slug="sandcorp" isAdmin />)
-    await userEvent.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    await userEvent.click(screen.getByRole('button', { name: '사이트에 붙이기 코드 복사' }))
     await screen.findByRole('alert')
     stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) })
-    await userEvent.click(screen.getByRole('button', { name: '임베드 코드 복사' }))
+    await userEvent.click(screen.getByRole('button', { name: '사이트에 붙이기 코드 복사' }))
     expect(await screen.findByText('✓ 복사됨')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

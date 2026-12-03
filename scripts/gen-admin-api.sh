@@ -20,7 +20,7 @@ echo "① OpenAPI export (backend docker)…"
 mv backend/openapi.json admin/openapi.json
 
 echo "② orval codegen (admin node docker)…"
-(flow_compose_env dev; MSYS_NO_PATHCONV=1 docker compose -f docker-compose.dev.yml run --rm --no-deps admin \
-    sh -c "npm install --silent && npx orval --config ./orval.config.ts") || exit 1
+(flow_compose_env dev; flow_dev_prepare && flow_compose_files dev && MSYS_NO_PATHCONV=1 docker compose "${FLOW_COMPOSE_FILES[@]}" run --rm --no-deps admin \
+    sh -c "npx orval --config ./orval.config.ts") || exit 1
 
 echo "✓ admin API 클라이언트 재생성 완료 (admin/openapi.json + admin/src/generated)"

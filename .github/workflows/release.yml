@@ -1,6 +1,6 @@
 # main push → 검사·이미지(병렬) → production 승격(#340·#347). production 브랜치 머리 = 운영 버전.
-# Jenkins `sandcorp-flow`는 production push만 보고, 굽지도 검사하지도 않고 그 sha의 이미지를 받아 운영 호스트에 배포한다(scripts/deploy.sh)
-# (Jenkinsfile → jenkins-shared sandcorpDeploy deployFrom: 'production').
+# 배포 잡은 production push만 보고, 굽지도 검사하지도 않고 그 sha의 이미지를 받아 운영 호스트에 배포한다(scripts/deploy.sh)
+# (Jenkinsfile → 공용 배포 라이브러리(비공개)의 deployFromBranch deployFrom: 'production').
 #
 #   check   pr-check.yml(workflow_call) — PR과 같은 린트·타입·시험. 깨지면 승격이 없다.
 #   image   check와 병렬(#347). image.yml(workflow_call) — 이미지마다 matrix 잡 하나, ghcr <이미지>:<sha>.
@@ -12,7 +12,7 @@
 #
 # 보안 규칙(공개 저장소):
 #   - push: main만. pull_request·pull_request_target 없음. GitHub 호스팅 실행기만. 액션은 SHA 고정. 다른 secrets 없음.
-#   - 워크플로 기본 권한은 없음. check는 contents: read, image는 packages: write, contents: write는 promote 잡에만.
+#   - 워크플로 기본 권한은 없음. check는 contents: read·issues: read(pr-check 잡 권한 ⊆ 이 목록 — scripts/ci/test-actions-only-pipeline.sh), image는 packages: write, contents: write는 promote 잡에만.
 #   - GITHUB_TOKEN의 push는 다른 워크플로를 깨우지 않는다(production push로 Actions가 다시 돌지 않는다).
 #     저장소 웹훅(Jenkins githubPush)은 깨운다.
 name: release
@@ -28,6 +28,7 @@ jobs:
     uses: ./.github/workflows/pr-check.yml
     permissions:
       contents: read
+      issues: read  # pr-check 의 lint 잡이 요구한다 — 재사용 워크플로 잡 권한은 부른 쪽보다 넓을 수 없다(#522)
 
   image:
     uses: ./.github/workflows/image.yml

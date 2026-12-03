@@ -29,8 +29,8 @@ test.describe('Document Label', () => {
     tenant = ctx.tenant
   })
 
-  // ── Tracer Bullet: 파일 선택 시 레이블이 파일명으로 미리 채워진다 ─────────────
-  test('파일 선택 시 Document Label 입력이 파일명으로 미리 채워진다', async ({ page }) => {
+  // ── 키보드: 「문서 올리기」 → 파일을 고르면 이름 칸 없이 파일 이름으로 바로 올라간다(#609) ─────────────
+  test('키보드로 파일을 고르면 파일 이름으로 바로 올라가고 초점이 「문서 올리기」로 돌아온다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
 
     // 키보드 진입(#396): 버튼에 초점을 두고 Enter 로 파일 고르기 창을 연다
@@ -38,24 +38,21 @@ test.describe('Document Label', () => {
     // Enter 와 나란히 걸면 가로채기가 켜지기 전에 파일 창이 열려 사건이 오지 않는다 — 앞선 동작들의 왕복이 구독을 먼저 끝낸다.
     const chooserOpened = page.waitForEvent('filechooser')
     await page.locator('a:has-text("문서")').click()
-    const uploadButton = page.getByRole('button', { name: /문서 업로드/ })
+    const uploadButton = page.getByRole('button', { name: /문서 올리기/ })
     await uploadButton.focus()
     await expect(uploadButton).toBeFocused()
     await page.keyboard.press('Enter')
     const chooser = await chooserOpened
-    await chooser.setFiles({
-      name: 'ZX900PRO-manual.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('The unit offers ten assignable footswitches.'),
-    })
+    const name = `ZX900PRO-manual-${Date.now()}.txt`
+    await chooser.setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('The unit offers ten assignable footswitches.') })
 
-    const labelInput = page.getByRole('textbox', { name: /문서 레이블/ })
-    await expect(labelInput).toBeVisible({ timeout: 5000 })
-    await expect(labelInput).toHaveValue('ZX900PRO-manual.txt')
+    await expect(page.locator('tr', { has: page.locator(`text=${name}`) })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('textbox', { name: /문서 이름/ })).toHaveCount(0)
+    await expect(uploadButton).toBeFocused()
   })
 
-  // ── 모달에서 레이블을 바꿔 업로드하면 그 레이블로 문서가 생성된다 ───────────────
-  test('모달에서 입력한 레이블이 업로드된 문서의 이름이 된다', async ({ page }) => {
+  // ── 올린 문서의 이름은 파일 이름이고, 바꾸기는 목록에서 한다 ───────────────
+  test('파일을 고르면 파일 이름의 문서가 바로 생긴다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
 
     const ts = Date.now()
@@ -65,15 +62,7 @@ test.describe('Document Label', () => {
       buffer: Buffer.from('FCB1010 power supply requires 9V DC adapter.'),
     })
 
-    const labelInput = page.locator('[data-testid="upload-label-input"]')
-    await expect(labelInput).toBeVisible({ timeout: 5000 })
-    await labelInput.fill(`FCB1010-${ts}`)
-    await page.locator('[data-testid="upload-confirm"]').click()
-
-    const docRow = page.locator('tr', { has: page.locator(`text=FCB1010-${ts}`) })
-    await expect(docRow).toBeVisible({ timeout: 10000 })
-    // 파일명이 아닌 레이블이 표시된다
-    await expect(page.locator(`text=rawfile-${ts}.txt`)).toHaveCount(0)
+    await expect(page.locator('tr', { has: page.locator(`text=rawfile-${ts}.txt`) })).toBeVisible({ timeout: 10000 })
   })
 
   // ── 목록에서 레이블을 수정하면 새 이름으로 갱신된다 ───────────────────────────
@@ -100,7 +89,7 @@ test.describe('Document Label', () => {
     await loginAsTenantAgent(page, tenant)
     const docRow = page.locator('tr', { has: page.locator(`text=editme-${ts}.txt`) })
     await expect(docRow).toBeVisible({ timeout: 10000 })
-    await expect(docRow.getByText('사용 가능', { exact: true })).toBeVisible()
+    await expect(docRow.getByText('검색 가능', { exact: true })).toBeVisible()
 
     await docRow.locator('[data-testid="edit-label"]').click()
     // 편집 모드에서는 셀의 파일명 텍스트가 input으로 대체되므로 페이지 레벨로 찾는다
@@ -110,6 +99,6 @@ test.describe('Document Label', () => {
     await editInput.fill(`ZX900PRO-${ts}`)
     await page.locator('[data-testid="save-label"]').click()
 
-    await expect(page.locator(`text=ZX900PRO-${ts}`)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('tr', { has: page.locator(`text=ZX900PRO-${ts}`) })).toBeVisible({ timeout: 10000 })
   })
 })

@@ -7,7 +7,9 @@
 # 단계(⑤는 ②~④와 나란히): ① 고정 대기 lint·deploy.sh 시험(가짜 docker) ② 백엔드 pytest(db·redis·fake-llm) ③ admin·widget vitest + typecheck
 #       ④ OpenAPI·orval 생성물 드리프트 ⑤ nginx 계약 시험 ⑥ e2e(Playwright)
 # - compose 프로젝트 이름을 이 실행만의 것(flow-check-…)으로 덮어 dev·로컬 시험 스택, 다른 검사와 겹치지 않는다.
-#   끝나면 그 프로젝트의 컨테이너·볼륨·구운 이미지를 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
+#   끝나면(성공·실패·Ctrl-C 모두, trap EXIT) 그 프로젝트의 컨테이너·볼륨을 `down -v` 로 지운다(빌드 캐시는 남아 다음 실행이 빠르다).
+# - 구운 이미지는 실행마다 바뀌는 프로젝트 이름이 아니라 고정 이름(docker-compose.ci.yml, FLOW_CHECK_IMG)이다(#521) — 다음 실행이 덮어쓰니
+#   같은 이름 이미지가 쌓이지 않는다. 단계마다 필요한 이미지만 굽는다(백엔드: test·fake-llm / OpenAPI: test / e2e: fake-llm·api-e2e·admin-e2e·widget-e2e·e2e).
 # - 소스는 bind mount 하지 않고 이미지에 굽거나(tar로) 컨테이너에 넣는다.
 # - sandcorp-authkit 은 공개 sandcorp-auth 에서 git+https 로 받는다(ssh 전달 불필요, #320).
 set -euo pipefail
@@ -16,33 +18,45 @@ cd "$(dirname "$0")/../.."
 run_id="flow-check-$(date +%s)-$$"
 only=" ${CHECK_ONLY:-lint backend vitest openapi nginx e2e} "
 want() { case "$only" in *" $1 "*) return 0 ;; esac; return 1; }
-# e2e backend 이미지(api-e2e 가 굽고 worker·events 가 같이 쓴다, #332)는 이름이 붙어 down --rmi local 이 안 지운다 — 실행마다 이름을 주고 cleanup 에서 지운다
-export E2E_BACKEND_IMAGE="$run_id-backend-e2e:local"
-T=(docker compose -p "$run_id" -f docker-compose.test.yml)
+# 이미지 이름: 체크아웃마다 하나(워크트리끼리 같은 태그를 덮지 않게) — Actions 는 FLOW_CHECK_IMG 를 직접 준다
+export FLOW_CHECK_IMG="${FLOW_CHECK_IMG:-flow-check-$(pwd -P | cksum | cut -d' ' -f1)}"
+# e2e backend 이미지(api-e2e 가 굽고 worker·events 가 같이 쓴다, #332)
+export E2E_BACKEND_IMAGE="$FLOW_CHECK_IMG-backend-e2e:ci"
+T=(docker compose -p "$run_id" -f docker-compose.test.yml -f docker-compose.ci.yml)
 started="$(date +%s)"
 lap() { echo "== $1 끝: $(( $(date +%s) - t0 ))초"; }
+# FLOW_IMAGES_PREBUILT=1(Actions: 앞 단계의 bake 가 같은 compose 파일·같은 고정 이름으로 이미 구웠다)이면 다시 빌드하지 않는다
+build() { [ -n "${FLOW_IMAGES_PREBUILT:-}" ] || "${T[@]}" build "$@"; }
 
 cleanup() {
   if [ -n "${nginx_pid:-}" ]; then kill "$nginx_pid" >/dev/null 2>&1 || true; fi
   rm -f "${nginx_log:-}"
-  "${T[@]}" down -v --remove-orphans --rmi local >/dev/null 2>&1 || true
-  docker image rm "$E2E_BACKEND_IMAGE" >/dev/null 2>&1 || true
+  # -t 1: 버리는 시험 스택이라 SIGTERM 을 안 받는 컨테이너를 10초씩 기다리지 않는다(#561 — CI 에서 정리에 20초 넘게 들었다)
+  "${T[@]}" down -v --remove-orphans -t 1 >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # node 컨테이너에서 admin·widget 시험. 소스는 tar 로 넣는다(node_modules 제외).
-# admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령
+# admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령, $3 = 이미지(기본 node:20-alpine)
+# FLOW_NPM_CACHE 가 있으면(CI: setup-node 가 잠금 파일 해시 키로 저장·복원하는 ~/.npm) 그 npm 캐시를 컨테이너에 마운트해 두 번째 실행부터 내려받지 않는다(#520).
 node_run() {
+  local cache=(); [ -n "${FLOW_NPM_CACHE:-}" ] && cache=(-v "$FLOW_NPM_CACHE:/root/.npm")
   # macos(bsdtar)는 확장 속성을 ._<파일> 로 끼워 넣어 vitest 가 그것까지 시험 파일로 읽는다 — COPYFILE_DISABLE·._* 제외.
-  COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json \
-    | docker run -i --rm node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
-        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --no-audit --no-fund --loglevel=error && $2"
+  # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도(정적 html 4개 포함) 넣는다.
+  extra=(); [ "$1" = admin ] && extra=(widget/src widget/index.html widget/landing.html widget/privacy.html widget/terms.html)
+  COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
+    | docker run -i --rm ${cache[@]+"${cache[@]}"} "${3:-node:20-alpine}" sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
+        && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --prefer-offline --no-audit --no-fund --loglevel=error && $2"
 }
 
 if want lint; then
   t0="$(date +%s)"; echo "== ① 고정 대기 lint · 배포 스크립트 시험"
   bash scripts/lint-fixed-waits.sh
+  bash scripts/test-lint-fixed-waits.sh
+  bash scripts/test-shared-constants.sh
+  bash scripts/test-vite-env.sh
+  bash scripts/test-test-vite-env.sh
   if [ -e backend/tests/mcp_golden/.record ]; then  # 골든 다시 기록 표식 — 켜져 있으면 골든 단언이 쓰기만 하고 통과한다
     echo "backend/tests/mcp_golden/.record 가 있다 — 지우고 다시 돌린다" >&2; exit 1
   fi
@@ -50,7 +64,14 @@ if want lint; then
   bash scripts/test-runtime-config.sh
   bash scripts/test-compose-project.sh
   bash scripts/ci/promote_test.sh
+  bash scripts/ci/test-migrate-guard-copy.sh
+  bash scripts/ci/test-check-waiver-issues.sh
+  bash scripts/ci/check-waiver-issues.sh  # 미뤄 둔 면제가 기대는 이슈가 닫혔으면 실패(#515) — Actions 에서는 WAIVER_ISSUES=require
   bash scripts/ci/test-actions-only-pipeline.sh
+  bash scripts/ci/test-check-public-names.sh
+  bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
+  bash scripts/ci/test-check-playwright-version.sh
+  bash scripts/ci/check-playwright-version.sh  # e2e 브라우저 판 = lock 판, 공식 이미지(880MB) 안 씀(#521·#561)
   lap ①
 fi
 
@@ -71,21 +92,26 @@ fi
 
 if want backend || want openapi; then
   t0="$(date +%s)"; echo "== 시험 이미지(backend Dockerfile.test·fake-llm)"
-  "${T[@]}" build test fake-llm
+  if want backend; then build test fake-llm; else build test; fi
   lap 이미지
 fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
   lap ②
 fi
 
 if want vitest; then
   t0="$(date +%s)"; echo "== ③ admin typecheck · vitest"
-  node_run admin 'npm run typecheck && npm run test:run -- --reporter=dot'
+  # vitest 는 glibc 이미지에서 돈다(#649) — musl(alpine) 은 jsdom 처럼 할당이 많은 시험이 눈에 띄게 느리다(admin 일꾼 1: 183초 → 120초).
+  # typecheck 는 시험이 아니라 일꾼 1 인 vitest 옆의 남는 CPU 에서 겹쳐 돌린다. 출력은 끝에 모아 찍는다.
+  vt_image=node:20-bookworm-slim
+  # 중괄호로 묶는다 — 안 묶으면 `&` 가 node_run 의 앞 `&&` 사슬(tar 풀기·npm ci)까지 배경으로 보낸다. 시험·typecheck 어느 쪽이 실패해도 실패다.
+  vt_cmd='{ npm run typecheck >/tmp/tsc.log 2>&1 & tsc=$!; rc=0; npm run test:run -- --reporter=dot || rc=$?; wait $tsc || rc=$?; cat /tmp/tsc.log; exit $rc; }'
+  node_run admin "$vt_cmd" "$vt_image"
   echo "== ③ widget vitest · typecheck"
-  node_run widget 'npm run typecheck && npm run test:run -- --reporter=dot'
+  node_run widget "$vt_cmd" "$vt_image"
   lap ③
 fi
 
@@ -116,7 +142,7 @@ fi
 
 if want e2e; then
   t0="$(date +%s)"; echo "== ⑥ e2e 이미지"
-  "${T[@]}" build
+  build fake-llm api-e2e admin-e2e widget-e2e e2e
   lap '⑥ 이미지'
   t0="$(date +%s)"; echo "== ⑥ e2e(Playwright)"
   if ! "${T[@]}" run --rm e2e; then

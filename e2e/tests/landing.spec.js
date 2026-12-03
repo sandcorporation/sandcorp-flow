@@ -21,8 +21,11 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await shot(page, 'landing-light-1280')
 
   await expect(page.getByRole('link', { name: '체험해 보기' })).toHaveAttribute('href', '/try')
-  await expect(page.getByRole('link', { name: /^운영자 로그인/ })).toHaveAttribute('href', '/admin-ui/')
-  await expect(page.getByRole('link', { name: /^테넌트 로그인/ })).toHaveAttribute('href', '/admin-ui/tenant')
+  await expect(page.getByRole('link', { name: '운영자', exact: true })).toHaveAttribute('href', '/admin-ui/operator')
+  await expect(page.getByRole('link', { name: '내 조직', exact: true })).toHaveAttribute('href', '/admin-ui/tenant')
+  const fee = page.getByRole('region', { name: '요금' }) // #470·#510·#551
+  await expect(fee).toContainText('출시 때 안내')
+  await expect(fee).toContainText('200번(가입 때 한 번)')
   await expect(page.getByRole('link', { name: /도입이 궁금하면 문의/ })).toHaveAttribute('href', 'https://sandcorp.co.kr/#home-inquiry')
   // Made by Sandcorp(#288): 서버 HTML 사전 삽입분은 마운트 때 걷히고 React 푸터의 링크 하나만 남는다.
   const madeBy = page.getByRole('link', { name: 'Made by Sandcorp' })
@@ -32,14 +35,14 @@ test('랜딩: 체험 CTA·템플릿 링크·로그인 링크·문의 링크', as
   await expect(page.locator('main a[href^="mailto:"], main a[href^="tel:"]')).toHaveCount(0)
 
   // 다크 수동 전환
-  await page.getByRole('button', { name: '테마 전환' }).click()
+  await page.getByRole('button', { name: '다크 테마' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await shot(page, 'landing-dark-1280')
 })
 
 test('랜딩의 템플릿 링크가 실제 /try 화면에서 그 템플릿 편집기를 곧바로 연다(#195)', async ({ page }) => {
   await page.goto(LANDING)
-  const href = await page.getByRole('link', { name: /^쇼핑몰 고객 지원/ }).getAttribute('href')
+  const href = await page.getByRole('link', { name: /^쇼핑몰 배송·반품 상담/ }).getAttribute('href')
   expect(href).toBe('/try?template=shop')
   // 운영에서는 같은 호스트의 nginx 가 /try → /admin-ui/try 로 301 한다(계약: scripts/test-nginx-metrics.sh).
   // e2e 는 nginx 없이 Vite 라 같은 규칙(/admin-ui 접두)을 직접 붙여 연다.
@@ -50,14 +53,14 @@ test('랜딩의 템플릿 링크가 실제 /try 화면에서 그 템플릿 편�
 
 test('랜딩: 운영자 로그인 링크가 admin 의 Operator 로그인 화면으로 이어진다', async ({ page }) => {
   await page.goto(LANDING)
-  const op = await page.getByRole('link', { name: /^운영자 로그인/ }).getAttribute('href')
+  const op = await page.getByRole('link', { name: '운영자', exact: true }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${op}`)
-  await expect(page.getByRole('heading', { name: 'Operator 로그인' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '운영자 로그인' })).toBeVisible()
 })
 
-test('랜딩: 테넌트 로그인 링크가 admin 의 테넌트 로그인 경로로 이어진다', async ({ page }) => {
+test('랜딩: 내 조직 로그인 링크가 admin 의 조직 로그인 경로로 이어진다', async ({ page }) => {
   await page.goto(LANDING)
-  const tenant = await page.getByRole('link', { name: /^테넌트 로그인/ }).getAttribute('href')
+  const tenant = await page.getByRole('link', { name: '내 조직', exact: true }).getAttribute('href')
   await page.goto(`${ADMIN_URL}${tenant}`)
   await expect(page).toHaveURL(/\/admin-ui\/tenant/)
   await expect(page.locator('body')).not.toContainText('Not Found')
@@ -80,3 +83,17 @@ for (const [name, url] of [['landing', LANDING], ['terms', `${WIDGET_URL}/embed/
     await shot(page, `${name}-dark-390`)
   })
 }
+
+test('랜딩 요금: 390폭에서 ⓘ 를 눌러 시험 대화 차감 안내를 연다(#551)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(LANDING)
+  const fee = page.getByRole('region', { name: '요금' })
+  const tip = fee.getByText('시험 대화도 이 횟수에서 차감됩니다')
+  await expect(tip).toBeHidden()
+  await fee.getByLabel('무료 AI 대화 차감 안내').click()
+  await expect(tip).toBeVisible()
+  if (SHOTS) {
+    fs.mkdirSync(SHOTS, { recursive: true })
+    await fee.screenshot({ path: path.join(SHOTS, 'landing-fee-390.png') })
+  }
+})

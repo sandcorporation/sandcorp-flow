@@ -31,7 +31,7 @@ from apps.flows.schema import JSON, NODE_CONFIG_MODELS
 from apps.tenants import trial, try_claim, try_session, try_tenant
 from apps.tenants.auth import active_membership_for_token
 from apps.tenants.models import Tenant, TenantConfig, TrySession
-from apps.tenants.onboarding import client_ip
+from apps.tenants.onboarding import CLAIMABLE_COOKIE, CLAIMABLE_COOKIE_PATH, CLAIMABLE_MAX_AGE_SECONDS, client_ip
 from apps.tenants.try_session import TryRefused
 
 try_router = Router(tags=["try"], auth=None)
@@ -138,15 +138,23 @@ def try_start(request, body: TryStartIn, response: HttpResponse):
 
 
 @try_router.get("/session/", response=TrySessionOut | None)
-def try_session_get(request):
+def try_session_get(request, response: HttpResponse):
     """내 체험 세션. 쿠키가 없거나 위조·만료면 **200 null** — 「아직 없음」을 묻는 의도된 질의라 오류가 아니다(#163).
-    다른 엔드포인트는 같은 상황에 401 ``try_no_session``을 그대로 낸다(진짜 거부)."""
+    다른 엔드포인트는 같은 상황에 401 ``try_no_session``을 그대로 낸다(진짜 거부).
+
+    살아 있는 세션을 확인하면 「옮길 체험이 있다」 표지를 조직 만들기 경로에 싣는다(#598) — 세션 쿠키는 그 경로에 실리지 않는다."""
     try:
-        return _session_out(_session(request))
+        out = _session_out(_session(request))
     except TryRefused as e:
         if e.code != try_session.NO_SESSION:
             raise
+        response.delete_cookie(CLAIMABLE_COOKIE, path=CLAIMABLE_COOKIE_PATH)
         return None
+    response.set_cookie(
+        CLAIMABLE_COOKIE, "1", max_age=CLAIMABLE_MAX_AGE_SECONDS, httponly=True,
+        secure=not settings.DEBUG, samesite="Lax", path=CLAIMABLE_COOKIE_PATH,
+    )
+    return out
 
 
 # ── 사본 읽기·초안 저장(편집기와 같은 모양) ─────────────────────────────────
@@ -154,7 +162,7 @@ def try_session_get(request):
 
 @try_router.get("/flows/{flow_id}/", response=FlowDetailOut)
 def try_flow_get(request, flow_id: str):
-    return flow_detail_body(_session(request).tenant_id, flow_id)
+    return flow_detail_body(_session(request).tenant_id, flow_id, viewer=None)
 
 
 @try_router.put("/flows/{flow_id}/draft/", response=DraftOut)
@@ -199,6 +207,7 @@ def try_claim_flow(request, response: HttpResponse):
     _check_origin(request)
     claimed = try_claim.claim(request.COOKIES.get(try_session.COOKIE_NAME), _bearer_membership(request))
     response.delete_cookie(try_session.COOKIE_NAME, path=try_session.COOKIE_PATH)
+    response.delete_cookie(CLAIMABLE_COOKIE, path=CLAIMABLE_COOKIE_PATH)
     return 201, {"tenant_id": str(claimed.tenant_id), "flow_id": str(claimed.flow_id), "flow_name": claimed.flow_name}
 
 

@@ -1,5 +1,6 @@
 from typing import List, Optional
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from ninja import Router, Schema
 from django.shortcuts import get_object_or_404
 from apps.tenants.auth import member_auth
@@ -32,6 +33,8 @@ class SessionListItemOut(Schema):
     last_activity: str
     flow_id: str | None = None    # ChatSession.flow — 옛 세션은 null
     flow_name: str | None = None
+    ended_at: str | None = None    # 대화가 끝난 시각(없으면 진행 중) — 다른 상담원이 끝낸 것도 보인다
+    first_message: str = ""        # 손님의 첫 말 앞부분 — 같은 손님의 줄을 가른다
 
 
 # 콘솔 기본 작업 집합: 최근 N일 세션 + escalation/활성은 창과 무관하게 항상 포함(issue 139).
@@ -59,6 +62,8 @@ def list_sessions(request, limit: int = 50, offset: int = 0, flow_id: str | None
             "last_activity": r.last_activity.isoformat(),
             "flow_id": r.flow_id,
             "flow_name": r.flow_name,
+            "ended_at": r.ended_at.isoformat() if r.ended_at else None,
+            "first_message": r.first_message,
         }
         for r in rows[offset:offset + limit]
     ]
@@ -68,7 +73,7 @@ class TakeoverOut(Schema):
     escalation_id: str
 
 
-@session_router.post("/{session_id}/takeover", response={200: TakeoverOut, 404: DetailOut, 409: DetailOut})
+@session_router.post("/{session_id}/takeover", response={200: TakeoverOut, 404: DetailOut, 409: DetailOut, 410: DetailOut})
 def takeover_session(request, session_id: str):
     """상담원이 임의 세션의 상담을 직접 시작한다(issue 140).
 
@@ -90,8 +95,11 @@ def takeover_session(request, session_id: str):
     with transaction.atomic():
         # 잠금 순서(#382): 세션 먼저 — 수락·AI 넘김·끝내기와 직렬화된다.
         session = lock_session(session_id, tenant_id=tenant.id)
-        if session is None:
+        if session is None or session.is_test:  # 시험 한 턴 세션은 사람이 넘겨받을 상담이 아니다(#460)
             return 404, {"detail": "Not found"}
+
+        if session.ended_at is not None:
+            return 410, {"detail": "이미 끝난 대화입니다."}  # 사람이 대화를 마친 세션(#471) — 방문자가 더 보낼 수 없다
 
         active = active_escalation(session)
         mine = assignee_id(active) if active is not None else None
@@ -127,6 +135,8 @@ def takeover_session(request, session_id: str):
 
 class VisitorOut(Schema):
     visitor_id: str
+    first_seen_at: str | None = None  # 첫 방문(가장 이른 대화의 시작)
+    first_message: str = ""  # 손님의 첫 말 앞부분 — 말이 없었으면 ""
 
 
 class VisitorSessionOut(Schema):
@@ -237,7 +247,10 @@ def get_session_decision_traces(request, session_id: str):
 @memory_router.get("/", response=List[VisitorOut])
 def list_visitors(request, search: Optional[str] = None):
     tenant = request.auth.tenant
-    return [{"visitor_id": vid} for vid in services.visitor_ids(tenant.id, search)]
+    return [
+        {"visitor_id": v.visitor_id, "first_seen_at": v.first_seen_at.isoformat(), "first_message": v.first_message}
+        for v in services.visitor_summaries(tenant.id, search)
+    ]
 
 
 class MemoryOut(Schema):
@@ -286,19 +299,24 @@ def list_memories(request, visitor_id: str):
     return services.visitor_memories(request.auth.tenant.id, visitor_id)
 
 
-@memory_router.patch("/{visitor_id}/memory/{memory_id}", response={200: MemoryOut, 409: MemoryErrorOut})
+@memory_router.patch(
+    "/{visitor_id}/memory/{memory_id}", response={200: MemoryOut, 404: DetailOut, 409: MemoryErrorOut}
+)
 def update_memory(request, visitor_id: str, memory_id: str, body: MemoryIn):
     tenant = request.auth.tenant
     memory = get_object_or_404(VisitorMemory, id=memory_id, tenant_id=tenant.id, visitor_id=visitor_id)
-    memory.key = body.key
-    memory.value = body.value
     try:
         with transaction.atomic():
-            memory.save()
+            # 조회 뒤 그 사이 지워진 행을 save() 하면 UPDATE 0행 뒤 INSERT 로 되살아난다 — 조건부 UPDATE 로 0행이면 404(#456).
+            changed = VisitorMemory.objects.filter(
+                id=memory_id, tenant_id=tenant.id, visitor_id=visitor_id
+            ).update(key=body.key, value=body.value, updated_at=timezone.now())
     except IntegrityError:
         # (tenant, visitor, key) 유일 제약 — 다른 행이 이미 그 key 를 쓴다.
         return 409, {"detail": "같은 key의 Memory가 이미 있습니다.", "code": "memory_key_exists"}
-    return {"id": str(memory.id), "key": memory.key, "value": memory.value}
+    if not changed:
+        return 404, {"detail": "Not found"}
+    return {"id": str(memory.id), "key": body.key, "value": body.value}
 
 
 @memory_router.delete("/{visitor_id}/memory/{memory_id}", response={204: None, 404: DetailOut})

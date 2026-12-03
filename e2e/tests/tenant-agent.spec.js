@@ -10,7 +10,7 @@ test.describe('고객 Admin 플로우', () => {
   let tenant
 
   test.beforeAll(async () => {
-    tenant = await provisionTenant(`E2E Tenant ${Date.now()}`)
+    tenant = await provisionTenant(`E2E 조직 ${Date.now()}`)
   })
 
   test('로그인 화면은 비밀번호 대신 sandcorp 로그인 버튼을 보여 주고 누르면 인증 서버로 보낸다', async ({ page }) => {
@@ -43,7 +43,7 @@ test.describe('고객 Admin 플로우', () => {
     const promptInput = page.locator('[data-testid="system-prompt-input"]')
     await expect(promptInput).toBeVisible()
 
-    // "Slug 저장" 버튼과 모호하지 않게 exact 셀렉터 사용
+    // "공개 주소 저장" 버튼과 모호하지 않게 exact 셀렉터 사용
     await promptInput.fill('E2E 테스트용 프롬프트입니다.')
     await page.getByRole('button', { name: '저장', exact: true }).click()
 

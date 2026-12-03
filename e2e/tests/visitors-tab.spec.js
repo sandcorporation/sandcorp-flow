@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -12,7 +12,7 @@ async function setup() {
   const agentToken = tenant.token
 
   // 공개 슬러그 설정 — 방문자는 slug로 챗 스트림에 연결한다(ADR-0011, embed_token 폐지)
-  const slug = `vis-e2e-${Date.now()}`
+  const slug = uniqueSlug('vis-e2e')
   await api.patch('/api/tenant/slug/', {
     headers: { Authorization: `Bearer ${agentToken}` },
     data: { slug },
@@ -46,7 +46,7 @@ async function createVisitorSession(api, slug, visitorId, messages = []) {
   return sessionId
 }
 
-test.describe('Visitors 탭', () => {
+test.describe('방문자 탭', () => {
   let tenant, agentToken, slug
 
   test.beforeAll(async () => {
@@ -57,21 +57,21 @@ test.describe('Visitors 탭', () => {
   })
 
   // ── Tracer Bullet ───────────────────────────────────────────────────────
-  test('Visitors 탭이 탭 목록에 표시된다', async ({ page }) => {
+  test('방문자 탭이 탭 목록에 표시된다', async ({ page }) => {
     await loginAsTenantAgent(page, tenant)
-    await expect(page.locator('a:has-text("Visitors")')).toBeVisible()
+    await expect(page.locator('a:has-text("손님")')).toBeVisible()
   })
 
   // ── 방문자 목록 ────────────────────────────────────────────────────────
-  test('Visitors 탭 클릭 시 방문자 목록이 자동 로드된다', async ({ page }) => {
+  test('방문자 탭 클릭 시 방문자 목록이 자동 로드된다', async ({ page }) => {
     const api = await request.newContext({ baseURL: API_URL })
     await createVisitorSession(api, slug, `v-e2e-list-${Date.now()}`)
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
-    // visitor_id 검색 입력 placeholder가 표시되면 VisitorsTab이 렌더됨
-    await expect(page.locator('input[placeholder*="visitor_id 검색"]')).toBeVisible({ timeout: 3000 })
+    await page.click('a:has-text("손님")')
+    // ID 검색 입력 placeholder가 표시되면 VisitorsTab이 렌더됨
+    await expect(page.locator('input[placeholder*="ID 검색"]')).toBeVisible({ timeout: 3000 })
   })
 
   test('방문자를 검색하면 해당 visitor_id만 표시된다', async ({ page }) => {
@@ -82,10 +82,10 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("손님")')
     // 초기 로드 완료 대기 (banana도 보여야 함)
     await expect(page.locator(`text=v-search-banana-${ts}`)).toBeVisible({ timeout: 5000 })
-    await page.fill('input[placeholder*="visitor_id 검색"]', 'apple')
+    await page.fill('input[placeholder*="ID 검색"]', 'apple')
     await page.keyboard.press('Enter')
 
     await expect(page.locator(`text=v-search-apple-${ts}`)).toBeVisible({ timeout: 3000 })
@@ -101,10 +101,10 @@ test.describe('Visitors 탭', () => {
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("손님")')
     await page.locator(`text=${visitorId}`).first().click()
 
-    await expect(page.locator('text=세션 목록')).toBeVisible({ timeout: 3000 })
+    await expect(page.getByRole('heading', { name: '대화', exact: true })).toBeVisible({ timeout: 3000 })
   })
 
   // ── 세션 상세 — 대화 내역 ─────────────────────────────────────────────
@@ -112,16 +112,16 @@ test.describe('Visitors 탭', () => {
     const ts = Date.now()
     const visitorId = `v-msg-detail-${ts}`
     const api = await request.newContext({ baseURL: API_URL })
-    const sessionId = await createVisitorSession(api, slug, visitorId, [
+    await createVisitorSession(api, slug, visitorId, [
       `E2E 테스트 메시지 ${ts}`,
     ])
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("손님")')
     await page.locator(`text=${visitorId}`).first().click()
-    // 세션 카드 클릭
-    await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
+    // 대화 카드 클릭
+    await page.locator('button:has([data-testid="flow-name"])').first().click()
 
     await expect(page.locator('button:has-text("대화 내역")')).toBeVisible({ timeout: 3000 })
     await expect(page.locator(`text=E2E 테스트 메시지 ${ts}`)).toBeVisible({ timeout: 3000 })
@@ -131,31 +131,31 @@ test.describe('Visitors 탭', () => {
     const ts = Date.now()
     const visitorId = `v-back-btn-${ts}`
     const api = await request.newContext({ baseURL: API_URL })
-    const sessionId = await createVisitorSession(api, slug, visitorId)
+    await createVisitorSession(api, slug, visitorId)
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("손님")')
     await page.locator(`text=${visitorId}`).first().click()
-    await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
+    await page.locator('button:has([data-testid="flow-name"])').first().click()
     await page.click('button:has-text("← 뒤로")')
 
-    await expect(page.locator('text=세션 목록')).toBeVisible({ timeout: 3000 })
+    await expect(page.getByRole('heading', { name: '대화', exact: true })).toBeVisible({ timeout: 3000 })
   })
 
-  // ── Checkpoint ─────────────────────────────────────────────────────────
-  test('Checkpoint 탭에서 AI 미호출 세션은 안내 문구가 표시된다', async ({ page }) => {
+  // ── 실행 기록 ─────────────────────────────────────────────────────────
+  test('실행 기록 탭에서 AI 미호출 세션은 안내 문구가 표시된다', async ({ page }) => {
     const ts = Date.now()
     const visitorId = `v-no-checkpoint-${ts}`
     const api = await request.newContext({ baseURL: API_URL })
-    const sessionId = await createVisitorSession(api, slug, visitorId)
+    await createVisitorSession(api, slug, visitorId)
     await api.dispose()
 
     await loginAsTenantAgent(page, tenant)
-    await page.click('a:has-text("Visitors")')
+    await page.click('a:has-text("손님")')
     await page.locator(`text=${visitorId}`).first().click()
-    await page.locator(`text=${sessionId.slice(0, 8)}`).first().click()
-    await page.click('button:has-text("Checkpoint")')
+    await page.locator('button:has([data-testid="flow-name"])').first().click()
+    await page.click('button:has-text("실행 기록")')
 
     await expect(page.locator('text=AI 호출 내역이 없습니다')).toBeVisible({ timeout: 3000 })
   })

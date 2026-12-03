@@ -23,17 +23,26 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.core.db_errors import violated_constraint
+from apps.flows.expr import ExprError, compile_when
 from apps.flows.models import DeployRequest, Flow, FlowDraft, FlowVersion
 from apps.tenants.models import Tenant
+from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
 from apps.flows.schema import DEFAULT_HANDLE, JSON, FlowError, NodeKind, validate_flow
 
 if TYPE_CHECKING:
     from apps.chat.models import ChatSession
     from apps.flows.node_events import NodeEventSink
+    from apps.tenants.trial import Admission
 
 type JSONObject = dict[str, JSON]
 
 EMPTY_GRAPH: JSONObject = {"nodes": [], "edges": []}
+# 새 흐름의 처음 그래프(#492) — 시작 단계 하나라 만들자마자 검증 오류가 뜨지 않는다.
+NEW_FLOW_GRAPH: JSONObject = {
+    "nodes": [{"id": "start", "kind": "start", "code": "N-01", "name": "시작", "position": {"x": 0, "y": 0}, "config": {}}],
+    "edges": [],
+}
 
 
 # ── 오류 ─────────────────────────────────────────────────────────────────────
@@ -94,7 +103,7 @@ def _refuse_try_deploy(tenant_id: uuid.UUID) -> None:
     try:
         try_tenant.ensure_allowed(tenant_id, "deploy")
     except try_tenant.TryRestricted as exc:
-        raise TryDeployRefused("체험 흐름은 배포할 수 없습니다. 가입한 뒤 내 테넌트에서 배포하세요.") from exc
+        raise TryDeployRefused("체험 흐름은 배포할 수 없습니다. 가입한 뒤 내 조직에서 배포하세요.") from exc
 
 
 class ApprovalRequired(FlowServiceError):
@@ -138,7 +147,7 @@ def get_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     try:
         return Flow.objects.for_tenant(tenant_id).active().select_related("deployed_version", "tenant").get(pk=flow_id)
     except (Flow.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:  # UUID가 아닌 문자열
-        raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.") from exc
+        raise FlowNotFound("흐름을 찾을 수 없습니다.") from exc
 
 
 def _draft_graph(flow: Flow) -> JSON:
@@ -166,15 +175,17 @@ def get_version(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, number: int) -> 
 
 
 def create_flow(tenant_id: uuid.UUID, name: str, graph: JSON | None = None) -> Flow:
-    """빈(또는 주어진) 초안으로 흐름을 만든다. 배포 중 버전은 없고 공개 흐름도 아니다."""
+    """시작 단계 하나가 든(또는 주어진) 초안으로 흐름을 만든다. 배포 중 버전은 없고 공개 흐름도 아니다."""
     name = name.strip()
     if not name:
         raise FlowServiceError("흐름 이름이 비었습니다.", code="invalid_name")
     try:
         with transaction.atomic():
             flow = Flow.objects.create(tenant_id=tenant_id, name=name)
-            FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(EMPTY_GRAPH))
+            FlowDraft.objects.create(flow=flow, graph=graph if graph is not None else copy.deepcopy(NEW_FLOW_GRAPH))
     except IntegrityError as exc:
+        if violated_constraint(exc) != "flow_unique_name_per_tenant":
+            raise  # 이름 유일 제약이 아닌 위반은 「이름 중복」이 아니다(#459)
         raise FlowServiceError(f"이름이 '{name}'인 흐름이 이미 있습니다.", code="duplicate_name") from exc
     return flow
 
@@ -203,7 +214,7 @@ def archive_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     with transaction.atomic():
         flow = Flow.objects.select_for_update().get(pk=pk)
         if flow.archived_at is not None:  # 잠금을 기다리는 사이 다른 호출이 먼저 보관했다
-            raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.")
+            raise FlowNotFound("흐름을 찾을 수 없습니다.")
         if flow.is_public:
             raise FlowInUse(
                 f"'{flow.name}'은(는) 위젯이 쓰고 있는 흐름이라 보관할 수 없습니다. 먼저 다른 흐름을 배포해 위젯이 그 흐름으로 돌게 하세요."
@@ -228,7 +239,7 @@ def _locked_deployable_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, *, w
     Tenant.objects.select_for_update().get(pk=tenant_id)
     flow = Flow.objects.select_for_update().get(pk=pk)
     if flow.archived_at is not None:  # 잠금을 기다리는 사이 보관됐다
-        raise FlowNotFound(f"흐름 '{flow_id}'이 이 테넌트에 없습니다.")
+        raise FlowNotFound("흐름을 찾을 수 없습니다.")
     if flow.deployed_version_id is None:
         raise NotEmbeddable(f"'{flow.name}'은(는) 아직 배포한 버전이 없어 {what} 수 없습니다. 먼저 배포하세요.")
     return flow
@@ -302,12 +313,30 @@ def set_default_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     return flow
 
 
+def adopt_first_flow_as_default(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
+    """그 조직의 첫 흐름이면 배포 전이어도 기본 흐름(``is_public``)으로 삼는다(#534). 이미 기본 흐름이 있으면 바꾸지 않는다.
+
+    ``set_default_flow`` 와 같이 테넌트 행을 잠그고 임베드 정책 캐시를 비운다 — 직접 update 로 우회하지 않는다.
+    배포 전이면 공개 주소는 「아직 준비 중」으로 닫힌다(#463).
+    """
+    with transaction.atomic():
+        pk = get_flow(tenant_id, flow_id).pk
+        Tenant.objects.select_for_update().get(pk=tenant_id)
+        flow = Flow.objects.select_for_update().get(pk=pk)
+        others = Flow.objects.for_tenant(tenant_id).filter(archived_at__isnull=True).exclude(pk=pk)
+        if flow.archived_at is None and not flow.is_public and not others.exists():
+            flow.is_public = True
+            flow.save(update_fields=["is_public", "updated_at"])
+    _forget_embed_policy(tenant_id)
+    return flow
+
+
 def get_archived_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
     """보관된 흐름 하나. 없거나 보관 상태가 아니면 ``FlowNotFound``."""
     try:
         return Flow.objects.for_tenant(tenant_id).filter(archived_at__isnull=False).select_related("deployed_version", "tenant").get(pk=flow_id)
     except (Flow.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:
-        raise FlowNotFound(f"보관된 흐름 '{flow_id}'이 이 테넌트에 없습니다.") from exc
+        raise FlowNotFound("보관된 흐름을 찾을 수 없습니다.") from exc
 
 
 def restore_flow(tenant_id: uuid.UUID, flow_id: uuid.UUID | str) -> Flow:
@@ -434,17 +463,17 @@ def apply_ops(graph: JSON, ops: list[UpsertNode | DeleteNode | Connect | Disconn
                     existing.update(fields)
                     continue
                 if op.kind is None or op.code is None:
-                    raise PatchError(index, f"새 노드 '{op.id}'에는 kind와 code가 필요합니다.")
+                    raise PatchError(index, f"새 단계 '{op.id}'에는 kind와 code가 필요합니다.")
                 nodes.append({"id": op.id, "name": "", "position": {"x": 0, "y": 0}, "config": {}, **fields})
             case DeleteNode():
                 if op.id not in ids:
-                    raise PatchError(index, f"노드 '{op.id}'가 없습니다.")
+                    raise PatchError(index, f"단계 '{op.id}'가 없습니다.")
                 nodes = [n for n in nodes if n.get("id") != op.id]
                 edges = [e for e in edges if e.get("from") != op.id and e.get("to") != op.id]
             case Connect():
                 for end in (op.source, op.target):
                     if end not in ids:
-                        raise PatchError(index, f"노드 '{end}'가 없습니다. 먼저 upsert_node로 만드세요.")
+                        raise PatchError(index, f"단계 '{end}'가 없습니다. 먼저 upsert_node로 만드세요.")
                 edges = [e for e in edges if not (e.get("from") == op.source and _edge_handle(e) == op.handle)]
                 edge: JSONObject = {"from": op.source, "to": op.target}
                 if op.handle != DEFAULT_HANDLE:
@@ -519,7 +548,7 @@ def unsupported_node_errors(graph: JSON) -> list[FlowError]:
             errors.append(FlowError(
                 node_id if isinstance(node_id, str) else None,
                 "no_handler",
-                f"실행기에 아직 '{kind}' 노드 핸들러가 없습니다(배포·시험 불가).",
+                f"실행기에 아직 '{kind}' 단계 핸들러가 없습니다(배포·시험 불가).",
             ))
     return errors
 
@@ -572,11 +601,12 @@ def _apply_deploy(tenant_id: uuid.UUID, flow_id: uuid.UUID | str, number: int) -
     version = get_version(tenant_id, flow_id, number)
     errors = unsupported_node_errors(version.graph)
     if errors:
-        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 노드가 있어 배포할 수 없습니다.", errors)
+        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 단계가 있어 배포할 수 없습니다.", errors)
     with transaction.atomic():
         flow = Flow.objects.select_for_update().get(pk=version.flow_id)
         flow.deployed_version = version
-        flow.save(update_fields=["deployed_version", "updated_at"])
+        flow.carried_test_turns = 0  # 체험에서 옮겨 온 시험 차례는 첫 배포까지만 센다(#601)
+        flow.save(update_fields=["deployed_version", "carried_test_turns", "updated_at"])
     return flow
 
 
@@ -609,16 +639,25 @@ def submit_deploy(
     _refuse_try_deploy(tenant_id)  # 배포 요청(승인 대기)도 만들지 않는다
     flow = get_flow(tenant_id, flow_id)
     if not deploy_requires_approval(flow):
-        return DeployOutcome(_apply_deploy(tenant_id, flow_id, number))
+        with transaction.atomic():
+            deployed = _apply_deploy(tenant_id, flow_id, number)
+            # 승인 필요를 끈 뒤 곧바로 배포하면 남은 대기 요청은 대체된다 — 「승인 대기」가 영영 남지 않게(#627).
+            DeployRequest.objects.filter(flow=deployed, status=DeployRequest.PENDING).update(status=DeployRequest.SUPERSEDED)
+        return DeployOutcome(deployed)
     version = get_version(tenant_id, flow_id, number)
     errors = unsupported_node_errors(version.graph)
     if errors:
-        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 노드가 있어 배포를 요청할 수 없습니다.", errors)
+        raise FlowInvalid(f"버전 {number}에 실행기가 아직 돌릴 수 없는 단계가 있어 배포를 요청할 수 없습니다.", errors)
     with transaction.atomic():
         Flow.objects.select_for_update().only("id").get(pk=flow.pk)
         DeployRequest.objects.filter(flow=flow, status=DeployRequest.PENDING).update(status=DeployRequest.SUPERSEDED)
         request = DeployRequest.objects.create(flow=flow, version=version, requested_by_id=requested_by_id)
     return DeployOutcome(flow, request)
+
+
+def approver_shortage(request: DeployRequest, admin_user_ids: frozenset[uuid.UUID]) -> bool:
+    """대기 요청을 승인할 사람이 없다 — 활성 관리자에서 요청자를 빼면 아무도 남지 않는다(#627, ``self_approval``)."""
+    return request.status == DeployRequest.PENDING and not admin_user_ids - {request.requested_by_id}
 
 
 def list_deploy_requests(tenant_id: uuid.UUID, status: str | None = None) -> list[DeployRequest]:
@@ -632,7 +671,7 @@ def _get_request(tenant_id: uuid.UUID, request_id: uuid.UUID | str) -> DeployReq
     try:
         return DeployRequest.objects.for_tenant(tenant_id).select_related("flow", "version").get(pk=request_id)
     except (DeployRequest.DoesNotExist, DjangoValidationError, ValueError, TypeError) as exc:
-        raise FlowServiceError(f"배포 요청 '{request_id}'이 이 테넌트에 없습니다.", code="request_not_found") from exc
+        raise FlowServiceError("배포 요청을 찾을 수 없습니다.", code="request_not_found") from exc
 
 
 def get_pending_deploy_request(tenant_id: uuid.UUID, request_id: uuid.UUID | str) -> DeployRequest:
@@ -655,13 +694,17 @@ def _decide(
     note = (note or "").strip()
     if len(note) > VERSION_NOTE_MAX:
         raise FlowServiceError(f"결정 메모는 {VERSION_NOTE_MAX}자 이내여야 합니다.", code="note_too_long")
+    found = _get_request(tenant_id, request_id)
     with transaction.atomic():
-        request = DeployRequest.objects.select_for_update().get(pk=_get_request(tenant_id, request_id).pk)
+        # 잠금 순서는 흐름 → 요청(#457) — 새 요청·보관(submit_deploy·archive_flow)과 같다. 요청 → 흐름 순으로 잠그면
+        # 승인(_apply_deploy 가 흐름을 잠금)과 겹칠 때 서로를 기다려 교착한다.
+        Flow.objects.select_for_update().only("id").get(pk=found.flow_id)
+        request = DeployRequest.objects.select_for_update().get(pk=found.pk)
         if request.status != DeployRequest.PENDING:
             raise FlowServiceError("이미 처리됐거나 새 요청으로 대체된 배포 요청입니다.", code="request_not_pending")
         if status == DeployRequest.APPROVED:
             if decided_by_id is not None and decided_by_id == request.requested_by_id:
-                raise FlowServiceError("자기가 올린 배포 요청은 승인할 수 없습니다. 다른 Admin이 승인해야 합니다.", code="self_approval")
+                raise FlowServiceError("자기가 올린 배포 요청은 승인할 수 없습니다. 다른 관리자가 승인해야 합니다.", code="self_approval")
             _apply_deploy(tenant_id, request.flow_id, request.version.number)  # 실패(FlowInvalid)면 요청은 대기로 남는다
         request.status = status
         request.decided_by_id = decided_by_id
@@ -711,13 +754,13 @@ class TestTurnResult:
 
 
 TEST_VISITOR_PREFIX = "flow-test:"
-TRIAL_EXHAUSTED_NOTE = "체험 턴이 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. LLM Provider를 넣거나 체험 한도를 확인하세요."
+TRIAL_EXHAUSTED_NOTE = "체험 대화가 남지 않았거나 플랫폼 키가 없어 LLM 없이 멈췄습니다. AI 모델 공급자를 넣거나 체험 한도를 확인하세요."
 
 
 def _prepare_test_turn(
     tenant_id: uuid.UUID, flow_id: uuid.UUID | str, message: str, session_id: uuid.UUID | str | None
-) -> tuple[JSON, list[FlowError], ChatSession | None, bool]:
-    """(초안, 막는 오류, 시험 세션, 체험 턴 허락) — 오류가 있으면 세션을 만들지 않는다."""
+) -> tuple[JSON, list[FlowError], ChatSession | None, Admission | None]:
+    """(초안, 막는 오류, 시험 세션, 체험 턴 허락·차감 영수증) — 오류가 있으면 세션을 만들지 않는다."""
     from apps.chat.models import ChatMessage, ChatSession
     from apps.tenants import trial
     from apps.tenants.models import TenantConfig
@@ -726,7 +769,7 @@ def _prepare_test_turn(
     graph = _draft_graph(flow)
     errors = validate_for_tenant(tenant_id, graph) or unsupported_node_errors(graph)
     if errors:
-        return graph, errors, None, False
+        return graph, errors, None, None
 
     if session_id is None:
         session = ChatSession.objects.create(
@@ -739,7 +782,7 @@ def _prepare_test_turn(
             raise FlowServiceError(f"시험 세션 '{session_id}'이 없습니다.", code="session_not_found") from exc
     ChatMessage.objects.create(session=session, role=ChatMessage.ROLE_USER, content=message)
     config = TenantConfig.objects.get(tenant_id=tenant_id)
-    return graph, [], session, trial.admit_turn(config)
+    return graph, [], session, trial.charge_turn(config)
 
 
 @dataclass(frozen=True)
@@ -750,6 +793,8 @@ class PreparedTestTurn:
     session: ChatSession
     graph: JSON
     message: str
+    charged: bool = False  # 시작 때 무료 몫에서 실제로 뺐다 — 환불은 지금 설정이 아니라 이 값을 본다(#628)
+    refunded: list[bool] = field(default_factory=list, compare=False)  # 체험 턴을 돌려줬으면 [True] — 두 번 돌려주지 않는다(#599)
 
 
 async def begin_test_turn(
@@ -761,12 +806,12 @@ async def begin_test_turn(
     """
     from asgiref.sync import sync_to_async
 
-    graph, errors, session, admitted = await sync_to_async(_prepare_test_turn)(tenant_id, flow_id, message, session_id)
-    if session is None:
+    graph, errors, session, admission = await sync_to_async(_prepare_test_turn)(tenant_id, flow_id, message, session_id)
+    if session is None or admission is None:
         return TestTurnResult(ran=False, errors=errors, note="초안을 고친 뒤 다시 시험하세요.")
-    if not admitted:
+    if not admission.admitted:
         return TestTurnResult(ran=False, session_id=session.id, note=TRIAL_EXHAUSTED_NOTE)
-    return PreparedTestTurn(tenant_id=tenant_id, session=session, graph=graph, message=message)
+    return PreparedTestTurn(tenant_id=tenant_id, session=session, graph=graph, message=message, charged=admission.charged)
 
 
 async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEventSink | None = None) -> TestTurnResult:
@@ -777,8 +822,12 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
     from apps.flows.executor import run_flow_turn_async
     from apps.flows.trace import prepare
 
-    with node_events.sink(on_node_event):
-        state = await run_flow_turn_async(prepared.session, prepared.message, prepared.graph, dry_run=True)
+    try:
+        with node_events.sink(on_node_event):
+            state = await run_flow_turn_async(prepared.session, prepared.message, prepared.graph, dry_run=True)
+    except Exception:
+        await sync_to_async(_refund_unanswered_turn)(prepared)  # 답이 나가지 않은 턴은 체험 턴을 쓰지 않는다(#599)
+        raise
 
     # 시험 한 턴의 trace도 저장하는 판단 기록과 같은 항목 형식(가림·자름 포함)이다. 가림이 그 테넌트 비밀을 DB에서
     # 읽을 수 있어(#118) sync로 돌린다.
@@ -791,8 +840,67 @@ async def finish_test_turn(prepared: PreparedTestTurn, *, on_node_event: NodeEve
         trace=trace,
         session_id=prepared.session.id,
         handoff=handoff,
-        note="사람 넘김 노드에 닿았습니다(시험이라 실제로 넘기지 않음)." if handoff else "",
+        note=_test_turn_note(trace),
     )
+
+
+def _refund_unanswered_turn(prepared: PreparedTestTurn) -> None:
+    from apps.tenants import trial
+
+    if not prepared.charged or prepared.refunded:
+        return
+    prepared.refunded.append(True)
+    trial.refund_turn(prepared.tenant_id)
+
+
+def _classify_failed(entry: object) -> bool:
+    return (
+        isinstance(entry, dict) and entry.get("kind") == NodeKind.AI_CLASSIFY.value
+        and isinstance(entry.get("record"), dict) and bool(entry["record"].get("failed"))
+    )
+
+
+_CLASSIFY_OUTPUTS = frozenset({"label", "confidence", "fields"})
+
+
+def _decided_by_classify(condition: object) -> bool:
+    """조건의 갈래 선택이 분류 결과(실패 기본값)에 달려 있었나 — 분류 결과를 모른다고 보면 그 갈래가 정해지지 않는다.
+
+    고른 갈래의 식이 분류와 무관하게 참이면 아니다. 「그 밖」은 분류 결과에 따라 맞았을 수 있는 갈래가 하나라도 있으면 그렇다.
+    식을 읽지 못하면(옛 기록·가림) 인과를 말하지 않는다.
+    """
+    record = condition.get("record") if isinstance(condition, dict) else None
+    if not isinstance(record, dict):
+        return False
+    inputs = record.get("input")
+    scope = inputs if isinstance(inputs, dict) else {}
+    checked = [b for b in record.get("checked") or [] if isinstance(b, dict)]
+    chosen = [b for b in checked if b.get("matched")]
+    try:
+        return any(
+            compile_when(str(b.get("when"))).evaluate_without(_CLASSIFY_OUTPUTS, scope) is None for b in chosen or checked
+        )
+    except ExprError:
+        return False
+
+
+def _test_turn_note(trace: list[JSONObject]) -> str:
+    """시험 대화 안내(#532) — 사람 넘김에 닿았다고 알리고, 분류 실패는 그것이 넘김의 직접 원인일 때만 원인으로 말한다.
+
+    직접 원인 = 사람 넘김 바로 앞이 조건이고 그 앞이 실패한 분류이며, 그 조건이 **분류의 실패 기본값 때문에** 그 갈래를 골랐을 때
+    (#567). 방문자 말만 보는 갈래로 넘겼거나, 실패 → 그 밖 → AI 답변이 넘긴 경우처럼 분류 실패가 넘김과 이어지지 않으면 분류 탓이라 하지 않고 실패가 있었다는 사실만 알린다.
+    """
+    kinds = [t["kind"] for t in trace]
+    failed_anywhere = any(_classify_failed(t) for t in trace)
+    if NodeKind.HANDOFF.value not in kinds:
+        return CLASSIFY_FAILED_NOTE if failed_anywhere else ""
+    at = kinds.index(NodeKind.HANDOFF.value)
+    direct = (at >= 2 and kinds[at - 1] == NodeKind.CONDITION.value and _classify_failed(trace[at - 2])
+              and _decided_by_classify(trace[at - 1]))
+    note = "사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음)."
+    if direct:
+        return f"{note} {CLASSIFY_FAILED_HANDOFF_NOTE}"
+    return f"{note} {CLASSIFY_FAILED_NOTE}" if failed_anywhere else note
 
 
 async def run_test_turn(

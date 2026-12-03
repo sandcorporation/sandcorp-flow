@@ -1,4 +1,4 @@
-"""키트 MCP 엔진(`FLOW_MCP_ENGINE=kit`)과 flow MCP 도구를 잇는 다리(#428 F05).
+"""키트 MCP 엔진과 flow MCP 도구를 잇는 다리(#428 F05).
 
 키트가 맡는 것: 프로토콜(JSON-RPC·배치·판 협상)·인자 검증·스코프 문지기·2단계 확인 자리·오류 모양.
 flow가 맡는 것: **인증**(뷰가 토큰을 한 번 검증해 `request.flow_mcp_token`에 둔다), 멤버십·권한 비트, 2단계 확인 토큰(`apps.mcp.confirm`),
@@ -6,7 +6,7 @@ flow가 맡는 것: **인증**(뷰가 토큰을 한 번 검증해 `request.flow_
 
 - `resolve_principal` — 키트 `PRINCIPAL_RESOLVER`. 검증된 토큰을 키트 주체로 옮길 뿐 다시 검증하지 않는다. flow `User`를 읽거나 만들지 않는다
   (멤버십은 처리기가 호출마다 읽는다). 테넌트는 비워 둔다 — 키트가 주체·요청 테넌트를 대조하지 않고 통과시킨다(flow는 키트 TenantMiddleware를 안 쓴다).
-- `bridge`/`bridge_all` — flow 도구를 키트 도구로. 처리기 `_run_bridged`가 legacy `_run`과 같은 순서(멤버십 → 권한 → 2단계/처리기)를 탄다.
+- `bridge`/`bridge_all` — flow 도구를 키트 도구로. 처리기 `_run_bridged`가 멤버십 → 권한 → 2단계/처리기 순서를 탄다.
 - `FlowCallAudit` — 키트 `MCP["CALL_AUDIT"]` 자리. 키트의 호출 감사 행(CHANGE `mcp.tool.called`)을 대신해 쓰기 도구 호출을 `McpAuditEvent`로 기록한다(F07).
 """
 
@@ -106,7 +106,7 @@ def _run_bridged(tool: Tool):
             output = await (run_two_step(tool, flow_ctx, args, context.confirm_token) if tool.confirm else tool.handler(flow_ctx, args))
         except ToolError as exc:
             outcome.code = exc.code
-            raise KitError(f"{exc.code}: {exc.message}", code=exc.code) from exc
+            raise KitError(exc.message, code=exc.code) from exc  # 사람 글에는 코드 접두를 붙이지 않는다 — 코드는 structuredContent.error(#594)
         except Exception:
             outcome.code = McpAuditEvent.INTERNAL  # 키트가 로그를 남기고 internal_error 로 답한다(D15)
             raise
@@ -148,14 +148,14 @@ class _AuditHandle:
 
 
 def _stage_of(entry: kit_registry.Tool, context: KitToolContext) -> str | None:
-    """2단계 도구의 단계 — 확인 토큰을 실었는지로 정한다(검사에서 막혀도). legacy와 같다."""
+    """2단계 도구의 단계 — 확인 토큰을 실었는지로 정한다(검사에서 막혀도)."""
     if entry.confirm != "app":
         return None
     return McpAuditEvent.CONFIRM if context.confirm_token is not None else McpAuditEvent.PREVIEW
 
 
 class FlowCallAudit:
-    """키트 `CALL_AUDIT` 한 쌍 — 쓰기 도구의 호출을 flow `McpAuditEvent`로 기록한다(#208·G4). 읽기 도구는 기록하지 않는다(legacy와 같다).
+    """키트 `CALL_AUDIT` 한 쌍 — 쓰기 도구의 호출을 flow `McpAuditEvent`로 기록한다(#208·G4). 읽기 도구는 기록하지 않는다.
     키트의 호출 감사 행(CHANGE `mcp.tool.called`)은 읽기·쓰기 모두 남지 않는다. 스코프 거부의 키트 보안 기록(SECURITY)은 이것과 별개로 남는다(D10).
 
     - `begin`: 도구를 부르기 **전에** `started` 한 줄. 예외면 키트가 도구를 실행하지 않고 -32603(기록 없는 쓰기를 만들지 않는다).
@@ -169,7 +169,7 @@ class FlowCallAudit:
         if entry.confirm == "app" and context.confirm_token is not None:  # 토큰 값은 기록하지 않는다
             recorded[CONFIRM_FIELD] = "[redacted]"
         recorded = redact(recorded)  # type: ignore[assignment]  # 키트의 비밀 필드 가림(flow 쓰기 인자에는 해당 이름이 없다)
-        recorded = without_nul(recorded)  # type: ignore[assignment,arg-type]  # jsonb 는 NUL 을 못 받는다 — 키트 감사와 같이 `\\u0000` 표지로(키트 #141). legacy 길은 그대로 -32603
+        recorded = without_nul(recorded)  # type: ignore[assignment,arg-type]  # jsonb 는 NUL 을 못 받는다 — 키트 감사와 같이 `\\u0000` 표지로(키트 #141).
         tenant = arguments.get("tenant")
         event_id = audit.write_begin(entry.name, token, settings.AUTH_ISSUER, recorded)  # type: ignore[arg-type]
         return _AuditHandle(event_id, tenant, _stage_of(entry, context))

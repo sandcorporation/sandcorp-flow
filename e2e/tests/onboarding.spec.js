@@ -17,12 +17,15 @@ test.describe('온보딩 — 조직 만들기 → 조직 화면 (#41)', () => {
     await page.goto(`${ADMIN_URL}/admin-ui/tenant?onboarding=1`)
     await expect(page.getByText(/E2E 새 고객님, 아직 속한 조직이 없습니다/)).toBeVisible()
     await page.getByLabel('조직 이름').fill(orgName)
-    await expect(page.getByLabel('공개 주소')).toHaveValue(`E2E-새-조직-${suffix}`)
+    await expect(page.getByLabel('공개 주소')).toHaveValue(`e2e-sae-jojik-${suffix}`)
     await page.getByLabel('공개 주소').fill(`e2e-org-${suffix}`)
     await page.getByRole('button', { name: '조직 만들기' }).click()
 
     // 조직 화면: 상단에 새 조직 이름과 내 이름, 관리자라 팀원 탭에서 나를 관리자로 본다.
-    await expect(page).toHaveURL(/\/admin-ui\/tenant\/documents/)
+    // 만든 직후 첫 화면은 흐름 — 「조직을 만들었어요」 알림이 있고 초점은 그 화면의 제목(h1)에 있다(#544)
+    await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows/)
+    await expect(page.getByRole('status').filter({ hasText: '조직을 만들었어요' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '흐름' })).toBeFocused()
     await expect(page.getByText(orgName).first()).toBeVisible()
     await expect(page.getByText('E2E 새 고객').first()).toBeVisible()
 

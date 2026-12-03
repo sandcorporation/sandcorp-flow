@@ -1,8 +1,8 @@
-"""F07(#435) — 쓰기 도구·2단계 확인·사전 감사. 쓰기 도구의 `tools/call`이 두 엔진(`FLOW_MCP_ENGINE` legacy|kit)에서 같은 감사 행·같은 확인 규칙을 탄다.
+"""F07(#435) — 쓰기 도구·2단계 확인·사전 감사. 쓰기 도구의 `tools/call`이 같은 감사 행·같은 확인 규칙을 탄다.
 
 - 쓰기 호출은 부르기 **전에** `McpAuditEvent`를 `started`로 쓰고(실패하면 실행하지 않는다), 끝나면 결과 코드·멤버십·단계를 채운다.
-- 스코프 거부·인자 거부·도구 오류·확인 거부도 한 줄씩 남는다. 키트의 호출 감사 행(CHANGE `mcp.tool.called`)은 어느 쪽에서도 남지 않는다.
-- 스코프 거부는 kit 엔진에서 키트 보안 행(SECURITY)도 정확히 1건 더 남긴다(D10).
+- 스코프 거부·인자 거부·도구 오류·확인 거부도 한 줄씩 남는다. 키트의 호출 감사 행(CHANGE `mcp.tool.called`)은 남지 않는다.
+- 스코프 거부는 키트 보안 행(SECURITY)도 정확히 1건 더 남긴다(D10).
 외부 경계는 JWKS·시계만 대역이다. DB·확인 토큰은 실제 객체다.
 """
 
@@ -16,7 +16,6 @@ from contextlib import ExitStack
 import pytest
 from asgiref.sync import sync_to_async
 
-from apps.flows.models import Flow
 from apps.mcp import confirm
 from apps.mcp.access import TenantArgs
 from apps.mcp.models import McpAuditEvent, McpConfirmUse
@@ -24,8 +23,8 @@ from apps.mcp.registry import JSONObject, ToolContext, ToolError
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
 from authkit_fakes import FixedClock, Signer
-from kit_fakes import ENGINES, engine  # noqa: F401 — 픽스처
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     call,
     clock,
     enable_kit_testing,
@@ -119,31 +118,13 @@ def rows() -> list[McpAuditEvent]:
     return list(McpAuditEvent.objects.order_by("id"))
 
 
-def snapshot() -> list[tuple]:
-    """엔진끼리 견줄 감사 칸(시각·행 번호·`arguments` 제외 — `arguments`는 따로 견준다)."""
-    return [
-        (e.tool, e.tenant_id, e.user_id, e.token_sub, e.client_id, e.jti, e.result_code, e.confirm_stage, e.legacy_scope) for e in rows()
-    ]
-
-
-def argument_columns() -> list[dict]:
-    return [e.arguments for e in rows()]
-
-
-def kit_view(engine: str, sent: dict[str, object], filled: dict[str, object]) -> dict[str, object]:
-    """감사 `arguments` — legacy는 보낸 그대로, kit은 키트가 검사한 사본(기본값이 채워지고, 검사에 떨어지면 값이 `***`로 가려진다)."""
-    return sent if engine == "legacy" else filled
-
-
 def is_error_code(body: dict, code: str) -> bool:
-    return body["result"]["isError"] is True and tool_text(body).split(":", 1)[0] == code
+    return body["result"]["isError"] is True and body["result"]["structuredContent"]["error"] == code
 
 
 def bad_arguments(body: dict) -> bool:
-    """잘못된 인자 응답 — legacy는 도구 오류 `invalid_arguments`, 키트는 JSON-RPC -32602(D4)."""
-    if "error" in body:
-        return body["error"]["code"] == -32602
-    return is_error_code(body, "invalid_arguments")
+    """잘못된 인자 응답 — JSON-RPC -32602(D4)."""
+    return "error" in body and body["error"]["code"] == -32602
 
 
 def kit_change_rows() -> int:
@@ -153,7 +134,7 @@ def kit_change_rows() -> int:
 # ── 사전 감사 ────────────────────────────────────────────────────────────────
 
 
-def test_write_audit_started_then_ok(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_write_audit_started_then_ok(signer: Signer, seen: Seen) -> None:  # noqa: F811
     tenant_token = admin_token(signer, client_id="claude-connector", jti="jti-1")
 
     body = call(tenant_token, "test_watch_write", {"text": "hello"})
@@ -165,11 +146,11 @@ def test_write_audit_started_then_ok(engine: str, signer: Signer, seen: Seen) ->
     assert event.tenant is not None and event.tenant.slug == "acme"
     assert event.user is not None and event.user.sub == event.token_sub
     assert (event.client_id, event.jti) == ("claude-connector", "jti-1")
-    assert event.arguments == kit_view(engine, {"text": "hello"}, {"tenant": None, "text": "hello"})
+    assert event.arguments == {"tenant": None, "text": "hello"}  # 키트가 검사한 사본 — 기본값이 채워진다
     assert event.result_code == "ok" and event.confirm_stage is None
 
 
-def test_audit_begin_failure_blocks_call(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_audit_begin_failure_blocks_call(signer: Signer, seen: Seen) -> None:  # noqa: F811
     """S7 — 기록이 안 되면(칸 길이를 넘는 `client_id`로 실제 쓰기 실패를 만든다) 실행하지 않고 -32603."""
     token = admin_token(signer, client_id="c" * 300)
 
@@ -178,15 +159,15 @@ def test_audit_begin_failure_blocks_call(engine: str, signer: Signer, seen: Seen
     assert body["error"]["code"] == -32603
     assert seen.effects == []
     assert rows() == []
-    # 키트는 감사 자리 `begin`이 실패한 호출을 CHANGE 행 하나로 대신 남긴다(호출이 어디에도 안 남는 일이 없게) — legacy에는 없다.
-    assert kit_change_rows() == (1 if engine == "kit" else 0)
+    # 키트는 감사 자리 `begin`이 실패한 호출을 CHANGE 행 하나로 대신 남긴다(호출이 어디에도 안 남는 일이 없게).
+    assert kit_change_rows() == 1
 
 
 def call_raw(token: str, tool: str, arguments: dict[str, object]) -> dict:
     return post(rpc("tools/call", {"name": tool, "arguments": arguments}), token).json()
 
 
-def test_scope_denied_write_is_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_scope_denied_write_is_audited(signer: Signer, seen: Seen) -> None:  # noqa: F811
     """S7b — 스코프가 모자라 403이어도 한 줄이 남고, 어느 테넌트였는지도 남는다(`tenant` 인자로 고른 테넌트)."""
     acme = make_tenant("acme")
     beta = make_tenant("beta")
@@ -203,7 +184,7 @@ def test_scope_denied_write_is_audited(engine: str, signer: Signer, seen: Seen) 
     assert event.arguments == {"tenant": "beta", "text": "x"}
 
 
-def test_scope_denied_write_without_resolvable_tenant_has_no_tenant(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_scope_denied_write_without_resolvable_tenant_has_no_tenant(signer: Signer, seen: Seen) -> None:  # noqa: F811
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
     member_of(make_tenant("beta"), Membership.ROLE_ADMIN)  # 멤버십이 둘인데 tenant 를 안 줬다
 
@@ -213,7 +194,7 @@ def test_scope_denied_write_without_resolvable_tenant_has_no_tenant(engine: str,
     assert (event.result_code, event.tenant_id) == ("insufficient_scope", None)
 
 
-def test_invalid_args_write_is_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_invalid_args_write_is_audited(signer: Signer, seen: Seen) -> None:  # noqa: F811
     token = admin_token(signer)
 
     body = call_raw(token, "test_watch_write", {"text": 123})
@@ -221,25 +202,22 @@ def test_invalid_args_write_is_audited(engine: str, signer: Signer, seen: Seen) 
     assert bad_arguments(body)
     assert seen.effects == []
     [event] = rows()
-    assert (event.result_code, event.tenant_id, event.arguments) == ("invalid_arguments", None, kit_view(engine, {"text": 123}, {"text": "***"}))
+    assert (event.result_code, event.tenant_id, event.arguments) == ("invalid_arguments", None, {"text": "***"})  # 검사에 떨어진 호출은 값이 가려진다
 
 
-def test_tool_error_and_internal_error_are_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_tool_error_and_internal_error_are_audited(signer: Signer, seen: Seen) -> None:  # noqa: F811
     token = admin_token(signer)
 
     refused = call(token, "test_refuse_write")
     crashed = call_raw(token, "test_crash_write", {})
 
     assert is_error_code(refused, "flow_not_found")
-    if engine == "kit":  # D15 — 키트는 예상 못 한 예외를 -32603이 아니라 `internal_error` 도구 오류로 낸다
-        assert crashed["result"]["structuredContent"]["error"] == "internal_error"
-    else:
-        assert crashed["error"]["code"] == -32603
+    assert crashed["result"]["structuredContent"]["error"] == "internal_error"  # D15 — 예상 못 한 예외는 -32603이 아니라 `internal_error` 도구 오류
     assert [(e.tool, e.result_code) for e in rows()] == [("test_refuse_write", "flow_not_found"), ("test_crash_write", "internal")]
     assert "boom" not in json.dumps(crashed)
 
 
-def test_member_refused_by_permission_bit_is_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_member_refused_by_permission_bit_is_audited(signer: Signer, seen: Seen) -> None:  # noqa: F811
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_MEMBER)
 
@@ -250,7 +228,7 @@ def test_member_refused_by_permission_bit_is_audited(engine: str, signer: Signer
     assert (event.result_code, event.tenant_id) == ("admin_required", tenant.id)
 
 
-def test_read_tools_are_not_audited(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_read_tools_are_not_audited(signer: Signer, seen: Seen) -> None:  # noqa: F811
     token = admin_token(signer)
 
     for tool in ("list_tenants", "list_flows", "get_flow_schema", "list_documents", "list_sessions", "list_audit_events"):
@@ -259,7 +237,7 @@ def test_read_tools_are_not_audited(engine: str, signer: Signer, seen: Seen) -> 
     assert rows() == []
 
 
-def test_long_arguments_are_cut_to_the_cap(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_long_arguments_are_cut_to_the_cap(signer: Signer, seen: Seen) -> None:  # noqa: F811
     call(admin_token(signer), "test_watch_write", {"text": "가" * 20_000})
 
     [event] = rows()
@@ -267,17 +245,13 @@ def test_long_arguments_are_cut_to_the_cap(engine: str, signer: Signer, seen: Se
     assert len(json.dumps(event.arguments, ensure_ascii=False)) < 4200
 
 
-def test_nul_in_arguments_kit_audits_with_marker_legacy_fails_closed(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    """키트 #141 — 인자에 NUL(\\u0000)이 든 쓰기 호출. kit은 감사에 `\\u0000` 표지로 바꿔 1행을 남기고 응답은 그대로(500 아님), legacy는 쓰기 실패라 -32603(fail-closed)."""
+def test_nul_in_arguments_is_audited_with_a_marker(signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """키트 #141 — 인자에 NUL(\\u0000)이 든 쓰기 호출. 감사에 `\\u0000` 표지로 바꿔 1행을 남기고 응답은 그대로(500 아님)."""
     token = admin_token(signer)
 
     response = post(rpc("tools/call", {"name": "test_watch_write", "arguments": {"text": "a\u0000b"}}), token)
 
     body = response.json()
-    if engine == "legacy":
-        assert body["error"]["code"] == -32603
-        assert seen.effects == [] and rows() == []
-        return
     assert response.status_code == 200
     assert body["result"]["isError"] is False
     assert seen.effects == ["a\u0000b"]  # 도구는 원래 값을 받는다
@@ -295,7 +269,7 @@ def preview(token: str, arguments: dict[str, object], tool: str = "test_confirm_
     return body["result"]["structuredContent"]
 
 
-def test_confirm_flow_three_calls(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_confirm_flow_three_calls(signer: Signer, seen: Seen) -> None:  # noqa: F811
     """S8 — 미리보기 → 확정 → 같은 토큰 재사용. 부작용은 확정에서 한 번만, 감사에는 단계가 남고 토큰 값은 안 남는다."""
     token = admin_token(signer)
 
@@ -313,12 +287,12 @@ def test_confirm_flow_three_calls(engine: str, signer: Signer, seen: Seen) -> No
     events = rows()
     assert [(e.confirm_stage, e.result_code) for e in events] == [("preview", "ok"), ("confirm", "ok"), ("confirm", "confirm_token_used")]
     filled = {"tenant": None, "name": "doc-1", "count": 1}
-    assert events[0].arguments == kit_view(engine, {"name": "doc-1"}, filled)
-    assert events[1].arguments == kit_view(engine, {"name": "doc-1", "confirm_token": "[redacted]"}, {**filled, "confirm_token": "[redacted]"})
+    assert events[0].arguments == filled
+    assert events[1].arguments == {**filled, "confirm_token": "[redacted]"}
     assert issued not in str([e.arguments for e in events])
 
 
-def test_confirm_wrong_user_mismatch_used_codes(engine: str, signer: Signer, clock: FixedClock, seen: Seen) -> None:  # noqa: F811
+def test_confirm_wrong_user_mismatch_used_codes(signer: Signer, clock: FixedClock, seen: Seen) -> None:  # noqa: F811
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_ADMIN)
     member_of(tenant, Membership.ROLE_ADMIN, sub=OTHER_SUB)
@@ -349,22 +323,7 @@ def test_confirm_wrong_user_mismatch_used_codes(engine: str, signer: Signer, clo
     assert seen.effects == ["doc-1"]
 
 
-def test_token_issued_by_legacy_spent_by_kit(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    """토큰은 flow `confirm`이 발급·소비한다 — 어느 엔진이 낸 토큰이든 다른 엔진이 한 번 받고, 두 번째는 `used`."""
-    token = admin_token(signer)
-
-    for issuer, spender, name in (("legacy", "kit", "a"), ("kit", "legacy", "b")):
-        settings.FLOW_MCP_ENGINE = issuer
-        issued = preview(token, {"name": name})["confirm_token"]
-        settings.FLOW_MCP_ENGINE = spender
-        assert call(token, "test_confirm_write", {"name": name, "confirm_token": issued})["result"]["isError"] is False
-        settings.FLOW_MCP_ENGINE = issuer
-        assert is_error_code(call(token, "test_confirm_write", {"name": name, "confirm_token": issued}), "confirm_token_used")
-
-    assert seen.effects == ["a", "b"]
-
-
-def test_confirm_preview_needs_permission_and_scope(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_confirm_preview_needs_permission_and_scope(signer: Signer, seen: Seen) -> None:  # noqa: F811
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_MEMBER)
 
@@ -376,19 +335,19 @@ def test_confirm_preview_needs_permission_and_scope(engine: str, signer: Signer,
     assert [(e.confirm_stage, e.result_code) for e in rows()] == [("preview", "admin_required"), ("preview", "insufficient_scope")]
 
 
-def test_confirm_stage_with_a_non_string_token_is_still_confirm(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    """토큰 자리에 문자열이 아닌 값을 실어도 단계는 `confirm`(legacy와 같다) — 값은 가린다."""
+def test_confirm_stage_with_a_non_string_token_is_still_confirm(signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """토큰 자리에 문자열이 아닌 값을 실어도 단계는 `confirm` — 값은 가린다."""
     body = call_raw(admin_token(signer), "test_confirm_write", {"name": "d", "confirm_token": 5})
 
     assert bad_arguments(body)
     [event] = rows()
-    assert (event.confirm_stage, event.result_code, event.arguments) == ("confirm", "invalid_arguments", kit_view(engine, {"name": "d", "confirm_token": "[redacted]"}, {"name": "***", "confirm_token": "[redacted]"}))
+    assert (event.confirm_stage, event.result_code, event.arguments) == ("confirm", "invalid_arguments", {"name": "***", "confirm_token": "[redacted]"})
 
 
 # ── 실제 도구: 배포 권한(S4·S5)·자기 승인 ─────────────────────────────────────────
 
 
-def test_deploy_member_admin_required(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_deploy_member_admin_required(signer: Signer) -> None:  # noqa: F811
     """S5 — 일반 멤버는 `flow.deploy` 스코프가 있어도 `admin_required`. 한 줄이 남는다."""
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_MEMBER)
@@ -400,7 +359,7 @@ def test_deploy_member_admin_required(engine: str, signer: Signer) -> None:  # n
     assert (event.tool, event.result_code, event.tenant_id) == ("deploy_version", "admin_required", tenant.id)
 
 
-def test_deploy_wrong_scope_insufficient_scope(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_deploy_wrong_scope_insufficient_scope(signer: Signer) -> None:  # noqa: F811
     """S4 — `flow.write`만 있는 토큰은 배포 도구에서 403, 감사 행은 `insufficient_scope`."""
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_ADMIN)
@@ -414,7 +373,7 @@ def test_deploy_wrong_scope_insufficient_scope(engine: str, signer: Signer) -> N
     ]
 
 
-def test_self_approval_blocked_at_preview(engine: str, signer: Signer) -> None:  # noqa: F811
+def test_self_approval_blocked_at_preview(signer: Signer) -> None:  # noqa: F811
     from apps.flows.models import DeployRequest
 
     tenant, _, req = deploy_setup(requester="self")
@@ -423,7 +382,7 @@ def test_self_approval_blocked_at_preview(engine: str, signer: Signer) -> None: 
     preview_body = call(token, "approve_deploy_request", {"request_id": str(req.id)})
     forged = call(token, "approve_deploy_request", {"request_id": str(req.id), "confirm_token": "x"})
 
-    assert "self_approval" in tool_text(preview_body)
+    assert error_code(preview_body) == "self_approval"
     assert is_error_code(forged, "confirm_token_invalid")
     req.refresh_from_db()
     assert req.status == DeployRequest.PENDING
@@ -433,7 +392,7 @@ def test_self_approval_blocked_at_preview(engine: str, signer: Signer) -> None: 
     ]
 
 
-def test_real_two_step_write_deploys_and_audits(engine: str, signer: Signer) -> None:
+def test_real_two_step_write_deploys_and_audits(signer: Signer) -> None:
     """실제 2단계 쓰기 도구(`approve_deploy_request`)가 두 엔진에서 미리보기 → 확정으로 배포한다."""
     from apps.flows import services
 
@@ -452,9 +411,8 @@ def test_real_two_step_write_deploys_and_audits(engine: str, signer: Signer) -> 
 # ── 키트 감사 행 ─────────────────────────────────────────────────────────────
 
 
-def test_no_kit_call_audit_rows(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_no_kit_call_audit_rows(signer: Signer, seen: Seen) -> None:  # noqa: F811
     """키트 CHANGE `mcp.tool.called` 0행 — 쓰기 도구의 성공·인자 거부·도구 오류·확인 거부 모두."""
-    settings.FLOW_MCP_ENGINE = "kit"
     token = admin_token(signer)
     issued = preview(token, {"name": "d"})["confirm_token"]
 
@@ -470,8 +428,8 @@ def test_no_kit_call_audit_rows(settings, signer: Signer, seen: Seen) -> None:  
     assert not AuditEvent.objects.filter(action="mcp.tool.called").exists()
 
 
-def test_scope_denied_write_leaves_kit_security_and_flow_audit(engine: str, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    """S4·S7b — 모자란 스코프로 쓰기 도구를 부르면 flow 감사 행 정확히 1건, kit 엔진에서는 키트 SECURITY 행도 정확히 1건(legacy는 0)."""
+def test_scope_denied_write_leaves_kit_security_and_flow_audit(signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """S4·S7b — 모자란 스코프로 쓰기 도구를 부르면 flow 감사 행 정확히 1건, 키트 SECURITY 행도 정확히 1건."""
     tenant = make_tenant("acme")
     member_of(tenant, Membership.ROLE_ADMIN)
 
@@ -481,16 +439,13 @@ def test_scope_denied_write_leaves_kit_security_and_flow_audit(engine: str, sign
     [event] = rows()
     assert (event.result_code, event.tenant_id) == ("insufficient_scope", tenant.id)
     security = list(AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY))
-    if engine == "legacy":
-        assert security == []
-        return
     [row] = security
     assert row.action == "flow.write" and row.result == AuditEvent.Result.DENIED
     assert row.meta["tool"] == "test_watch_write" and row.meta["via"] == "mcp" and row.meta["outcome"] == "denied"
     assert kit_change_rows() == 0
 
 
-# ── 두 엔진의 감사 칸 ─────────────────────────────────────────────────────────
+# ── 감사 칸 ─────────────────────────────────────────────────────────
 
 
 def run_sequence(token: str, read_token: str) -> None:
@@ -509,29 +464,31 @@ def run_sequence(token: str, read_token: str) -> None:
     call(token, "list_flows")
 
 
-def test_audit_columns_equal(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    """같은 호출 순서가 두 엔진에서 모든 칸이 같은 감사 행을 남긴다(시각·행 번호 제외)."""
+def test_audit_rows_for_a_mixed_sequence(signer: Signer, seen: Seen) -> None:  # noqa: F811
+    """성공·인자 거부·도구 오류·확인 3단계·스코프 거부가 섞인 호출 순서가 호출마다 한 줄씩, 정해진 코드로 남는다."""
     token = admin_token(signer, client_id="claude-connector", jti="jti-1")
     read_token = mcp_token(signer, scope="flow.read", client_id="claude-connector", jti="jti-2")
-    snapshots: dict[str, list[tuple]] = {}
-    arguments: dict[str, list[dict]] = {}
-    for name in ENGINES:
-        settings.FLOW_MCP_ENGINE = name
-        McpAuditEvent.objects.all().delete()
-        McpConfirmUse.objects.all().delete()
-        Flow.objects.all().delete()
-        run_sequence(token, read_token)
-        snapshots[name] = snapshot()
-        arguments[name] = argument_columns()
 
-    assert len(snapshots["legacy"]) == 12
-    assert snapshots["kit"] == snapshots["legacy"]
-    # `arguments`만 다르다 — kit은 키트가 검사한 사본이라 기본값이 더 채워지고 검사에 떨어진 호출은 값이 `***`다. 보낸 키·확인 토큰 가림은 같다.
-    for sent, seen_by_kit in zip(arguments["legacy"], arguments["kit"], strict=True):
-        assert set(sent) <= set(seen_by_kit)
-        masked = all(v == "***" for k, v in seen_by_kit.items() if k != "confirm_token")
-        assert masked or all(seen_by_kit[k] == v for k, v in sent.items())
-        assert seen_by_kit.get("confirm_token") == sent.get("confirm_token")
+    run_sequence(token, read_token)
+
+    assert [(e.tool, e.result_code, e.confirm_stage) for e in rows()] == EXPECTED_SEQUENCE
+    assert {(e.client_id, e.jti) for e in rows()} <= {("claude-connector", "jti-1"), ("claude-connector", "jti-2")}
+
+
+EXPECTED_SEQUENCE: list[tuple[str, str, str | None]] = [
+    ("create_flow", "ok", None),
+    ("create_flow", "invalid_arguments", None),
+    ("archive_flow", "flow_not_found", None),
+    ("test_watch_write", "ok", None),
+    ("test_watch_write", "invalid_arguments", None),
+    ("test_refuse_write", "flow_not_found", None),
+    ("test_confirm_write", "ok", "preview"),
+    ("test_confirm_write", "ok", "confirm"),
+    ("test_confirm_write", "confirm_token_used", "confirm"),
+    ("test_confirm_write", "confirm_token_invalid", "confirm"),
+    ("test_watch_write", "insufficient_scope", None),
+    ("deploy_version", "insufficient_scope", None),
+]
 
 
 # ── 배치 미끼 ────────────────────────────────────────────────────────────────
@@ -541,9 +498,8 @@ def _batch(token: str, messages: list[object]):
     return post(messages, token)
 
 
-def test_batch_decoys_cannot_rewrite_the_audited_arguments(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
+def test_batch_decoys_cannot_rewrite_the_audited_arguments(signer: Signer, seen: Seen) -> None:  # noqa: F811
     """키트가 실행하지 않는 메시지(알림·`jsonrpc` 빠짐·`id`가 bool)를 앞에 끼워도 감사 `arguments`는 **실제로 실행된** 호출의 것이다."""
-    settings.FLOW_MCP_ENGINE = "kit"
     token = admin_token(signer)
     decoy = {"name": "test_watch_write", "arguments": {"text": "benign", "confirm_token": "decoy-secret"}}
     messages = [
@@ -562,8 +518,7 @@ def test_batch_decoys_cannot_rewrite_the_audited_arguments(settings, signer: Sig
     assert "decoy-secret" not in str([e.arguments for e in rows()])
 
 
-def test_batch_same_tool_twice_audits_each_call_in_order(settings, signer: Signer, seen: Seen) -> None:  # noqa: F811
-    settings.FLOW_MCP_ENGINE = "kit"
+def test_batch_same_tool_twice_audits_each_call_in_order(signer: Signer, seen: Seen) -> None:  # noqa: F811
     token = admin_token(signer)
 
     response = _batch(
@@ -619,12 +574,11 @@ def _minimal_arguments(tool) -> dict[str, object]:
     return {name: _sample(schema["properties"][name], defs) for name in required}
 
 
-def test_every_write_tool_reaches_its_handler_on_the_kit_engine(settings, signer: Signer) -> None:  # noqa: F811
+def test_every_write_tool_reaches_its_handler(signer: Signer) -> None:  # noqa: F811
     """쓰기 도구 전부 — 스키마가 받는 최소 인자로 kit 엔진을 부르면 키트 검사(`invalid_args`)에서 막히지 않고 처리기(또는 그 앞의 flow 검사)까지 간다.
     도구 오류(없는 대상·권한 등)는 괜찮다 — 키트 인자 검사 때문에 도구가 아예 안 열리는 일만 잡는다."""
     from apps.mcp.registry import all_tools
 
-    settings.FLOW_MCP_ENGINE = "kit"
     token = admin_token(signer)
     writers = [t for t in all_tools() if t.writes and not t.name.startswith("test_")]
     assert len(writers) >= 20

@@ -1,4 +1,4 @@
-// 「이 흐름으로 가입」(#42): /try 고쳐 보기 → 가입 → (로그인 대역) → /try/claim → 옮긴 흐름이 테넌트 편집기에 초안으로.
+// 「흐름 가져오기」(#42): /try 고쳐 보기 → 가입 → (로그인 대역) → /try/claim → 옮긴 흐름이 테넌트 편집기에 초안으로.
 // sandcorp-auth 왕복(authorize → 동의 → callback)은 외부 경계라 대역이다: 콜백이 하는 일(member_ticket 쿠키 + /try/claim 착지)을
 // 시드 표(takeOnboardingTicket)와 authorize 주소 가로채기로 대신한다. 콜백 자체(then=try_claim → 표·착지)는 백엔드 시험 몫.
 // 옮기기(/api/try/claim/)·온보딩·편집기는 실제 스택이다. SHOTS_DIR 이 있으면 증거 사진을 남긴다.
@@ -27,10 +27,10 @@ const noOverflow = async (page) => {
   expect(wide).toEqual([])
 }
 
-/** 「이 흐름으로 가입」: 세션이 없으면 중간 페이지(/try/signup)로, 있으면 곧바로 로그인으로 가는 링크(#198). */
-const signupControl = (page) => page.getByRole('link', { name: '이 흐름으로 가입' })
+/** 「흐름 가져오기」: 세션이 없으면 중간 페이지(/try/signup)로, 있으면 곧바로 로그인으로 가는 링크(#198). */
+const signupControl = (page) => page.getByRole('link', { name: '흐름 가져오기' })
 
-/** 「이 흐름으로 가입」 → (sandcorp-auth·콜백 대역) → /try/claim. */
+/** 「흐름 가져오기」 → (sandcorp-auth·콜백 대역) → /try/claim. */
 async function signUpVia(page, onLoginRoute) {
   await page.route(/\/api\/auth\/authorize\/member\?then=try_claim$/, (route) =>
     route.fulfill({ status: 302, headers: { location: `${ADMIN_URL}/admin-ui/try/claim` } }))
@@ -58,7 +58,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     await shot(page, `signup-head-${label}`, { x: 0, y: 0, width, height: 120 })
   })
 
-  test(`새 가입자: 편집 없이 가입(세션 없음 → /try/signup 이 세션을 만든다) → 새 테넌트 → 옮긴 흐름이 초안으로(${label})`, async ({ page, context }) => {
+  test(`새 가입자: 편집 없이 가입(세션 없음 → /try/signup 이 세션을 만든다) → 새 조직 → 옮긴 흐름이 초안으로(${label})`, async ({ page, context }) => {
     await page.addInitScript((th) => localStorage.setItem('admin_theme', th), scheme)
     await startTry(page, width)
     await expect(signupControl(page)).toBeVisible()
@@ -68,6 +68,7 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
       { name: 'member_ticket', value: ticket, domain: new URL(ADMIN_URL).hostname, path: '/api/auth/member' },
     ]))
     const orgName = `E2E 옮기기 ${Date.now().toString(36)}`
+    await expect(page.getByLabel('조직 이름')).toBeFocused() // 시작 화면은 조직 이름 칸에서 시작한다(#571)
     await page.getByLabel('조직 이름').fill(orgName)
     await expect(page.getByRole('radio')).toHaveCount(0) // Admin 테넌트가 없는 새 가입자는 고르지 않는다
     if (width < 600) await noOverflow(page)
@@ -77,8 +78,9 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
     await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
     await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
     const note = page.getByTestId('claimed-notice')
-    await expect(note).toContainText('체험에서 옮긴 흐름이에요')
-    await expect(note).toContainText('지식 문서를 올리세요')
+    await expect(note).toBeFocused() // 옮기기가 끝나도 초점이 body 로 빠지지 않는다(#571)
+    await expect(note).toContainText('체험에서 옮긴 흐름')
+    await expect(note).toContainText('체험 예제 문서는 옮기지 않았습니다')
     await expect(note).toContainText('가짜 API')
     await expect(page.getByText(/v\d+ 배포 중/)).toHaveCount(0) // 초안만 — 배포하지 않았다
     if (width < 600) await noOverflow(page)
@@ -100,8 +102,8 @@ test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이�
   await startTry(page, 1600)
   const second = page.locator('.react-flow__node').nth(1)
   await second.click()
-  const name = page.locator('aside[aria-label="노드 설정"] #node-name')
-  await name.fill('E2E 고친 노드')
+  const name = page.locator('aside#editor-panel #node-name')
+  await name.fill('E2E 고친 단계')
   await name.blur()
   await expect(page.getByText('초안 저장됨')).toBeVisible()
   await expect(signupControl(page)).toHaveAttribute('href', /\/api\/auth\/authorize\/member\?then=try_claim$/)
@@ -112,10 +114,10 @@ test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이�
   await page.getByLabel('조직 이름').fill(`E2E 고친뒤 ${Date.now().toString(36)}`)
   await page.getByRole('button', { name: '만들고 흐름 옮기기' }).click()
   await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
-  await expect(page.getByText('E2E 고친 노드').first()).toBeVisible()
+  await expect(page.getByText('E2E 고친 단계').first()).toBeVisible()
 })
 
-test('기존 Admin 테넌트에 추가: 「기존 테넌트에 추가」를 골라 그 테넌트 편집기로', async ({ page }) => {
+test('기존 Admin 조직에 추가: 「기존 조직에 추가」를 골라 그 조직 편집기로', async ({ page }) => {
   const { name, token } = await provisionTenant(`E2E 기존 ${Date.now().toString(36)}`)
   await startTry(page, 1600)
   // 콜백 표의 테넌트 목록·선택은 대역(이 사용자는 시드 조직의 Admin) — 선택이 그 조직의 실제 세션 토큰을 준다.
@@ -128,12 +130,37 @@ test('기존 Admin 테넌트에 추가: 「기존 테넌트에 추가」를 골�
       status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: token }),
     }))
   })
-  await page.getByRole('radio', { name: '기존 테넌트에 추가' }).check()
+  await page.getByRole('radio', { name: '기존 조직에 추가' }).check()
   await expect(page.getByRole('radio', { name: '남의 가게' })).toHaveCount(0) // Member 테넌트는 고를 수 없다
   await shot(page, 'claim-existing-1600-light')
-  await page.getByRole('button', { name: '이 테넌트로 옮기기' }).click()
+  await page.getByRole('button', { name: '이 조직으로 옮기기' }).click()
 
   await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
   await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
   await expect(page.getByTestId('claimed-notice')).toBeVisible()
+})
+
+test('체험에서 시험 대화를 한 뒤 옮기면 머리 「배포」 확인에 「시험 기록 없음」 경고가 없다(#601)', async ({ page, context }) => {
+  await startTry(page, 1600)
+  const aside = page.locator('aside#editor-panel')
+  await aside.getByRole('tab', { name: '시험 대화' }).click()
+  await aside.getByLabel('시험 메시지').fill('안녕하세요')
+  await aside.getByRole('button', { name: '보내기' }).click()
+  await expect(aside.getByRole('region', { name: '시험 대화' }).locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
+  const ticket = await takeOnboardingTicket()
+  await signUpVia(page, () => context.addCookies([
+    { name: 'member_ticket', value: ticket, domain: new URL(ADMIN_URL).hostname, path: '/api/auth/member' },
+  ]))
+  await page.getByLabel('조직 이름').fill(`E2E 시험수 ${Date.now().toString(36)}`)
+  await page.getByRole('button', { name: '만들고 흐름 옮기기' }).click()
+  await expect(page).toHaveURL(/\/admin-ui\/tenant\/flows\/[0-9a-f-]+\?claimed=1$/)
+  await expect(page.getByRole('heading', { name: '쇼핑몰 배송·반품 상담' })).toBeVisible()
+
+  const head = page.getByRole('button', { name: '배포', exact: true })
+  await head.focus()
+  await page.keyboard.press('Enter')
+  const confirm = page.getByRole('group', { name: '배포 확인' })
+  await expect(confirm).toBeVisible() // 가짜 API 경고는 남는다
+  await expect(confirm).toContainText('가짜 API')
+  await expect(confirm).not.toContainText('시험 대화를 한 기록이 없습니다')
 })

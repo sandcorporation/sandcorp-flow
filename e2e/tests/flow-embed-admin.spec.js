@@ -1,5 +1,5 @@
 const { test, expect, request } = require('@playwright/test')
-const { provisionTenant, openMemberSession } = require('./memberToken')
+const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
 const { settled } = require('./settle')
 
 // 흐름별 임베드 관리(#247, ADR-0034): admin 흐름 목록의 「임베드」 패널로 켜고, 코드를 복사하고, 기본 흐름을 바꾼다.
@@ -22,7 +22,7 @@ const graphSaying = (message) => ({
 async function prepare(name, { deploy = true } = {}) {
   const tenant = await provisionTenant(`${name} ${Date.now()}`, 15000, { defaultFlow: true })
   const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
-  const slug = `fe-${Date.now()}`
+  const slug = uniqueSlug('fe')
   expect((await api.patch('/api/tenant/slug/', { data: { slug } })).ok()).toBeTruthy()
   const flow = await (await api.post('/api/tenant/flows/', { data: { name: '봄 이벤트' } })).json()
   expect((await api.put(`/api/tenant/flows/${flow.id}/draft/`, { data: { graph: graphSaying(SPRING) } })).ok()).toBeTruthy()
@@ -56,13 +56,13 @@ async function visitorSays(browser, url) {
   return text
 }
 
-test.describe('흐름 임베드 관리', () => {
-  test('Admin이 임베드를 켜고 코드를 복사한다', async ({ page }) => {
+test.describe('흐름 사이트에 붙이기 관리', () => {
+  test('Admin이 사이트에 붙이기를 켜고 코드를 복사한다', async ({ page }) => {
     const t = await prepare('Embed Admin')
     await stubClipboard(page)
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
-    await page.getByRole('checkbox', { name: '임베드 켜기' }).click()
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
+    await page.getByRole('checkbox', { name: '사이트에 붙이기 켜기' }).click()
     await expect(page.getByTestId('flow-embed-code')).toContainText(`/chatbot/${t.slug}/`)
     await page.getByRole('button', { name: '코드 복사' }).click()
     const code = await page.evaluate(() => window.__copied)
@@ -86,7 +86,7 @@ test.describe('흐름 임베드 관리', () => {
   test('Admin이 「기본 흐름으로」를 누르면 그 흐름이 기본 흐름이 된다', async ({ page }) => {
     const t = await prepare('Embed Default UI')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
     await page.getByRole('button', { name: '기본 흐름으로' }).click()
     await expect(page.getByRole('button', { name: '기본 흐름으로' })).toHaveCount(0)
     const row = (await (await t.api.get('/api/tenant/flows/')).json()).find((f) => f.id === t.flow.id)
@@ -105,8 +105,8 @@ test.describe('흐름 임베드 관리', () => {
   test('배포 전 흐름은 켤 수 없고 이유가 보인다', async ({ page }) => {
     const t = await prepare('Embed Undeployed', { deploy: false })
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
-    await expect(page.getByRole('checkbox', { name: '임베드 켜기' })).toBeDisabled()
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
+    await expect(page.getByRole('checkbox', { name: '사이트에 붙이기 켜기' })).toBeDisabled()
     await expect(page.getByText(/배포한 버전이 없어 켤 수 없습니다/)).toBeVisible()
     await t.api.dispose()
   })
@@ -132,7 +132,7 @@ test.describe('흐름 임베드 관리', () => {
   })
 })
 
-test.describe('폰 폭(390) 임베드 화면', () => {
+test.describe('폰 폭(390) 사이트에 붙이기 화면', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
   async function noOverflow(page) {
@@ -153,19 +153,19 @@ test.describe('폰 폭(390) 임베드 화면', () => {
     return t
   }
 
-  test('흐름 목록의 임베드 패널이 넘치지 않는다', async ({ page }) => {
+  test('흐름 목록의 사이트에 붙이기 패널이 넘치지 않는다', async ({ page }) => {
     const t = await preparedPhone('Embed Phone List')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/flows')
-    await page.getByRole('button', { name: '봄 이벤트 임베드' }).click()
+    await page.getByRole('button', { name: '봄 이벤트 사이트에 붙이기' }).click()
     await expect(page.getByTestId('flow-embed-code')).toBeVisible()
     expect(await noOverflow(page)).toEqual({ page: false, wide: [] })
     await t.api.dispose()
   })
 
-  test('편집기의 임베드 메뉴가 넘치지 않는다', async ({ page }) => {
+  test('편집기의 사이트에 붙이기 메뉴가 넘치지 않는다', async ({ page }) => {
     const t = await preparedPhone('Embed Phone Editor')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, `tenant/flows/${t.flow.id}`)
-    await page.getByRole('button', { name: '임베드 메뉴' }).click()
+    await page.getByRole('button', { name: '사이트에 붙이기 메뉴' }).click()
     await expect(page.getByTestId('flow-embed-code')).toBeVisible()
     expect(await noOverflow(page)).toEqual({ page: false, wide: [] })
     await t.api.dispose()

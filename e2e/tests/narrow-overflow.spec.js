@@ -110,6 +110,7 @@ async function overflowing(page) {
     if (de.scrollWidth > de.clientWidth) out.push(`html ${de.scrollWidth}>${de.clientWidth}`)
     for (const el of document.body.querySelectorAll('*')) {
       if (el.closest('svg')) continue // 차트 글자는 svg 안에서 따로 그려진다
+      if (el.closest('.sr-only')) continue // 낭독 전용 글(1px 로 잘려 있다) — 보이지 않는 것이라 넘침이 아니다(#505 의 「, 」 구분 글·본문으로 건너뛰기 링크)
       if (el.closest('.react-flow')) continue // 편집기 캔버스 안은 이동·확대되는 좌표계 — 자르는 컨테이너(overflow-hidden)가 폭을 막고, 그 바깥은 문서 검사가 본다(#29)
       if (el.scrollWidth > el.clientWidth && el.clientWidth > 0 && getComputedStyle(el).display !== 'inline') {
         const r = el.getBoundingClientRect()
@@ -170,12 +171,12 @@ test('설정 탭 줄: 세로 넘침 0', async ({ page }) => {
 })
 
 // HITL 화면을 열어도 페이지가 아래로 끌려가지 않는다(#90): 대화 로그 scrollIntoView 가 페이지까지 올리던 결함.
-test('HITL 진입: window.scrollY == 0', async ({ page }) => {
+test('사람 상담 진입: window.scrollY == 0', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
   await mockApi(page)
   await page.goto(`${ADMIN_URL}/admin-ui/tenant/hitl`)
-  await expect(page.getByText('긴 대화 0').first()).toBeVisible()
+  await expect(page.getByText('긴 대화 10').first()).toBeVisible() // 마지막 손님 말부터 펴 둔다(#642)
   await settled(page) // smooth 스크롤이 끝날 때까지(스크롤 위치가 프레임마다 같아질 때)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   expect(await page.evaluate(() => document.querySelector('main').scrollTop)).toBe(0)
@@ -197,7 +198,7 @@ async function scrolledAncestors(page) {
 }
 for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱', { width: 1280, height: 720 }]]) {
   for (const short of [false, true]) {
-    test(`HITL 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }) => {
+    test(`사람 상담 진입(${name}, ${short ? '짧은 대화' : '긴 대화'}): 모든 스크롤 조상 scrollTop 0`, async ({ page }, testInfo) => {
       await page.setViewportSize(size)
       await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), memberToken())
       await mockApi(page)
@@ -206,7 +207,7 @@ for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱
         await page.route((u) => /\/api\/tenant\/escalations\/[^/]+\/messages$/.test(u.pathname), (r) => r.fulfill({ json: [{ id: 'q1', role: 'user', content: '안녕', created_at: T0 }] }))
       }
       await page.goto(`${ADMIN_URL}/admin-ui/tenant/hitl`)
-      await expect(page.getByRole('heading', { name: /상담 콘솔/ })).toBeVisible()
+      await expect(page.getByRole('heading', { name: /사람 상담/ })).toBeVisible()
       await settled(page)
       const mainOverflows = await page.evaluate(() => { const m = document.querySelector('main'); const d = document.documentElement; return m.scrollHeight > m.clientHeight || d.scrollHeight > d.clientHeight })
       if (short) expect(mainOverflows).toBe(true) // 시험이 의미를 가지려면 main 또는 문서가 스크롤 가능해야 한다
@@ -215,9 +216,9 @@ for (const [name, size] of [['390', { width: 390, height: 844 }], ['데스크톱
         await page.screenshot({ path: path.join(SHOTS, `${process.env.SHOT_TAG || 'after'}-hitl-${name}-${short ? 'short' : 'long'}.png`) })
       }
       const scrolled = await scrolledAncestors(page)
-      if (SHOTS) console.log('SCROLLED', name, short ? 'short' : 'long', JSON.stringify(scrolled))
+      if (SHOTS) await testInfo.attach(`scrolled-${name}-${short ? 'short' : 'long'}`, { body: JSON.stringify(scrolled), contentType: 'application/json' })
       expect(scrolled).toEqual([])
-      await expect(page.getByRole('heading', { name: /상담 콘솔/ })).toBeInViewport()
+      await expect(page.getByRole('heading', { name: /사람 상담/ })).toBeInViewport()
     })
   }
 }

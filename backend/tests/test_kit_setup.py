@@ -111,7 +111,7 @@ def test_mcp_resource_config_reads() -> None:
 def test_operator_save_unaffected() -> None:
     before = _snapshot()
 
-    operator = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    operator = owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
     operator.set_unusable_password()
     operator.save()
 
@@ -145,20 +145,18 @@ def test_kit_tables_unchanged_by_flow_smoke(signer, clock, settings, monkeypatch
     access = refreshed.json()["access_token"]
     assert Client().get("/api/operator/tenants/", HTTP_AUTHORIZATION=f"Bearer {access}").status_code == 200
 
-    # MCP: 정상 호출·토큰 거부·스코프 부족(기본 검증기와 authkit 롤백 둘 다)
-    for token_mode in ("kit", "authkit"):
-        settings.FLOW_MCP_TOKEN = token_mode
-        assert post(rpc("tools/list"), mcp_token(signer)).status_code == 200
-        assert post(rpc("tools/list"), "not-a-token").status_code == 401
-        assert post(rpc("tools/list"), None).status_code == 401
-        assert post(rpc("tools/list"), owner_token(signer, scope="flow.write")).status_code == 403  # flow.read 없음
-        denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
-        assert denied.status_code == 403
+    # MCP: 정상 호출·토큰 거부·스코프 부족
+    assert post(rpc("tools/list"), mcp_token(signer)).status_code == 200
+    assert post(rpc("tools/list"), "not-a-token").status_code == 401
+    assert post(rpc("tools/list"), None).status_code == 401
+    assert post(rpc("tools/list"), owner_token(signer, scope="flow.write")).status_code == 403  # flow.read 없음
+    denied = post(rpc("tools/call", {"name": "deploy_version", "arguments": {}}), mcp_token(signer, scope="flow.read"))
+    assert denied.status_code == 403
 
-    # 기본 엔진이 kit이라(F09) 도구 스코프 거부는 키트 보안 행(SECURITY) 1건씩만 남긴다(D10) — 위 루프의 두 번. 다른 키트 표는 그대로다.
+    # 도구 스코프 거부는 키트 보안 행(SECURITY) 1건만 남긴다(D10). 다른 키트 표는 그대로다.
     after = _snapshot()
-    assert after["counts"].pop("kit_audit.AuditEvent") == before["counts"].pop("kit_audit.AuditEvent") + 2  # type: ignore[union-attr]
-    assert AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY, result=AuditEvent.Result.DENIED, action="flow.deploy").count() == 2
+    assert after["counts"].pop("kit_audit.AuditEvent") == before["counts"].pop("kit_audit.AuditEvent") + 1  # type: ignore[union-attr]
+    assert AuditEvent.objects.filter(kind=AuditEvent.Kind.SECURITY, result=AuditEvent.Result.DENIED, action="flow.deploy").count() == 1
     assert after == before
 
 
@@ -175,5 +173,6 @@ def test_kit_core_migration_creates_global_ops_row() -> None:
         rows = list(OpsSettings.objects.values_list("scope_key", "values", "version"))
         assert rows == [("*", {}, 0)]
     finally:
-        MigrationExecutor(connection).loader.build_graph()
-        call_command("migrate", verbosity=0)
+        # 이 앱만 끝까지 되돌린다 — 전체 migrate 는 모든 앱의 계획·post_migrate 를 다시 돌려 마이그레이션이 늘수록 시험이 느려진다
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes("kit_core"))

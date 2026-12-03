@@ -20,13 +20,13 @@ test.describe('Knowledge Graph 인스펙터', () => {
     tenant = ctx.tenant
   })
 
-  test('지식그래프 탭 진입 시 빈 안내가 보인다', async ({ page }) => {
+  test('지식 탭 진입 시 빈 안내가 보인다', async ({ page }) => {
     await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/graph') // 첫 화면을 거치지 않고 곧바로(#257)
     await expect(page.locator('[data-testid="kg-empty"]')).toBeVisible({ timeout: 5000 })
     await expect(page.locator('[data-testid="kg-search"]')).toBeVisible()
   })
 
-  test('엔티티 검색 → 노드 렌더 → 클릭 시 디테일 패널 표시', async ({ page }) => {
+  test('엔티티 검색 → 단계 렌더 → 클릭 시 디테일 패널 표시', async ({ page }) => {
     // 문서 업로드 → Fake 추출이 레이블 Entity를 만든다
     const api = await request.newContext({ baseURL: API_URL })
     const agentToken = tenant.token

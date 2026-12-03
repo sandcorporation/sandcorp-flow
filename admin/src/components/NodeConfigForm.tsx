@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { JsonObject } from '@/lib/flowGraph'
 import { fieldsOf, withValue, type FieldSpec } from '@/lib/nodeForm'
-import { FIELD_TEXT, GUARDRAIL_WARNING, HTTP_LIVE_NOTICE, KIND_NOTE, WHEN_KEYS, headerNeedsSecretRef } from '@/lib/nodeFormLabels'
+import { FIELD_TEXT, HTTP_LIVE_NOTICE, KIND_NOTE, WHEN_KEYS, headerNeedsSecretRef } from '@/lib/nodeFormLabels'
 import { hostAllowed, isDemoApiUrl, secretNamesUsed, urlHost } from '@/lib/httpToolWarn'
 import { listAllowedDomains, listSecrets } from '../api'
 import { useFlowEditorBackend } from '@/lib/flowEditorBackend'
@@ -11,6 +11,7 @@ import { Input } from './ui/input'
 import { Label } from './ui/label'
 import { Select } from './ui/select'
 import { Textarea } from './ui/textarea'
+import { useFocusNext } from '@/lib/useFocusNext'
 
 type Ctx = { readOnly: boolean; kind: string; errors: Map<string, string[]>; after?: Record<string, ReactNode> }
 
@@ -28,9 +29,6 @@ export default function NodeConfigForm({ kind, schema, config, readOnly, errors,
   const ctx: Ctx = { readOnly, kind, errors, after: kind === 'http_tool' ? { url: <HostWarning url={typeof config.url === 'string' ? config.url : ''} domains={lookups.domains} /> } : undefined }
   return (
     <div className="space-y-3">
-      {kind === 'guardrail' && (
-        <p className="border-l-4 border-hazard bg-hazard/10 px-2 py-1.5 text-sm text-ink">{GUARDRAIL_WARNING}</p>
-      )}
       {kind === 'http_tool' && <p className="border-l-4 border-hazard bg-hazard/10 px-2 py-1.5 text-sm text-ink">{HTTP_LIVE_NOTICE}</p>}
       {(fields.length === 0 || kind === 'http_tool') && KIND_NOTE[kind] && <p className="text-sm text-muted-foreground">{KIND_NOTE[kind]}</p>}
       {kind === 'condition' && <WhenKeys />}
@@ -78,7 +76,7 @@ function HostWarning({ url, domains }: { url: string; domains: string[] | null }
   if (isDemoApiUrl(url)) {
     return (
       <p role="status" className="border-l-4 border-ink/30 bg-ink/5 px-2 py-1.5 text-xs text-ink">
-        예제용 <b>가짜 API</b> — 허용 도메인 없이 호출되고, 실제 네트워크로 나가지 않고 정해진 규칙대로 응답합니다. 배포 전 실제 주소로 바꾸세요.
+        예제용 <b>가짜 API</b> · 실제 네트워크로 나가지 않음
       </p>
     )
   }
@@ -99,7 +97,7 @@ function SecretsStatus({ used, secrets }: { used: string[]; secrets: string[] | 
   return (
     <div className="space-y-1.5 border border-dashed border-line-soft p-2 text-xs text-muted-foreground">
       {secrets.length === 0
-        ? <p>등록된 비밀이 없습니다. 헤더·본문에는 {'{{secret.이름}}'} 꼴로만 참조합니다.</p>
+        ? <p>등록된 비밀이 없습니다.</p>
         : <p>등록된 비밀: {secrets.map((n, i) => <span key={n}>{i > 0 && ', '}<code className="hmi-code text-ink">{n}</code></span>)}</p>}
       {missing.length > 0 && (
         <p role="status" className="border-l-4 border-hazard bg-hazard/10 px-2 py-1 text-ink">
@@ -119,6 +117,8 @@ function FieldView({ spec, path, value, ctx, onChange }: { spec: FieldSpec; path
   const help = text.help ? <p className="text-xs text-muted-foreground">{text.help}</p> : null
   const bad = errs.length > 0
   const common = { 'aria-invalid': bad || undefined, 'aria-describedby': bad ? `${id}-err` : undefined } as const
+  const addRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext() // 줄을 지우면 「삭제」가 사라지거나 다음 줄 것이 된다(#659)
 
   switch (spec.kind) {
     case 'string':
@@ -206,11 +206,11 @@ function FieldView({ spec, path, value, ctx, onChange }: { spec: FieldSpec; path
                   onChange={(v) => onChange(rows.map((r, j) => (j === i ? withValue(r, f.key, v) : r)))} />
               ))}
               {!ctx.readOnly && (
-                <Button type="button" size="sm" variant="outline" aria-label={`${text.label} ${i + 1}번 삭제`} onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" />삭제</Button>
+                <Button type="button" size="sm" variant="outline" aria-label={`${text.label} ${i + 1}번 삭제`} onClick={(e) => { onChange(rows.filter((_, j) => j !== i)); focusNext({ target: () => addRef.current, opener: e.currentTarget }) }}><Trash2 className="h-4 w-4" />삭제</Button>
               )}
             </div>
           ))}
-          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { ...blank }])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
+          {!ctx.readOnly && <Button ref={addRef} type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { ...blank }])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
           {err}
         </fieldset>
       )
@@ -239,6 +239,8 @@ function HeaderRows({ path, text, value, ctx, err, help, onChange }: {
   path: string; text: { label: string; add?: string; keyLabel?: string; valueLabel?: string; keyPlaceholder?: string; valuePlaceholder?: string }; value: Record<string, string>; ctx: Ctx; err: React.ReactNode; help: React.ReactNode; onChange: (v: unknown) => void
 }) {
   const fromProps = () => Object.entries(value)
+  const addRef = useRef<HTMLButtonElement>(null)
+  const focusNext = useFocusNext()
   const [rows, setRows] = useState<[string, string][]>(fromProps)
   const sent = useRef(JSON.stringify(value))
   const key = JSON.stringify(value)
@@ -265,10 +267,10 @@ function HeaderRows({ path, text, value, ctx, err, help, onChange }: {
           <Input id={`${path}-v-${i}`} value={v} readOnly={ctx.readOnly} onChange={(e) => edit(i, k, e.target.value)} onBlur={() => !ctx.readOnly && commit(rows)}
             placeholder={isHeaders ? (headerNeedsSecretRef(k, '') ? 'Bearer {{secret.이름}}' : '') : text.valuePlaceholder} aria-invalid={(isHeaders && headerNeedsSecretRef(k, v)) || undefined} />
           {isHeaders && headerNeedsSecretRef(k, v) && <p className="text-xs text-destructive">인증 헤더에는 비밀 원문 대신 {'{{secret.이름}}'} 참조를 넣으세요. (예: Bearer {'{{secret.shop_key}}'})</p>}
-          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" aria-label={`${itemName} ${i + 1}번 삭제`} onClick={() => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next) }}><Trash2 className="h-4 w-4" />삭제</Button>}
+          {!ctx.readOnly && <Button type="button" size="sm" variant="outline" aria-label={`${itemName} ${i + 1}번 삭제`} onClick={(e) => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next); focusNext({ target: () => addRef.current, opener: e.currentTarget }) }}><Trash2 className="h-4 w-4" />삭제</Button>}
         </div>
       ))}
-      {!ctx.readOnly && <Button type="button" size="sm" variant="outline" onClick={() => setRows([...rows, ['', '']])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
+      {!ctx.readOnly && <Button ref={addRef} type="button" size="sm" variant="outline" onClick={() => setRows([...rows, ['', '']])}><Plus className="h-4 w-4" />{text.add ?? '추가'}</Button>}
       {err}
     </fieldset>
   )

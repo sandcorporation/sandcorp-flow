@@ -35,18 +35,19 @@ class Command(BaseCommand):
         parser.add_argument("--name", default="E2E 관리자")
         parser.add_argument("--email", default="e2e-admin@example.com")
         parser.add_argument("--tenant-name", default="E2E 고객사")
+        parser.add_argument("--tenant-slug", default="e2e-customer", help="조직을 찾는 기준(이름은 더는 유일하지 않다 — #402)")
         parser.add_argument("--role", default=Membership.ROLE_ADMIN)
         parser.add_argument("--token-file", required=True)
         parser.add_argument("--accept-invite-from", default="")
         parser.add_argument("--wait-seconds", type=int, default=86400)
-        parser.add_argument("--once", action="store_true", help="한 번 수락하면 끝낸다(기본은 계속 기다린다)")
+        parser.add_argument("--once", action="store_true", help="초대는 한 번 수락하면, 조직 요청은 지금 있는 것을 처리하면 끝낸다(기본은 계속 기다린다)")
         parser.add_argument("--serve-tenants-from", default="", help="조직 요청(<id>.req)을 받아 <id>.token을 쓴다")
         parser.add_argument("--issue-tickets-to", default="", help="온보딩용 member_ticket을 이 파일에 계속 채운다")
 
     def handle(self, *args: object, **options: object) -> None:
         serve_dir = str(options["serve_tenants_from"])
         if serve_dir:
-            self._serve_tenants(Path(serve_dir), int(str(options["wait_seconds"])))
+            self._serve_tenants(Path(serve_dir), int(str(options["wait_seconds"])), bool(options["once"]))
             return
         ticket_file = str(options["issue_tickets_to"])
         if ticket_file:
@@ -65,18 +66,21 @@ class Command(BaseCommand):
             )
             return
         else:
-            tenant = Tenant.objects.filter(name=str(options["tenant_name"])).first() or (
-                Tenant.objects.create_with_key(
+            tenant_slug = str(options["tenant_slug"])
+            tenant = Tenant.objects.filter(slug=tenant_slug).first()
+            if tenant is None:
+                tenant = Tenant.objects.create_with_key(
                     name=str(options["tenant_name"]), raw_key=secrets.token_urlsafe(32)
                 )
-            )
+                tenant.slug = tenant_slug
+                tenant.save(update_fields=["slug"])
             membership, _ = Membership.objects.get_or_create(
                 user=user, tenant=tenant, defaults={"role": str(options["role"])}
             )
         token_file.write_text(create_member_access_token(membership))
         self.stdout.write(self.style.SUCCESS(f"Seeded member {user.sub} → {token_file}"))
 
-    def _serve_tenants(self, directory: Path, wait_seconds: int) -> None:
+    def _serve_tenants(self, directory: Path, wait_seconds: int, once: bool) -> None:
         """조직 요청 대역: `<id>.req`의 이름으로 조직+Admin 멤버십을 만들고 `<id>.token`을 쓴다(쓰고 나서 옮겨 반쯤 쓴 파일을 안 읽게)."""
         import uuid
 
@@ -116,7 +120,9 @@ class Command(BaseCommand):
                     tmp = directory / f"{req.stem}.{suffix}.tmp"
                     tmp.write_text(create_member_access_token(m))
                     tmp.rename(directory / f"{req.stem}.{suffix}")
-            time.sleep(0.05)
+            if once:
+                return
+            time.sleep(0.01)  # 시험마다 이 응답을 기다린다 — 간격이 곧 시험 시간이다(#686)
 
     @staticmethod
     def _embedded_flow(tenant: Tenant, key_file: Path) -> None:

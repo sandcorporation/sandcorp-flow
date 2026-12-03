@@ -9,6 +9,8 @@ import json
 
 import pytest
 
+from tests.utils import make_membership
+
 URL = "/api/public/flows/{slug}/"
 
 SECRET_VALUE = "sk-live-planted-secret-value-9931"
@@ -130,7 +132,7 @@ def test_public_view_shows_deployed_graph_without_any_planted_value(client, plan
     assert "instructions" not in nodes["say_missing"]["config"]  # 비밀 참조가 든 값은 값째 빠진다
     assert nodes["guard"]["config"] == {"rules": ["banned_words"], "action": "block", "target": "output",
                                         "block_message": "죄송합니다. 해당 내용은 안내해 드릴 수 없습니다."}
-    assert nodes["route"]["config"]["branches"][0] == {"name": "status", "when": "label == 'order_status'"}
+    assert nodes["route"]["config"]["branches"][0] == {"name": "주문", "when": "label == '주문조회'"}
     assert {"from", "to", "handle"} >= set(body["graph"]["edges"][0])
     assert body["template"] is None  # 예제와 다른 흐름은 「고쳐 보기」가 없다
 
@@ -288,11 +290,10 @@ def test_only_admin_can_turn_public_view_on(client, tenant_admin_token, tenant_m
                             content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {token}")
 
     assert patch(tenant_member_token, True).status_code == 403
-    assert patch(tenant_member_token, False).status_code == 200  # 화면이 설정 전체를 되돌려 보내는 같은 값은 통과
+    assert patch(tenant_member_token, False).status_code == 403  # 설정 화면은 팀원에게 막혀 있다(#611)
     res = patch(tenant_admin_token, True)
     assert res.status_code == 200 and res.json()["public_flow_view"] is True
-    got = client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").json()
-    assert got["public_flow_view"] is True  # Member는 읽기만
+    assert client.get("/api/tenant/config/", HTTP_AUTHORIZATION=f"Bearer {tenant_member_token}").status_code == 403  # 읽기도 막힌다
 
 
 # ── 설정 저장: Admin 전용 필드는 「값이 바뀔 때만」 권한 검사(#152) ──────────────────────
@@ -309,25 +310,25 @@ def _patch(client, token, body):
 
 
 @pytest.mark.django_db
-def test_member_saves_full_config_body_within_own_permissions(client, tenant_admin_token, tenant_member_token):
-    body = _full_body(tenant_member_token, client)
+def test_member_cannot_save_even_a_full_config_body(client, tenant_admin_token, tenant_member_token):
+    body = _full_body(tenant_admin_token, client)
     body["welcome_message"] = "환영합니다 #152"
-    res = _patch(client, tenant_member_token, body)  # deploy_requires_approval·public_flow_view는 그대로 실림
-    assert res.status_code == 200, res.content
-    assert res.json()["welcome_message"] == "환영합니다 #152"
+    assert _patch(client, tenant_member_token, body).status_code == 403  # 설정 화면은 팀원에게 막혀 있다(#611)
+    assert _full_body(tenant_admin_token, client)["welcome_message"] != "환영합니다 #152"
 
 
 @pytest.mark.django_db
 def test_member_cannot_change_admin_only_fields_even_in_full_body(client, tenant_admin_token, tenant_member_token):
     for field in ("deploy_requires_approval", "public_flow_view"):
-        body = _full_body(tenant_member_token, client)
+        body = _full_body(tenant_admin_token, client)
         body[field] = not body[field]
         assert _patch(client, tenant_member_token, body).status_code == 403, field
-        assert _full_body(tenant_member_token, client)[field] is not body[field]
+        assert _full_body(tenant_admin_token, client)[field] is not body[field]
 
 
 @pytest.mark.django_db
-def test_admin_changes_every_admin_only_field(client, tenant_admin_token):
+def test_admin_changes_every_admin_only_field(client, tenant_with_key, tenant_admin_token):
+    make_membership(tenant_with_key[0], "admin", name="다른 관리자")  # 승인 필요를 켜려면 승인할 다른 관리자가 있어야 한다(#610)
     body = _full_body(tenant_admin_token, client)
     body["deploy_requires_approval"] = not body["deploy_requires_approval"]
     body["public_flow_view"] = not body["public_flow_view"]
@@ -337,13 +338,14 @@ def test_admin_changes_every_admin_only_field(client, tenant_admin_token):
 
 
 @pytest.mark.django_db
-def test_member_unchanged_admin_only_value_is_ok_when_already_on(client, tenant_admin_token, tenant_member_token):
+def test_member_unchanged_admin_only_value_is_ok_when_already_on(client, tenant_with_key, tenant_admin_token, tenant_member_token):
+    make_membership(tenant_with_key[0], "admin", name="다른 관리자")  # 승인 필요를 켜려면 승인할 다른 관리자가 있어야 한다(#610)
     body = _full_body(tenant_admin_token, client)
     body["deploy_requires_approval"] = True
     body["public_flow_view"] = True
     assert _patch(client, tenant_admin_token, body).status_code == 200
     body["welcome_message"] = "켜진 값 그대로"
-    assert _patch(client, tenant_member_token, body).status_code == 200
+    assert _patch(client, tenant_member_token, body).status_code == 403  # 켜진 값 그대로여도 설정 화면은 팀원에게 막혀 있다(#611)
 
 
 # ── 시드: env 기반 Provider ───────────────────────────────────────────────────

@@ -62,15 +62,19 @@ async function provisionTenant(name, timeoutMs = 15000, { defaultFlow = false, e
         embedKey: fs.existsSync(embed) ? fs.readFileSync(embed, 'utf8').trim() : null,
       }
     }
-    await new Promise((r) => setTimeout(r, 50)) // wait-ok: 위와 같다(조직 요청 파일 인계)
+    await new Promise((r) => setTimeout(r, 10)) // wait-ok: 위와 같다(조직 요청 파일 인계)
   }
   throw new Error('조직 요청이 처리되지 않았습니다(api-e2e 로그 확인)')
 }
 
 /** 관리 화면을 고객(멤버)으로 연 상태로 만든다(access는 sessionStorage `agent_access`, ADR-0013). */
-async function openMemberSession(page, adminUrl, token, route = 'tenant') {
+// 기본 도착지는 문서 화면이다 — 고객 화면의 첫 화면은 역할로 갈리지만(관리자는 흐름, #544) 시험은 문서를 기준으로 쓴다.
+async function openMemberSession(page, adminUrl, token, route = 'tenant/documents') {
   await page.addInitScript((t) => sessionStorage.setItem('agent_access', t), token)
   await page.goto(`${adminUrl}/admin-ui/${route}`)
 }
 
-module.exports = { memberToken, inviteeToken, dropInvite, dropOwnerInvite, openMemberSession, takeOnboardingTicket, provisionTenant }
+/** 조직 공개 주소(slug)는 전체에서 하나다. 워커들이 같은 밀리초에 출발하면 `Date.now()` 만으로는 겹쳐 409(slug_taken)가 난다. */
+const uniqueSlug = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+
+module.exports = { memberToken, inviteeToken, dropInvite, dropOwnerInvite, openMemberSession, takeOnboardingTicket, provisionTenant, uniqueSlug }

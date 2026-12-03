@@ -92,7 +92,7 @@ def test_unpriced_model_shows_on_node_end(client, tenant_with_key, admin_token, 
 
 @pytest.mark.django_db(transaction=True)
 def test_invalid_draft_still_streams_only_start_and_done(client, admin_token, fake_chat_llm):
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     events = sse_events(jpost(client, f"{BASE}{fid}/test/", {"message": "안녕"}, admin_token))
     assert [n for n, _ in events] == ["start", "done"]
 
@@ -161,28 +161,28 @@ async def _summaries(tenant, graph: JSON, message: str) -> dict[str, str | None]
 @pytest.mark.django_db(transaction=True)
 async def test_summary_per_kind_on_the_order_lookup(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": "10021"})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": "10021"})
 
     got = await _summaries(tenant, _graph("shop_support"), "10021 어디쯤이에요?")
 
     assert list(got) == ["start", "classify", "route", "has_order", "order", "result", "say_shipping"]
-    assert got == {**got, "start": None, "classify": "라벨 'order_status' · 확신도 0.90", "route": "갈래 'status'",
-                   "has_order": "갈래 'given'", "order": "HTTP 200", "result": "갈래 'shipping'"}
+    assert got == {**got, "start": None, "classify": "라벨 '주문조회' · 확신도 0.90", "route": "갈래 '주문'",
+                   "has_order": "갈래 '있음'", "order": "HTTP 200", "result": "갈래 '배송중'"}
     assert re.fullmatch(r"답 \d+자", got["say_shipping"] or "")
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
-    _classify(fake_chat_llm, label="order_status", confidence=0.9, fields={"order_no": "9500"})
+    _classify(fake_chat_llm, label="주문조회", confidence=0.9, fields={"order_no": "9500"})
     failed = await _summaries(tenant, _graph("shop_support"), "9500")
     assert re.fullmatch(r"실패\(\w+\)", failed["order"] or "")
 
-    _classify(fake_chat_llm, label="return_or_faq", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="반품문의", confidence=0.9, fields={"order_no": None})
     policy = await _summaries(tenant, _graph("shop_support"), "반품하고 싶어요")
-    assert policy["route"] == "기본 갈래" and re.fullmatch(r"조각 \d+개", policy["policy"] or "")
+    assert policy["route"] == "기본 갈래" and re.fullmatch(r"찾은 지식 \d+건", policy["policy"] or "")
 
-    _classify(fake_chat_llm, label="human_request", confidence=0.9, fields={"order_no": None})
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
     human = await _summaries(tenant, _graph("shop_support"), "사람이랑 얘기할래요")
     assert human["handoff"] == "넘김"
 
@@ -191,7 +191,7 @@ async def test_summary_for_http_failure_knowledge_and_handoff(tenant_with_key, f
 async def test_summary_for_guardrail(tenant_with_key, fake_chat_llm, net):
     tenant, _ = tenant_with_key
     fake_chat_llm.by_schema["GuardrailVerdict"] = lambda m, schema: schema(violates=False)
-    _classify(fake_chat_llm, label="course_info", confidence=0.9, fields={"date": None, "level": None, "name": None})
+    _classify(fake_chat_llm, label="수강문의", confidence=0.9, fields={"date": None, "level": None, "name": None})
 
     got = await _summaries(tenant, _graph("academy_reservation"), "초급반은 언제 해요?")
 
@@ -311,3 +311,154 @@ def _graph_of(tenant_id, flow_id) -> JSON:
     from apps.flows.services import flow_detail
 
     return flow_detail(tenant_id, flow_id).draft.graph
+
+
+# ── 분류 호출 실패는 「라벨 없음」과 다르게 보인다(#493) ─────────────────────────────────────────────
+
+
+def _classify_raises(fake) -> None:
+    def boom(messages, schema):
+        raise RuntimeError("공급자 장애")
+
+    fake.by_schema["ClassifyResult"] = boom
+
+
+def test_summary_tells_a_failed_classify_from_an_empty_label():
+    from apps.flows.node_events import summary
+
+    empty_label = {"output": {"label": "", "confidence": 0.9}}  # 모델이 빈 라벨을 준 정상 결과
+    failed = {"output": {"label": "", "confidence": 0.0}, "failed": True, "error": "RuntimeError"}
+
+    assert summary("ai_classify", None, empty_label) == "라벨 없음 · 확신도 0.90"
+    assert summary("ai_classify", None, failed) == "분류 실패 · 확신도 0으로 이어 감"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_shows_badge_and_handoff_note_in_the_test_conversation(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "분류 실패", _graph("shop_support"))
+    events: list[tuple[str, dict]] = []
+
+    result = await services.run_test_turn(
+        tenant.id, flow.id, "배송비는 얼마인가요?", on_node_event=lambda n, d: events.append((n, d))
+    )
+
+    assert result.ran and result.handoff  # 확신도 0 이라 사람 넘김 갈래로 간다
+    badge = next(d["summary"] for n, d in events if n == "node_end" and d["node_id"] == "classify")
+    assert badge == "분류 실패 · 확신도 0으로 이어 감"
+    assert "분류에 실패해 사람 넘김으로 갔습니다" in result.note
+    assert result.note.startswith("사람 넘김 단계에 닿았습니다")
+    classify = next(t for t in result.trace if t["node_id"] == "classify")
+    assert classify["record"]["failed"] is True  # 판단 기록에도 남는다
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_handoff_without_classify_failure_has_no_failure_note(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+
+    tenant, _ = tenant_with_key
+    _classify(fake_chat_llm, label="사람요청", confidence=0.9, fields={"order_no": None})
+    flow = await adb(services.create_flow)(tenant.id, "정상 넘김", _graph("shop_support"))
+
+    result = await services.run_test_turn(tenant.id, flow.id, "사람이랑 얘기할래요")
+
+    assert result.handoff and "분류에 실패" not in result.note
+
+
+def _failed_classify_then_ai_handoff_graph() -> JSON:
+    """실패한 분류 → 조건(사람 갈래는 라벨로만) → 그 밖 → AI 답변 → (AI 판단) 사람 넘김. 분류 실패가 넘김의 직접 원인이 아니다."""
+    node = lambda i, kind, n, config=None: {  # noqa: E731
+        "id": i, "kind": kind, "code": f"N-{n:02d}", "name": i, "position": {"x": n * 100, "y": 0}, "config": config or {}}
+    return {
+        "nodes": [
+            node("s", "start", 1),
+            node("classify", "ai_classify", 2, {"instructions": "의도 분류", "labels": ["사람요청", "기타"], "fields": []}),
+            node("route", "condition", 3, {"branches": [{"name": "사람", "when": "label == '사람요청'"}]}),
+            node("ai", "ai_answer", 4),
+            node("human", "handoff", 5, {"reason": "넘김"}),
+            node("direct", "handoff", 6, {"reason": "넘김"}),
+        ],
+        "edges": [
+            {"from": "s", "to": "classify"}, {"from": "classify", "to": "route"},
+            {"from": "route", "to": "direct", "handle": "사람"}, {"from": "route", "to": "ai", "handle": "else"},
+            {"from": "ai", "to": "human", "handle": "handoff"},
+        ],
+    }
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_note_blames_the_classify_only_when_it_caused_the_handoff(tenant_with_key, fake_chat_llm, net):
+    """실패 → 그 밖 → AI 답변이 넘긴 경우엔 「분류에 실패해 사람 넘김으로」가 아니라 분류가 실패했다는 사실만 알린다(#532)."""
+    from apps.agent.nodes import HITLResponse
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    fake_chat_llm.override = lambda m: HITLResponse(response="연결해 드릴게요", needs_hitl=True, hitl_reason="요청")
+    flow = await adb(services.create_flow)(tenant.id, "AI 가 넘김", _failed_classify_then_ai_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "사람 연결해 주세요")
+
+    assert result.handoff
+    assert [t["node_id"] for t in result.trace] == ["s", "classify", "route", "ai", "human"]  # 조건의 그 밖 갈래 → AI 답변
+    assert result.note == f"사람 넘김 단계에 닿았습니다(시험이라 실제로 넘기지 않음). {CLASSIFY_FAILED_NOTE}"
+    assert CLASSIFY_FAILED_HANDOFF_NOTE not in result.note
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_failed_classify_without_handoff_still_says_the_classify_failed(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "넘김 없음", _failed_classify_then_ai_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "안녕하세요")
+
+    assert not result.handoff and result.note == CLASSIFY_FAILED_NOTE
+
+
+def _failed_classify_then_message_only_handoff_graph() -> JSON:
+    """실패한 분류 → 방문자 말만 보는 조건 → 사람 넘김. 분류가 성공했어도 같은 갈래라 실패는 넘김의 원인이 아니다."""
+    graph = _failed_classify_then_ai_handoff_graph()
+    route = next(n for n in graph["nodes"] if n["id"] == "route")
+    route["config"] = {"branches": [{"name": "사람", "when": "'환불' in user_message"}]}
+    return graph
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_handoff_chosen_by_the_visitors_words_is_not_blamed_on_the_failed_classify(tenant_with_key, fake_chat_llm, net):
+    from apps.flows import services
+    from apps.flows.node_events import CLASSIFY_FAILED_HANDOFF_NOTE, CLASSIFY_FAILED_NOTE
+
+    tenant, _ = tenant_with_key
+    _classify_raises(fake_chat_llm)
+    flow = await adb(services.create_flow)(tenant.id, "말로 넘김", _failed_classify_then_message_only_handoff_graph())
+
+    result = await services.run_test_turn(tenant.id, flow.id, "환불해 주세요")
+
+    assert [t["node_id"] for t in result.trace] == ["s", "classify", "route", "direct"]
+    assert result.note.endswith(CLASSIFY_FAILED_NOTE) and CLASSIFY_FAILED_HANDOFF_NOTE not in result.note
+
+
+@pytest.mark.parametrize("when, expected", [
+    ("label == '사람요청'", None),
+    ("confidence < 0.5", None),
+    ("fields.order_no == None", None),
+    ("'환불' in user_message", True),
+    ("'환불' in user_message or confidence < 0.5", True),   # 말만으로 이미 참
+    ("'환불' in user_message and confidence < 0.5", None),  # 확신도에 달렸다
+    ("'배송' in user_message and label == 'x'", False),
+    ("not (label == 'x')", None),
+    ("not ('배송' in user_message)", True),
+])
+def test_evaluating_without_the_classify_result_says_undecided_only_when_it_matters(when, expected):
+    from apps.flows.expr import compile_when
+
+    scope = {"label": None, "confidence": 0.0, "fields": {}, "user_message": "환불해 주세요"}
+    assert compile_when(when).evaluate_without(frozenset({"label", "confidence", "fields"}), scope) is expected

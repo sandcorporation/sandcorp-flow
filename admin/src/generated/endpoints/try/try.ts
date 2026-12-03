@@ -282,6 +282,8 @@ export const appsTenantsTryApiTryNodeSchema = async ( options?: RequestInit): Pr
 /**
  * 내 체험 세션. 쿠키가 없거나 위조·만료면 **200 null** — 「아직 없음」을 묻는 의도된 질의라 오류가 아니다(#163).
 다른 엔드포인트는 같은 상황에 401 ``try_no_session``을 그대로 낸다(진짜 거부).
+
+살아 있는 세션을 확인하면 「옮길 체험이 있다」 표지를 조직 만들기 경로에 싣는다(#598) — 세션 쿠키는 그 경로에 실리지 않는다.
  * @summary Try Session Get
  */
 export type appsTenantsTryApiTrySessionGetResponse200 = {

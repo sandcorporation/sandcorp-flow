@@ -14,6 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt requirements-dev.txt ./
 # sandcorp-authkit은 공개 저장소 sandcorp-auth에서 git+https로 받는다(인증 없음, #320).
-RUN pip install --no-cache-dir -r requirements-dev.txt
+# pip 대신 uv 로 푼다(#686): 의존성 해석·설치가 몇 배 빠르다. 바이트코드는 pip 처럼 미리 컴파일하고, uv 는 같은 층에서 지운다.
+RUN pip install --no-cache-dir uv==0.13.12 \
+    && uv pip install --system --no-cache --compile-bytecode -r requirements-dev.txt \
+    && pip uninstall -y uv
 
 COPY . .

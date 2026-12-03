@@ -61,7 +61,52 @@ class ChatSession(models.Model):
                     self.pin_flow_version()
             elif not FlowVersion.objects.for_tenant(self.tenant_id).filter(pk=self.flow_version_id).exists():
                 raise ValueError("다른 테넌트의 Flow Version에 대화를 고정할 수 없습니다")
+        update_fields = kwargs.get("update_fields")
+        before = (False, False) if self._state.adding else self._cut_state
         super().save(*args, **kwargs)
+        if update_fields is not None and not {"is_hitl", "ended_at"} & set(update_fields):
+            return  # 이 칸들을 쓰지 않은 저장은 세대를 건드리지 않는다
+        # 매 save 가 아니라 「열려 있다 → 사람이 넘겨받음·끝남」 전이일 때만 세대를 올린다(#597). 불러온 때의 상태를 모르면 예전처럼 본다.
+        after = (self.is_hitl, self.ended_at is not None)
+        if before is None:
+            transitioned = any(after)
+        else:
+            transitioned = any(now and not was for was, now in zip(before, after))
+        if transitioned:
+            self._cut_ai_stream()
+        self._remember_cut_state()
+
+    # 불러온(또는 마지막으로 저장한) 때의 (사람이 넘겨받음, 끝남). None = 모름(지연 로딩된 칸)
+    _cut_state: tuple[bool, bool] | None = None
+
+    @classmethod
+    def from_db(cls, db, field_names, values, *args, **kwargs):  # fetch_mode 등 장고가 더하는 인자는 그대로 넘긴다
+        instance = super().from_db(db, field_names, values, *args, **kwargs)
+        instance._remember_cut_state()
+        return instance
+
+    def refresh_from_db(self, *args, **kwargs) -> None:
+        super().refresh_from_db(*args, **kwargs)
+        self._remember_cut_state()
+
+    def _remember_cut_state(self) -> None:
+        loaded = self.__dict__  # 지연 로딩된 칸을 읽어 쿼리를 더하지 않는다 — 안 읽힌 칸이 있으면 상태를 모른다
+        known = "is_hitl" in loaded and "ended_at" in loaded
+        self._cut_state = (bool(loaded["is_hitl"]), loaded["ended_at"] is not None) if known else None
+
+    def _cut_ai_stream(self) -> None:
+        """사람이 넘겨받았거나 끝난 상담(#568) — 이미 돌고 있는 AI 턴의 발행을 끊는다. ``save`` 에 두어 넘겨받기·AI 넘김·
+        끝내기 어느 길도 빠지지 않는다(이 칸들을 ``QuerySet.update`` 로 쓰지 않는다).
+
+        커밋 전에 한 번(커밋 직후의 발행을 막는다), 커밋 뒤에 한 번(커밋 전에 조회해 옛 상태를 본 턴을 끊는다).
+        """
+        from django.db import transaction
+
+        from apps.chat.sse import close_ai_stream
+
+        sid = str(self.id)
+        close_ai_stream(sid)
+        transaction.on_commit(lambda: close_ai_stream(sid))
 
     def pin_flow_version(self) -> None:
         """세션의 흐름(없으면 그때의 기본 흐름)이 지금 배포한 버전에 고정한다(저장은 부르는 쪽). 고를 흐름이 없으면 그대로."""

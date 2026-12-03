@@ -5,6 +5,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_ACCOUNT_URL=""
+ENV VITE_ACCOUNT_URL=$VITE_ACCOUNT_URL
 RUN npm run build
+ENV E2E_UNCOMPRESSED_PREVIEW=1
 EXPOSE 5174
 CMD ["npx", "vite", "preview", "--host", "0.0.0.0", "--port", "5174", "--strictPort"]

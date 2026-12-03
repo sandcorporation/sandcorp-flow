@@ -13,7 +13,7 @@ HITL/세션 라이프사이클은 **카논 도메인 이벤트**로 흐릅니다
 | `record_event(...)` | 상태 전이 트랜잭션에서 event_store+outbox에 원자적 기록 + 커밋 후 relay wake(`transaction.on_commit`) |
 | `relay` (싱글톤) | outbox를 EventBus로 드레인. **Redis pub/sub wake**(record_event가 커밋 후 발행)로 저지연 깨움 + 부팅/주기 sweep(backstop). **단일 인스턴스**(순서 보존) |
 | `EventBus` 포트 / Redis Streams 어댑터 | publish/consume(group)/ack/claim/dead-letter. 추후 Kafka 어댑터 교체 가능 |
-| 소비자 4종 | `webhook` · `visitor-bridge`(→`session:{id}` hitl_start/end) · `console-bridge`(→`hitl:{tenant}` 델타) · `presence-bridge`(presence 전이) |
+| 소비자 4종 | `webhook` · `visitor-bridge`(→`session:{id}` hitl_start/joined/end/closed) · `console-bridge`(→`hitl:{tenant}` 델타) · `presence-bridge`(presence 전이) |
 | `processed_events` 테이블 | `(consumer_group, event_id)` 멱등 — at-least-once 중복 방지 |
 
 ## 이벤트
@@ -28,7 +28,7 @@ HITL/세션 라이프사이클은 **카논 도메인 이벤트**로 흐릅니다
 events      # run_event_pipeline — relay + 소비자 4개(webhook·visitor/console/presence-bridge)를 한 프로세스로
 ```
 
-prod=`docker-compose.prod.oracle.yml`, 기본=`docker-compose.yml`, dev=`docker-compose.dev.yml`, e2e=`docker-compose.test.yml`(`events-e2e`).
+prod=`docker-compose.prod.yml`, 기본=`docker-compose.yml`, dev=`docker-compose.dev.yml`, e2e=`docker-compose.test.yml`(`events-e2e`).
 
 #290 전에는 루프마다 컨테이너가 하나씩(relay·worker-webhook·worker-*-bridge 5개) 돌았다. 각자 Django를
 한 벌씩 올려 ~100MiB씩 썼으므로, 한 Django 프로세스의 **스레드 5개**로 합쳤다(`apps/events/pipeline.py`의

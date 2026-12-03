@@ -10,3 +10,10 @@ class TenantsConfig(AppConfig):
         from apps.tenants.tenant_secrets import install_log_redaction
 
         install_log_redaction()
+
+        # 암호화 키 검사(#439): 키 모양 오류(E001)·운영에서 키 없음 경고(W001).
+        from django.core.checks import register
+
+        from apps.tenants.crypto import check_secret_keys
+
+        register(check_secret_keys)

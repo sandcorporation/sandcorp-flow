@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 사본(#320): 원본은 비공개 jenkins-shared resources/sandcorp/migrate-guard.sh(162f49a). GitHub Actions PR 검사가 쓴다 — 원본을 고치면 함께 맞춘다.
+# 사본(#320, #455): 원본 커밋 162f49a. 원본을 먼저 고치고 scripts/ci/sync-migrate-guard.sh 로 받는다 — 여기서 손으로 고치면 시험이 실패한다(내부 이름은 받을 때 일반 낱말로 치환한다).
+# 사본-본문 sha256: 0c7cd8260e20cbb3bbefaf920340809690c178e8c980e5c0319959821ea9bd42
 # PR 에서 새로 생긴 Django migration 만 골라 migrate-guard.py 에 넘긴다(파괴적 연산이면 실패).
 #
 #   bash migrate-guard.sh <기준 rev>        예: origin/main. 기준..HEAD 에서 추가(A)된 */migrations/*.py

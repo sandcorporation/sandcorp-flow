@@ -13,7 +13,9 @@ import pytest
 from django.conf import settings
 
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    error_code,
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
     flow_validator,
@@ -24,9 +26,6 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     tool_text,
 )
 from authkit_fakes import Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 EXAMPLE = Path(settings.BASE_DIR) / "apps" / "flows" / "examples" / "sandcorp_home.json"
 WRITE_TOOLS = ["create_flow", "update_flow", "save_version", "deploy_version", "test_turn", "archive_flow"]
@@ -99,7 +98,7 @@ def test_get_flow_reads_a_version(signer: Signer) -> None:
     detail = ok(call(token, "get_flow", {"flow_id": flow_id, "version": 1}))
     assert "draft" not in detail and detail["version"]["number"] == 1
     assert len(detail["version"]["graph"]["nodes"]) == 2
-    assert "version_not_found" in err(call(token, "get_flow", {"flow_id": flow_id, "version": 7}))
+    assert error_code(call(token, "get_flow", {"flow_id": flow_id, "version": 7})) == "version_not_found"
 
 
 @pytest.mark.django_db
@@ -122,8 +121,8 @@ def test_member_reads_but_every_write_tool_is_refused(signer: Signer) -> None:
         "archive_flow": {"flow_id": str(flow.id)},
     }
     for tool in WRITE_TOOLS:
-        assert "admin_required" in err(call(token, tool, args[tool])), tool
-    assert services.flow_detail(tenant.id, flow.id).draft.graph == {"nodes": [], "edges": []}
+        assert error_code(call(token, tool, args[tool])) == "admin_required", tool
+    assert services.flow_detail(tenant.id, flow.id).draft.graph == services.NEW_FLOW_GRAPH
     assert services.get_flow(tenant.id, flow.id).archived_at is None
 
 
@@ -136,10 +135,10 @@ def test_someone_elses_tenant_and_flow_are_not_reachable(signer: Signer) -> None
     foreign = services.create_flow(other.id, "남의 흐름")
     token = mcp_token(signer)
 
-    assert "tenant_not_found" in err(call(token, "list_flows", {"tenant": "other"}))
-    assert "flow_not_found" in err(call(token, "get_flow", {"flow_id": str(foreign.id)}))
-    assert "flow_not_found" in err(call(token, "update_flow", {"flow_id": str(foreign.id), "ops": SIMPLE_OPS}))
-    assert services.flow_detail(other.id, foreign.id).draft.graph == {"nodes": [], "edges": []}
+    assert error_code(call(token, "list_flows", {"tenant": "other"})) == "tenant_not_found"
+    assert error_code(call(token, "get_flow", {"flow_id": str(foreign.id)})) == "flow_not_found"
+    assert error_code(call(token, "update_flow", {"flow_id": str(foreign.id), "ops": SIMPLE_OPS})) == "flow_not_found"
+    assert services.flow_detail(other.id, foreign.id).draft.graph == services.NEW_FLOW_GRAPH
 
 
 @pytest.mark.django_db
@@ -166,14 +165,15 @@ def test_unapplicable_op_is_a_tool_error_and_changes_nothing(signer: Signer) -> 
     token = mcp_token(signer)
     flow_id = new_flow(token, ops=SIMPLE_OPS)
 
-    text = err(call(token, "update_flow", {"flow_id": flow_id, "ops": [
+    refused = call(token, "update_flow", {"flow_id": flow_id, "ops": [
         {"op": "delete_node", "id": "answer"},
         {"op": "disconnect", "from": "ghost"},
-    ]}))
-    malformed = err(call(token, "update_flow", {"flow_id": flow_id, "ops": [{"op": "rename", "id": "x"}]}))
+    ]})
+    text = err(refused)
+    malformed = call(token, "update_flow", {"flow_id": flow_id, "ops": [{"op": "rename", "id": "x"}]})
 
-    assert "invalid_patch" in text and "ops[1]" in text
-    assert "invalid_arguments" in malformed
+    assert error_code(refused) == "invalid_patch" and "ops[1]" in text
+    assert invalid_fields(malformed)  # 모양이 틀린 op 는 키트 인자 검사에서 막힌다
     nodes = ok(call(token, "get_flow", {"flow_id": flow_id}))["draft"]["graph"]["nodes"]
     assert [n["id"] for n in nodes] == ["start", "answer"]
 
@@ -235,7 +235,7 @@ def test_save_version_note_shows_in_version_list_and_is_capped(signer: Signer) -
     assert detail["versions"][0]["note"] == "첫 배포용"
 
     ok(call(token, "update_flow", {"flow_id": flow_id, "ops": [{"op": "upsert_node", "id": "answer", "name": "바뀜"}]}))
-    assert "note_too_long" in err(call(token, "save_version", {"flow_id": flow_id, "note": "가" * 201}))
+    assert error_code(call(token, "save_version", {"flow_id": flow_id, "note": "가" * 201})) == "note_too_long"
     assert len(ok(call(token, "get_flow", {"flow_id": flow_id}))["versions"]) == 1
 
 
@@ -251,8 +251,8 @@ def test_archive_flow_hides_it_from_list_and_get(signer: Signer) -> None:
 
     assert result["archived"] is True and result["id"] == gone
     assert [f["id"] for f in ok(call(token, "list_flows"))["flows"]] == [keep]
-    assert "flow_not_found" in err(call(token, "get_flow", {"flow_id": gone}))
-    assert "flow_not_found" in err(call(token, "archive_flow", {"flow_id": gone}))
+    assert error_code(call(token, "get_flow", {"flow_id": gone})) == "flow_not_found"
+    assert error_code(call(token, "archive_flow", {"flow_id": gone})) == "flow_not_found"
 
 
 @pytest.mark.django_db
@@ -266,7 +266,7 @@ def test_archive_flow_refuses_the_widget_flow_and_other_tenants(signer: Signer) 
     foreign = services.create_flow(make_tenant("other").id, "남의 흐름")
     token = mcp_token(signer)
 
-    assert "flow_in_use" in err(call(token, "archive_flow", {"flow_id": str(public.id)}))
-    assert "flow_not_found" in err(call(token, "archive_flow", {"flow_id": str(foreign.id)}))
+    assert error_code(call(token, "archive_flow", {"flow_id": str(public.id)})) == "flow_in_use"
+    assert error_code(call(token, "archive_flow", {"flow_id": str(foreign.id)})) == "flow_not_found"
     assert services.get_flow(tenant.id, public.id).archived_at is None
     assert services.get_flow(foreign.tenant_id, foreign.id).archived_at is None

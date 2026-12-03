@@ -93,12 +93,12 @@ describe('lazyTryBackend — 세션 생성은 한 번(single-flight)', () => {
     expect(fake.patches()).toHaveLength(0)
   })
 
-  it('거절 중에는 세션 전 문구(첫 저장 때 체험이 시작돼요)·화면 유지, 생성 뒤에는 둘 다 바뀐다', async () => {
+  it('거절 중에는 저장 상태 자리를 비우고 화면을 유지하며, 생성 뒤에는 둘 다 바뀐다', async () => {
     let status = 429
     fakeFlowsApi({ graph: GRAPH, try: { templates: TEMPLATES, session: null, get startStatus() { return status } } })
     const b = lazyTryBackend('sandcorp_home')
     await b.loadFlow('')
-    expect(b.savedLabel?.()).toBe('첫 저장 때 체험이 시작돼요')
+    expect(b.savedLabel?.()).toBe('')
     await expect(b.patchDraft('', [RENAME])).rejects.toThrow()
     expect(b.keepsEditsOnFailure?.()).toBe(true)
     status = 201
@@ -223,7 +223,7 @@ describe('lazyTryBackend — 편집 중 만료(Q5)', () => {
     await expect(b.patchDraft('', [{ op: 'upsert_node', id: 'ai1', name: 'Z' }])).rejects.toThrow()
     expect(onExpired).toHaveBeenCalledTimes(1)
     expect(b.keepsEditsOnFailure?.()).toBe(true)
-    expect(b.savedLabel?.()).toBe('첫 저장 때 체험이 시작돼요')
+    expect(b.savedLabel?.()).toBe('')
     const g = (await b.loadFlow('')).draft.graph as unknown as FlowGraph // 편집기가 다시 읽어도 지금까지의 편집
     expect(nameOf(g, 'ai1')).toBe('Z')
     expect(nameOf(g, 'start')).toBe('처음')

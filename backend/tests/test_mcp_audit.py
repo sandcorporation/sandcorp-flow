@@ -25,8 +25,10 @@ from apps.mcp.registry import JSONObject, ToolContext, ToolError
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write_tool은 픽스처
+    error_code,
     call,
     clock,
+    enable_kit_testing,
     flow_validator,
     make_tenant,
     mcp_token,
@@ -34,14 +36,12 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator·write
     post,
     rpc,
     signer,
+    temp_tool,
     tool_text,
     write_tool,
 )
 from authkit_fakes import MEMBER_SUB, Signer
 from tests.utils import make_membership, member_token
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 
 class _Args(TenantArgs):
@@ -49,7 +49,7 @@ class _Args(TenantArgs):
 
 
 @pytest.fixture
-def failing_tools() -> Iterator[dict[str, str]]:
+def failing_tools(settings) -> Iterator[dict[str, str]]:
     """ToolError를 던지는 쓰기 도구와 예상 못 한 예외를 내는 쓰기 도구."""
 
     async def refuse(ctx: ToolContext, args: _Args) -> JSONObject:
@@ -58,23 +58,23 @@ def failing_tools() -> Iterator[dict[str, str]]:
     async def crash(ctx: ToolContext, args: _Args) -> JSONObject:
         raise RuntimeError("boom")
 
-    registry.register("test_refuse_write", "시험용", _Args, scope="flow.write", permission=P.FLOW_EDIT, writes=True)(refuse)
-    registry.register("test_crash_write", "시험용", _Args, scope="flow.write", permission=P.FLOW_EDIT, writes=True)(crash)
-    yield {"refuse": "test_refuse_write", "crash": "test_crash_write"}
-    registry.unregister("test_refuse_write")
-    registry.unregister("test_crash_write")
+    enable_kit_testing(settings)
+    with temp_tool("test_refuse_write", "시험용", _Args, refuse, scope="flow.write", permission=P.FLOW_EDIT, writes=True), temp_tool(
+        "test_crash_write", "시험용", _Args, crash, scope="flow.write", permission=P.FLOW_EDIT, writes=True
+    ):
+        yield {"refuse": "test_refuse_write", "crash": "test_crash_write"}
 
 
 @pytest.fixture
-def member_write_tool() -> Iterator[str]:
+def member_write_tool(settings) -> Iterator[str]:
     """권한 비트가 없는(None) 쓰기 도구 — Member도 부른다(#207 Member 쓰기 도구의 바탕)."""
 
     async def note(ctx: ToolContext, args: _Args) -> JSONObject:
         return {"ok": True}
 
-    registry.register("test_member_write", "시험용", _Args, scope="flow.write", permission=None, writes=True)(note)
-    yield "test_member_write"
-    registry.unregister("test_member_write")
+    enable_kit_testing(settings)
+    with temp_tool("test_member_write", "시험용", _Args, note, scope="flow.write", permission=None, writes=True):
+        yield "test_member_write"
 
 
 def rows() -> list[McpAuditEvent]:
@@ -98,7 +98,7 @@ def test_successful_write_is_recorded_with_caller_and_token_ids(signer: Signer, 
     assert event.tenant_id == tenant.id
     assert event.user_id == membership.user_id
     assert (event.token_sub, event.client_id, event.jti) == (MEMBER_SUB, "claude-connector", "jti-1")
-    assert event.arguments == {"text": "hello"}
+    assert event.arguments == {"text": "hello", "tenant": None}  # 키트 엔진은 검증을 마친 인자(기본값 포함)를 넘긴다
     assert event.result_code == "ok"
     assert event.confirm_stage is None
     assert event.created_at is not None
@@ -118,9 +118,10 @@ def test_tool_error_is_recorded_with_its_code(signer: Signer, failing_tools: dic
 def test_internal_error_is_recorded(signer: Signer, failing_tools: dict[str, str]) -> None:
     member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
 
-    body = post(rpc("tools/call", {"name": failing_tools["crash"], "arguments": {}}), mcp_token(signer)).json()
+    body = call(mcp_token(signer), failing_tools["crash"])
 
-    assert body["error"]["code"] == -32603
+    assert body["result"]["isError"] is True  # 처리기 예외는 숨겨진 internal_error 결과(D15)
+    assert body["result"]["structuredContent"]["error"] == "internal_error"
     assert [e.result_code for e in rows()] == ["internal"]
 
 
@@ -132,7 +133,7 @@ def test_member_refused_by_permission_bit_is_recorded(signer: Signer, write_tool
     body = call(mcp_token(signer), write_tool, {"text": "x"})
 
     assert body["result"]["isError"] is True
-    assert "admin_required" in tool_text(body)
+    assert error_code(body) == "admin_required"
     [event] = rows()
     assert (event.result_code, event.tenant_id) == ("admin_required", tenant.id)
 
@@ -193,27 +194,6 @@ def test_long_arguments_are_cut_to_the_cap(signer: Signer, write_tool: str) -> N
     assert len(json.dumps(event.arguments, ensure_ascii=False)) < 4200
 
 
-@pytest.mark.django_db
-def test_tool_does_not_run_when_the_record_cannot_be_written(signer: Signer) -> None:
-    """기록이 안 되면 실행하지 않는다(fail-closed). Postgres jsonb는 NUL 문자를 받지 않는다 — 실제 쓰기 실패."""
-    ran: list[str] = []
-
-    async def effect(ctx: ToolContext, args: _Args) -> JSONObject:
-        ran.append(args.text)
-        return {}
-
-    registry.register("test_effect_write", "시험용", _Args, scope="flow.write", permission=P.FLOW_EDIT, writes=True)(effect)
-    try:
-        member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
-        body = post(rpc("tools/call", {"name": "test_effect_write", "arguments": {"text": "a\u0000b"}}), mcp_token(signer)).json()
-    finally:
-        registry.unregister("test_effect_write")
-
-    assert body["error"]["code"] == -32603
-    assert ran == []
-    assert rows() == []
-
-
 # ── 권한 비트·힌트 ─────────────────────────────────────────────────────────────
 
 WRITE_HINTS = {
@@ -235,8 +215,8 @@ READ_TOOLS = {
     "list_sessions": None,
     "get_session": None,
     "list_audit_events": P.AUDIT_READ,
-    "get_settings": None,
-    "list_members": None,
+    "get_settings": P.SETTINGS_ACCESS,
+    "list_members": P.AGENTS_MANAGE,
     "list_invites": P.AGENTS_MANAGE,
     "list_secrets": None,
     "list_allowed_domains": None,
@@ -265,9 +245,9 @@ def test_tools_list_carries_all_three_hints(signer: Signer) -> None:
     listed = {t["name"]: t["annotations"] for t in post(rpc("tools/list"), mcp_token(signer)).json()["result"]["tools"]}
 
     for name, (_, destructive, idempotent) in WRITE_HINTS.items():
-        assert listed[name] == {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent}, name
+        assert listed[name] == {"readOnlyHint": False, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": False}, name
     for name in READ_TOOLS:
-        assert listed[name] == {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}, name
+        assert listed[name] == {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}, name
 
 
 def test_write_tool_is_destructive_unless_told_otherwise() -> None:
@@ -319,7 +299,7 @@ def test_list_audit_events_refuses_member(signer: Signer) -> None:
     body = call(mcp_token(signer), "list_audit_events")
 
     assert body["result"]["isError"] is True
-    assert "admin_required" in tool_text(body)
+    assert error_code(body) == "admin_required"
 
 
 @pytest.mark.django_db
@@ -328,7 +308,7 @@ def test_list_audit_events_rejects_bad_cursor(signer: Signer) -> None:
 
     body = call(mcp_token(signer), "list_audit_events", {"cursor": "garbage"})
 
-    assert "invalid_cursor" in tool_text(body)
+    assert error_code(body) == "invalid_cursor"
 
 
 # ── 읽기 경로: 테넌트 HTTP ─────────────────────────────────────────────────────

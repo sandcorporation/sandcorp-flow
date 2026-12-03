@@ -32,7 +32,7 @@ async def _all_at_once() -> None:
 
 
 async def test_test_loops_get_the_same_pool_as_production():
-    await _all_at_once()  # conftest 의 event_loop_policy 가 install_loop_thread_pool 을 부른다
+    await _all_at_once()  # conftest 의 pytest_asyncio_loop_factories 가 install_loop_thread_pool 을 부른다
 
 
 def test_install_sizes_a_fresh_loop():

@@ -6,6 +6,10 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 
 
+# 새 조직의 기본 지시문(#491) — 한국 가게용 서비스라 첫 값도 한국어. 기존 조직의 값은 그대로(AlterField 는 default 만 바꾼다).
+DEFAULT_SYSTEM_PROMPT = "당신은 친절한 상담 도우미입니다. 질문에 쉽고 간결하게 답하세요."
+
+
 class User(models.Model):
     """sandcorp-auth 사용자 — External Identity `(iss, sub)`로 식별한다(ADR-0028).
 
@@ -24,6 +28,8 @@ class User(models.Model):
     name = models.CharField(max_length=255, null=True, blank=True)
     email = models.CharField(max_length=320, null=True, blank=True)
     email_verified = models.BooleanField(null=True, blank=True)
+    trial_granted_at = models.DateTimeField(null=True, blank=True)
+    """무료 AI 대화(``TRIAL_TURNS``)를 받은 때(#570) — 계정마다 처음 만든 조직 한 번뿐. 비어 있으면 아직 받지 않았다."""
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -58,10 +64,11 @@ def default_trial_turns() -> int:
 
 
 class TenantManager(models.Manager):
-    def create_with_key(self, name: str, raw_key: str) -> "Tenant":
+    def create_with_key(self, name: str, raw_key: str, **config: str) -> "Tenant":
+        """조직 + 설정 행. ``config`` 는 설정 행의 처음 값(브랜드 텍스트·환영 문구 등)이다."""
         key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
         tenant = self.create(name=name, tenant_key_hash=key_hash)
-        TenantConfig.objects.create(tenant=tenant)
+        TenantConfig.objects.create(tenant=tenant, **config)
         return tenant
 
 
@@ -77,6 +84,8 @@ class Tenant(models.Model):
     # 체험 한도(Trial Quota, ADR-0026): 자기 LLM Provider가 없을 때 플랫폼 키로 돌 수 있는 남은 방문자 턴.
     # 차감은 apps.tenants.trial.admit_turn의 조건부 UPDATE로만 한다(음수 없음).
     trial_turns_remaining = models.PositiveIntegerField(default=default_trial_turns)
+    # 처음부터 무료 대화가 없던 조직(계정이 이미 받은 뒤 만든 조직, #570) — 「다 썼다」가 아니라 「첫 조직에만」으로 보이게 한다.
+    trial_not_granted = models.BooleanField(default=False, db_default=False)
     # 온보딩으로 이 조직을 만든 사람(사용자당 생성 상한용). Operator가 만든 조직은 비어 있다.
     created_by = models.ForeignKey(
         "User", on_delete=models.SET_NULL, null=True, blank=True, related_name="created_tenants"
@@ -206,6 +215,11 @@ class RefreshToken(models.Model):
     token_hash = models.CharField(max_length=64, unique=True)
     family_expires_at = models.DateTimeField()
     used = models.BooleanField(default=False)
+    used_at = models.DateTimeField(null=True, blank=True)  # 소비 시각 — 유예 창(겹친 정상 요청) 판정 (#592)
+    # 로그인한 브라우저의 기기 식별 쿠키 해시. 회전이 물려받고, 유예 창은 같은 값을 보낸 요청에만 열린다(#629). 빈 값 = 묶기 전에 발급.
+    client_hash = models.CharField(max_length=64, blank=True, default="", db_default="")
+    # 이 토큰을 처음 소비한 요청의 기기 식별값 해시. 계보와 다르면 유예가 없다(#657). 빈 값 = 식별값 없이 소비했거나 열이 생기기 전.
+    used_by_client = models.CharField(max_length=64, blank=True, default="", db_default="")
     revoked = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -254,7 +268,7 @@ class TenantConfig(models.Model):
     ocr_api_key = models.TextField(blank=True, default="")
     ocr_model = models.CharField(max_length=255, blank=True, default="")
     system_prompt = models.TextField(
-        default="You are a helpful assistant. Answer questions clearly and concisely."
+        default=DEFAULT_SYSTEM_PROMPT
     )
     # 주제범위 제어(PRD-topic-scope-enforcement) — ON이면 scope_description 밖 질문을 거절한다.
     # 기본 OFF(opt-in)라 기존 테넌트 동작은 무변경. 빈 scope_description이면 fail-open(작동 안 함).
@@ -377,6 +391,20 @@ class TryIpDay(models.Model):
     class Meta:
         db_table = "try_ip_days"
         constraints = [models.UniqueConstraint(fields=["ip_hash", "day"], name="try_ip_day_unique")]
+
+
+class TrialWithdrawal(models.Model):
+    """탈퇴한 계정의 무료 AI 대화 지급 이력 — 검증된 이메일의 해시만 남긴다(#600). 같은 이메일로 다시 가입해도 무료 몫을 주지 않는다.
+
+    탈퇴(``forget_user``)가 User 와 함께 ``trial_granted_at`` 도 지우므로, 그 이력을 User 와 따로 둔다. 원문 이메일은 저장하지 않고,
+    보관은 ``apps.tenants.trial_history.RETENTION``(1년) — 지난 행은 ``prune_trial_withdrawals`` 가 지운다.
+    """
+
+    email_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "trial_withdrawals"
 
 
 class TrySpendDay(models.Model):

@@ -290,13 +290,13 @@ def test_invalid_tenant_list_is_400_with_server_message(client, tenant_with_key,
 
 
 @pytest.mark.django_db
-def test_member_cannot_change_lists_but_round_trip_passes(client, tenant_with_key, tenant_admin_token, tenant_member_token):
+def test_member_cannot_change_lists_nor_round_trip(client, tenant_with_key, tenant_admin_token, tenant_member_token):
     tenant, _ = tenant_with_key
     flow = _setup(tenant, tenant_origins=["https://shop.example.com"])
     r = jpatch(client, CONFIG, {"embed_origins": ["https://other.example.com"]}, tenant_member_token)
     assert r.status_code == 403
-    # 화면은 설정 전체를 되돌려 보낸다 — 같은 값은 통과.
-    assert jpatch(client, CONFIG, {"embed_origins": ["https://shop.example.com"]}, tenant_member_token).status_code == 200
+    # 설정 화면은 팀원에게 막혀 있다(#611) — 같은 값을 되돌려 보내는 저장도 403.
+    assert jpatch(client, CONFIG, {"embed_origins": ["https://shop.example.com"]}, tenant_member_token).status_code == 403
     r = jput(client, f"{BASE}{flow.id}/embed-origins/", {"origins": ["https://x.example.com"]}, tenant_member_token)
     assert r.status_code == 403
 

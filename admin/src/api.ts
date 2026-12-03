@@ -5,7 +5,7 @@ import { appsFlowsApiFlowsList } from './generated/endpoints/flows/flows'
 import { setAccess, clearAccess, getAccess, onAccessChange } from './auth'
 import { HttpError } from './mutator'
 import { getRole, registerRoleLoader, setRole } from './roleStore'
-import { settle } from './lib/failure'
+import { settle, koreanDetail } from './lib/failure'
 
 import {
   appsTenantsApiOperatorLogout,
@@ -14,6 +14,7 @@ import {
   appsTenantsApiCreateTenant,
   appsTenantsApiDeleteTenant,
   appsTenantsApiSuspendTenant,
+  appsTenantsApiReactivateTenant,
   appsTenantsApiOperatorAdminInvite,
 } from './generated/endpoints/operator/operator'
 import {
@@ -38,6 +39,8 @@ import {
   appsTenantsSecretsApiPutSecret,
   appsTenantsSecretsApiDeleteSecret,
 } from './generated/endpoints/tenant-secrets/tenant-secrets'
+import { appsMcpApiAuditEventsList } from './generated/endpoints/audit/audit'
+import type { AuditPageOut } from './generated/model'
 import {
   appsTenantsSecretsApiListDomains,
   appsTenantsSecretsApiAddDomain,
@@ -90,6 +93,7 @@ import {
   appsEscalationApiSendMessage,
   appsEscalationApiGetEscalationMessages,
   appsEscalationApiResolveEscalation,
+  appsEscalationApiCloseEscalation,
   appsEscalationApiSendTypingIndicator,
 } from './generated/endpoints/escalations/escalations'
 
@@ -124,6 +128,15 @@ export async function operatorAdminInvite(id: string) {
 export async function suspendTenant(id: string) {
   return (await appsTenantsApiSuspendTenant(id)).data
 }
+/** 정지된 조직을 되살린다(#555). 사유는 비어도 되지만 본문은 필수다. 정지 안 된 조직이면 409 — 사람이 읽는 문구로 바꿔 던진다. */
+export async function reactivateTenant(id: string, reason: string) {
+  try {
+    return (await appsTenantsApiReactivateTenant(id, { reason })).data
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 409) throw new Error('정지된 조직이 아닙니다. 목록을 새로 불러왔습니다.')
+    throw e
+  }
+}
 export async function deleteTenant(id: string) {
   await appsTenantsApiDeleteTenant(id)
 }
@@ -135,13 +148,14 @@ export async function deleteTenant(id: string) {
 export function memberLoginUrl(): string {
   return `${import.meta.env.VITE_API_BASE || ''}/api/auth/authorize/member`
 }
-// 「이 흐름으로 가입」(#42): 고객 로그인 뒤 옮기기 화면(/try/claim)으로 돌아온다 — 콜백은 언제나 표(ticket)를 준다.
+// 「흐름 가져오기」(#42): 고객 로그인 뒤 옮기기 화면(/try/claim)으로 돌아온다 — 콜백은 언제나 표(ticket)를 준다.
 export function claimLoginUrl(): string {
   return `${memberLoginUrl()}?then=try_claim`
 }
-/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김) null. */
+/** 옮길 체험 세션이 살아 있으면 그 템플릿 id, 없으면(만료·이미 옮김 — 서버가 200 null) null. 조회 자체가 실패하면 던진다 —
+ *  실패를 「없음」으로 알리지 않는다(#473). */
 export async function trySessionTemplate(): Promise<string | null> {
-  try { return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null } catch { return null }
+  return (await appsTenantsTryApiTrySessionGet()).data?.template ?? null
 }
 export class ClaimError extends Error {
   constructor(message: string, public code?: string) {
@@ -157,7 +171,7 @@ export async function claimTryFlow() {
     return (await appsTenantsTryApiTryClaimFlow({ headers: access ? { Authorization: `Bearer ${access}` } : {} })).data
   } catch (e) {
     const body = (e instanceof HttpError ? e.body ?? {} : {}) as { detail?: string; code?: string }
-    throw new ClaimError(body.detail || '흐름을 옮기지 못했습니다. 다시 시도하세요.', body.code)
+    throw new ClaimError(koreanDetail(body.detail, '흐름을 옮기지 못했습니다. 다시 시도하세요.'), body.code)
   }
 }
 export async function memberTenants() {
@@ -188,12 +202,12 @@ export async function createOrganization(name: string, slug: string) {
     if (e instanceof HttpError) {
       const body = (e.body ?? {}) as { detail?: string; reason?: string }
       if (e.status === 401) throw new OnboardingError('로그인이 만료되었습니다. 다시 로그인하세요.', 'expired')
-      throw new OnboardingError(body.detail || '조직을 만들지 못했습니다. 다시 시도하세요.', body.reason)
+      throw new OnboardingError(koreanDetail(body.detail, '조직을 만들지 못했습니다. 다시 시도하세요.'), body.reason) // 영어 서버 문구는 일반 문구로(#541)
     }
     throw e
   }
 }
-export type TrialState = 'byok' | 'trial' | 'exhausted' | 'unavailable' | 'platform_default'
+export type TrialState = 'byok' | 'trial' | 'exhausted' | 'not_granted' | 'unavailable' | 'platform_default'
 export async function getTrial() {
   return (await appsTenantsApiGetTrial()).data as { state: TrialState; remaining: number; limit: number }
 }
@@ -203,8 +217,9 @@ export async function agentLogout() {
 export async function agentLogoutAll() {
   try { await appsTenantsApiMemberLogoutAll() } finally { clearAccess('agent'); setRole(null) }
 }
-// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다).
-export const ACCOUNT_URL = 'https://auth.sandcorp.co.kr/account'
+// sandcorp-auth 계정 관리 화면(이름·이메일·탈퇴는 거기서 한다). 주소는 빌드 때 환경 값(VITE_ACCOUNT_URL)으로 받는다 —
+// 코드에 환경 주소를 박지 않는다(#465). 비어 있으면 「내 계정」 링크를 보이지 않는다.
+export const ACCOUNT_URL: string | undefined = import.meta.env.VITE_ACCOUNT_URL || undefined
 
 export async function memberMe() {
   return (await appsTenantsApiMemberMe()).data
@@ -252,19 +267,28 @@ export async function updateTenantConfig(data: any) {
 export async function quickSetupOpenAI(apiKey: string) {
   return (await appsTenantsApiProviderQuickSetup({ api_key: apiKey })).data
 }
+/** slug 저장. 409 `slug_taken`(중복, 가입과 같은 문구)과 400(형식·예약어)만 그 이유를 한국어로 말하는 Error 로 바꾼다. 그 밖(응답 없음·5xx·401·403)은 그대로 던져
+ *  화면이 `failureMessage` 로 일반 문구를 보이게 한다 — 연결 실패를 「형식·중복 확인」으로 안내하지 않는다(#474). */
 export async function updateTenantSlug(slug: string) {
   try {
     return (await appsTenantsApiUpdateSlug({ slug })).data
   } catch (e) {
-    throw new Error('slug 저장 실패 (형식·중복·예약어 확인)')
+    if (e instanceof HttpError && e.status === 409) {
+      // 가입과 같은 409 · code=slug_taken — 서버 문구(「이미 쓰는 주소예요.」)를 그대로 보인다(#464).
+      const body = (e.body ?? {}) as { detail?: unknown; code?: unknown }
+      if (body.code === 'slug_taken' && typeof body.detail === 'string' && body.detail) throw new Error(body.detail)
+    }
+    if (e instanceof HttpError && e.status === 400) {
+      const detail = String((e.body as { detail?: unknown } | undefined)?.detail ?? '')
+      if (/taken/i.test(detail)) throw new Error('이미 쓰는 주소입니다. 다른 공개 주소를 입력하세요.')
+      if (/format/i.test(detail)) throw new Error('공개 주소 형식이 맞지 않습니다. 형식·예약어를 확인하세요.')
+      throw new Error('공개 주소를 저장하지 못했습니다. 형식·중복·예약어를 확인하세요.')
+    }
+    throw e
   }
 }
 export async function resetTenantKey() {
-  try {
-    return (await appsTenantsApiResetTenantKey()).data
-  } catch (e) {
-    throw new Error('재발급 실패')
-  }
+  return (await appsTenantsApiResetTenantKey()).data // 실패 문구는 부르는 쪽이 정한다(로그인 만료·권한 없음은 그대로, 그 밖은 일반 문구, #540)
 }
 
 // provider의 사용가능 모델 목록을 폼 현재 값으로 조회한다(어드민 "모델 불러오기").
@@ -327,17 +351,11 @@ export async function getSessionMessages(sessionId: string) {
 export async function listSessions(limit = 50, offset = 0, flowId?: string) {
   return (await appsMemoryApiListSessions({ limit, offset, ...(flowId ? { flow_id: flowId } : {}) })).data
 }
-// 임의 세션 takeover — 자동-claimed escalation 생성. 409(다른 상담원 점유) 정규화(issue 140).
-export async function takeoverSession(
-  sessionId: string,
-): Promise<{ ok: boolean; status: number; escalation_id?: string }> {
-  try {
-    const r = await appsMemoryApiTakeoverSession(sessionId)
-    return { ok: true, status: r.status, escalation_id: (r.data as { escalation_id: string }).escalation_id }
-  } catch (e) {
-    if (e instanceof HttpError) return { ok: false, status: e.status }
-    throw e
-  }
+// 임의 세션 takeover — 자동-claimed escalation 생성. 409(다른 상담원 점유)·네트워크 거절(status 0)은 던지지 않고 값으로 돌려준다(#409).
+export type TakeoverResult = { ok: boolean; status: number; escalation_id?: string }
+export async function takeoverSession(sessionId: string): Promise<TakeoverResult> {
+  return settle(() => appsMemoryApiTakeoverSession(sessionId)).then((r): TakeoverResult =>
+    r.ok ? { ok: true, status: r.status, escalation_id: (r.value.data as { escalation_id: string }).escalation_id } : { ok: false, status: r.status })
 }
 export async function getSessionCheckpoint(sessionId: string) {
   try {
@@ -362,7 +380,7 @@ export async function listMemories(visitorId: string) {
 }
 export async function updateMemory(visitorId: string, memoryId: string, data: { key: string; value: string }) {
   try { return (await appsMemoryApiUpdateMemory(visitorId, memoryId, data)).data as MemoryOut }
-  catch (e) { throw secretsError(e, 'Memory를 저장하지 못했습니다.') }
+  catch (e) { throw secretsError(e, '기억을 저장하지 못했습니다.') }
 }
 export async function deleteMemory(visitorId: string, memoryId: string) {
   await appsMemoryApiDeleteMemoryEntry(visitorId, memoryId)
@@ -378,27 +396,31 @@ export async function listFlowOptions(): Promise<{ id: string; name: string }[]>
   const data = (await appsFlowsApiFlowsList()).data as unknown
   return Array.isArray(data) ? (data as { id: string; name: string }[]).map(f => ({ id: f.id, name: f.name })) : []
 }
-// claim은 409(이미 수락됨) 분기가 있어 status/ok로 정규화해 반환
-export async function claimEscalation(escalationId: string): Promise<{ status: number; ok: boolean }> {
-  try {
-    const r = await appsEscalationApiClaimEscalation(escalationId)
-    return { status: r.status, ok: true }
-  } catch (e) {
-    if (e instanceof HttpError) return { status: e.status, ok: false }
-    throw e
-  }
+// claim은 409(이미 수락됨) 분기가 있어 status/ok로 정규화해 반환 — 네트워크 거절은 status 0(#409)
+export async function claimEscalation(escalationId: string) {
+  return escalationAction(() => appsEscalationApiClaimEscalation(escalationId))
 }
 /** 상담 동작의 실패를 {status, ok}로 정규화한다(#370). 응답이 없는 실패(네트워크 거절)는 status 0 이다(#398).
  *  화면 버튼 동작의 runAction 과 같은 settle 을 쓴다(#413). */
-async function escalationAction(call: () => Promise<{ status: number }>): Promise<{ status: number; ok: boolean }> {
+async function escalationAction<X extends object = Record<never, never>>(
+  call: () => Promise<{ status: number }>, extra?: (value: { status: number }) => X,
+): Promise<{ status: number; ok: boolean } & Partial<X>> {
   const r = await settle(call)
-  return { status: r.status, ok: r.ok }
+  return { status: r.status, ok: r.ok, ...(r.ok && extra ? extra(r.value) : {}) } as { status: number; ok: boolean } & Partial<X>
 }
+/** 보낸 말의 id(`messageId`)도 돌려준다 — 대화 재조회와 id 로 합친다(#507). */
 export async function sendEscalationMessage(escalationId: string, content: string) {
-  return escalationAction(() => appsEscalationApiSendMessage(escalationId, { content }))
+  return escalationAction(
+    () => appsEscalationApiSendMessage(escalationId, { content }),
+    (r) => ({ messageId: (r as { data?: { message_id?: string } }).data?.message_id || undefined }),
+  )
 }
 export async function resolveEscalation(escalationId: string) {
   return escalationAction(() => appsEscalationApiResolveEscalation(escalationId))
+}
+/** 사람이 대화를 끝낸다(#471) — 맡은 사람·Admin, 대기 카드는 Admin 만. 방문자는 더 보낼 수 없다. */
+export async function closeEscalation(escalationId: string) {
+  return escalationAction(() => appsEscalationApiCloseEscalation(escalationId))
 }
 export async function sendTypingIndicator(escalationId: string) {
   return escalationAction(() => appsEscalationApiSendTypingIndicator(escalationId))
@@ -476,14 +498,19 @@ export async function operatorUsage(days = 30): Promise<OperatorUsageOut> {
 }
 
 // --- Tenant Secret·허용 도메인 (#113) ---------------------------------------
-// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 그대로).
+// 실패는 사용자에게 보일 문구의 Error 로 바꿔 던진다(403 은 고정 문구, 422/409 는 서버 detail 이 한국어일 때만 그대로).
 function secretsError(e: unknown, fallback: string): Error {
   if (e instanceof HttpError) {
     if (e.status === 403) return new Error('권한이 없습니다.')
     const detail = (e.body as { detail?: unknown } | undefined)?.detail
-    if (typeof detail === 'string' && detail) return new Error(detail)
+    return new Error(koreanDetail(detail, fallback)) // 서버 문구가 한국어일 때만 그대로 — 영어 detail 은 일반 문구(#541)
   }
   return new Error(fallback)
+}
+
+/** 연결 기록(MCP 쓰기 감사 로그) 한 쪽 — 관리자만(AUDIT_READ). 다음 쪽은 앞 응답의 next_cursor 로 받는다(#552). */
+export async function listAuditEvents(cursor?: string | null): Promise<AuditPageOut> {
+  return (await appsMcpApiAuditEventsList({ limit: 50, ...(cursor ? { cursor } : {}) })).data
 }
 
 export interface SecretItem { name: string; created_at: string; updated_at: string }

@@ -211,6 +211,7 @@ def test_cannot_select_a_tenant_you_do_not_belong_to(server) -> None:
     r = client.post("/api/auth/member/select", {"tenant_id": str(stranger.id)}, content_type="application/json")
 
     assert r.status_code == 403
+    assert r.json()["detail"] == "이 조직의 팀원이 아닙니다."  # 화면에 그대로 나온다(#532)
     assert "member_refresh" not in client.cookies
 
 
@@ -225,7 +226,34 @@ def test_inactive_membership_and_suspended_tenant_do_not_count(server) -> None:
     suspended.save()
 
     path, params = landing(login(Client(), server))
+    assert params == {"login_error": "tenant_suspended"}  # #527 정지 조직만 있으면 온보딩이 아니라 사유
+
+
+@pytest.mark.django_db
+def test_only_an_inactive_membership_still_goes_to_onboarding(server) -> None:
+    make_membership(new_tenant("Gone"), "member", sub=MEMBER_SUB, is_active=False)
+
+    client = Client()
+    path, params = landing(login(client, server))
+
     assert params == {"onboarding": "1"}
+
+
+@pytest.mark.django_db
+def test_suspended_tenant_does_not_hide_an_active_one(server) -> None:
+    from apps.tenants.models import Membership, User
+
+    active = new_tenant("Open")
+    make_membership(active, "member", sub=MEMBER_SUB)
+    paused = new_tenant("Paused")
+    Membership.objects.create(user=User.objects.get(sub=MEMBER_SUB), tenant=paused)
+    paused.is_active = False
+    paused.save()
+
+    client = Client()
+    path, params = landing(login(client, server))
+
+    assert params == {} and "member_refresh" in client.cookies
 
 
 @pytest.mark.django_db
@@ -262,7 +290,7 @@ def test_invite_link_makes_the_invitee_a_member_with_the_given_role(
     invitee = Client()
     path, params = landing(login(invitee, server, start_url=url))
 
-    assert path == MEMBER_HOME and params == {}
+    assert path == MEMBER_HOME and params == {"joined": "1"}  # 화면이 「합류했어요」를 한 번 띄운다(#489)
     joined = Membership.objects.get(user__sub=MEMBER_SUB)
     assert joined.tenant == tenant and joined.role == "admin"
     me = invitee.get("/api/tenant/members/me", **_hdr(open_session(invitee))).json()
@@ -316,7 +344,7 @@ def test_revoked_or_made_up_invite_is_refused(server, tenant_admin_token) -> Non
     assert client.delete(f"/api/tenant/invites/{invite_id}", **_hdr(tenant_admin_token)).status_code == 204
     assert client.get("/api/tenant/invites/", **_hdr(tenant_admin_token)).json() == []
 
-    assert landing(login(Client(), server, start_url=url))[1] == {"login_error": "invite_invalid"}
+    assert landing(login(Client(), server, start_url=url))[1] == {"login_error": "invite_revoked"}  # #489
     made_up = "/api/auth/authorize/member?invite=not-a-real-token"
     assert landing(login(Client(), server, start_url=made_up))[1] == {"login_error": "invite_invalid"}
 
@@ -436,10 +464,10 @@ def test_forget_user_never_removes_the_owner() -> None:
     from apps.tenants.models import Operator
     from apps.tenants.members import owner_operator
 
-    owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
 
-    assert forget_user("https://auth.sandcorp.co.kr", "farrar142") is False
-    assert Operator.objects.filter(user__sub="farrar142").exists()
+    assert forget_user("https://auth.sandcorp.co.kr", "owner-sub") is False
+    assert Operator.objects.filter(user__sub="owner-sub").exists()
 
 
 @pytest.mark.django_db
@@ -510,7 +538,7 @@ def test_seed_e2e_member_serves_tenant_requests(tmp_path) -> None:
 
     (tmp_path / "a.req").write_text("E2E 요청 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     me = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "a.token").read_text()))
@@ -528,7 +556,7 @@ def test_seed_e2e_member_serves_tenant_with_embedded_flow(tmp_path) -> None:
 
     (tmp_path / "e.req").write_text("E2E 임베드 조직\nembed-flow")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     flow = Flow.objects.get(embed_key=(tmp_path / "e.embed").read_text())
@@ -543,7 +571,7 @@ def test_seed_e2e_member_serves_a_second_admin_for_each_tenant(tmp_path) -> None
 
     (tmp_path / "b.req").write_text("E2E 둘째 Admin 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     first = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "b.token").read_text())).json()
@@ -559,7 +587,7 @@ def test_seed_e2e_member_can_give_both_admins_the_same_name(tmp_path) -> None:
 
     (tmp_path / "e.req").write_text("E2E 같은 이름 조직\ndefault-flow\nsame-admin-names")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     first = Client().get("/api/tenant/members/me", **_hdr((tmp_path / "e.token").read_text())).json()
@@ -577,9 +605,30 @@ def test_seed_e2e_member_can_give_the_tenant_a_default_flow(tmp_path) -> None:
     (tmp_path / "c.req").write_text("E2E 기본 흐름 조직\ndefault-flow")
     (tmp_path / "d.req").write_text("E2E 빈 조직")
     call_command(
-        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--wait-seconds", "1"
+        "seed_e2e_member", "--token-file", "/dev/null", "--serve-tenants-from", str(tmp_path), "--once"
     )
 
     with_flow = Flow.objects.filter(tenant__name="E2E 기본 흐름 조직")
     assert with_flow.count() == 1 and with_flow.get().is_public and with_flow.get().deployed_version is not None
     assert not Flow.objects.filter(tenant__name="E2E 빈 조직").exists()
+
+
+@pytest.mark.django_db
+def test_owner_operator_login_saves_only_the_columns_it_changes() -> None:
+    """대표 로그인이 Operator 행 전체를 덮어쓰지 않는다 — 같은 때 바뀐 다른 열을 되돌리지 않는다(#534)."""
+    from django.conf import settings
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.tenants.members import owner_operator
+    from apps.tenants.models import Operator
+
+    Operator.objects.create(username="owner-sub", first_name="먼저 있던 이름")  # user 를 아직 잇지 않은 행
+    with CaptureQueriesContext(connection) as queries:
+        owner_operator(settings.AUTH_ISSUER, "owner-sub")
+
+    updates = [q["sql"] for q in queries if q["sql"].startswith('UPDATE "operators"')]
+    assert len(updates) == 1
+    set_clause = updates[0].split(" SET ")[1].split(" WHERE ")[0]
+    assert set_clause.count("=") == 1 and '"user_id"' in set_clause  # 비밀번호·이름·권한 열은 쓰지 않는다
+    assert Operator.objects.get(username="owner-sub").first_name == "먼저 있던 이름"

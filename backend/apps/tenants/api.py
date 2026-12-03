@@ -3,7 +3,7 @@ from typing import List, Literal
 from ninja import Router, Schema
 from urllib.parse import urlencode
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -12,19 +12,25 @@ from apps.tenants.auth import (
     operator_auth, tenant_key_auth, member_auth, member_or_tenant_key_auth,
 )
 from apps.tenants.auth_cookies import (
-    set_refresh_cookie, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
+    set_refresh_cookie, start_session, client_of, clear_refresh_cookie, cookie_name, OPERATOR, MEMBER,
 )
 from apps.tenants.members import (
-    InviteRejected, accept_invite, active_memberships, create_invite, issue_member_ticket,
-    pending_invites, read_member_ticket,
+    InviteRejected, accept_invite, active_memberships, create_invite, has_suspended_membership, issue_member_ticket,
+    member_ticket_is_for_claim, pending_invites, read_member_ticket,
 )
 from apps.tenants import members as members_service, withdrawal
-from apps.tenants.config_rules import hours_changes_error, topic_scope_error
+from apps.tenants.config_rules import (
+    APPROVAL_NEEDS_SECOND_ADMIN_CODE,
+    deploy_approval_error,
+    deploy_approver_shortage,
+    hours_changes_error,
+    topic_scope_error,
+)
 from apps.tenants.permissions import (
-    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, WEBHOOK_MANAGE, require_permission,
+    AGENTS_MANAGE, FLOW_APPROVE, FLOW_DEPLOY, FLOW_PUBLIC_VIEW, PROVIDERS_MANAGE, SETTINGS_ACCESS, WEBHOOK_MANAGE, has_permission, require_permission,
 )
 from apps.tenants.refresh_tokens import (
-    issue_session, rotate, revoke_all, revoke_session, RefreshRejected,
+    rotate, revoke_all, revoke_session, RefreshRejected, SubjectRefused,
 )
 from apps.tenants.models import Membership, Operator, Tenant, TenantConfig, TenantInvite
 from apps.tenants import authkit
@@ -84,6 +90,8 @@ class TenantConfigOut(Schema):
     """기본 흐름 주소와 자기 목록이 없는 흐름을 붙일 수 있는 사이트(#248). 비면 어디서나."""
     require_identity_verification: bool
     deploy_requires_approval: bool = False
+    deploy_approver_shortage: bool = False
+    """승인 필요가 켜져 있는데 승인할 다른 관리자가 없다(#627) — 설정을 끄면 풀린다. 읽기 전용."""
     public_flow_view: bool = False
     topic_scope_enabled: bool
     scope_description: str
@@ -192,9 +200,10 @@ class InviteCreatedOut(InviteOut):
     url: str
 
 
-def _member_out(m: Membership) -> dict:
+def _member_out(m: Membership, *, email_visible: bool = True) -> dict:
     return {
-        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name, "email": m.user.email,
+        "id": str(m.id), "user_id": str(m.user_id), "name": m.user.name,
+        "email": m.user.email if email_visible else None,
         "sub_tail": m.user.sub[-6:], "is_active": m.is_active, "role": m.role,
     }
 
@@ -214,17 +223,32 @@ def _invite_created(request, invite: TenantInvite, raw: str) -> dict:
     return {**_invite_out(invite), "token": raw, "url": _invite_url(request, raw)}
 
 
+REFRESH_SESSION_INVALID = "session_invalid"
+
+
+def _member_refusal(subject) -> str | None:
+    """멤버 refresh 를 거절할 사유 code. 토큰을 소비하기 전에 본다(#527)."""
+    if not isinstance(subject, Membership):
+        return REFRESH_SESSION_INVALID
+    # 사유 코드(덧붙임) — 쿠키를 가진 본인에게만 가는 응답이라 새로 드러나는 것이 없다. 화면이 정지·비활성을 가려 안내한다.
+    if not subject.tenant.is_active:
+        return "tenant_suspended"
+    if not subject.is_active:
+        return "membership_inactive"
+    return None
+
+
 @member_router.post("/auth/refresh", response={200: LoginOut, 401: dict}, auth=None)
 def member_refresh(request, response: HttpResponse):
     raw = request.COOKIES.get(cookie_name(MEMBER))
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw)
+        subject, new_raw = rotate(raw, client=client_of(request, MEMBER), check=_member_refusal)
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
-    if not isinstance(subject, Membership) or not subject.is_active or not subject.tenant.is_active:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
+    except SubjectRefused as refused:
+        return 401, {"detail": "Invalid refresh token", "code": refused.code}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_member_access_token(subject)}
 
@@ -262,9 +286,13 @@ def _get_tenant_from_auth(auth_obj) -> Tenant:
 
 @member_router.get("/", response=list[MemberOut], auth=member_or_tenant_key_auth)
 def list_members(request):
+    require_permission(request.auth, AGENTS_MANAGE)  # 팀원 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     tenant = _get_tenant_from_auth(request.auth)
+    # 이메일은 관리자(와 키 인증)에게만 — 팀원에게는 자기 행 말고는 응답에 싣지 않는다(#578, #593).
+    can_see_emails = has_permission(request.auth, AGENTS_MANAGE)
+    me = request.auth.id if isinstance(request.auth, Membership) else None
     return [
-        _member_out(m)
+        _member_out(m, email_visible=can_see_emails or m.id == me)
         for m in Membership.objects.select_related("user").filter(tenant=tenant).order_by("created_at")
     ]
 
@@ -346,12 +374,12 @@ def _login_redirect(reason: str | None = None) -> HttpResponseRedirect:
     return _redirect(settings.AUTH_LOGIN_REDIRECT)
 
 
-def _set_member_ticket(response: HttpResponse, user) -> None:
+def _set_member_ticket(response: HttpResponse, user, *, claim: bool = False) -> None:
     from apps.tenants.members import TICKET_MAX_AGE_SECONDS
 
     response.set_cookie(
         MEMBER_TICKET_COOKIE,
-        issue_member_ticket(user),
+        issue_member_ticket(user, claim=claim),
         max_age=TICKET_MAX_AGE_SECONDS,
         httponly=True,
         secure=not settings.DEBUG,
@@ -368,7 +396,7 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         # 「이 흐름으로 가입」(#42): 테넌트 수와 무관하게 표만 주고 옮기기 화면으로 — 거기서 새 테넌트를 만들거나
         # Admin인 테넌트를 고른 뒤(기존 온보딩·선택 엔드포인트) 그 세션으로 /api/try/claim/ 을 부른다.
         response = _redirect(settings.AUTH_TRY_CLAIM_REDIRECT)
-        _set_member_ticket(response, login.user)
+        _set_member_ticket(response, login.user, claim=True)
         return response
     if login.invite:
         try:
@@ -376,14 +404,17 @@ def _member_landing(login: MemberLogin) -> HttpResponseRedirect:
         except InviteRejected as exc:
             return _redirect(target, login_error=exc.reason)
         if joined.is_active and joined.tenant.is_active:
-            response = _redirect(target)
-            set_refresh_cookie(response, joined, issue_session(joined))
+            response = _redirect(target, joined="1")  # 화면이 「○○ 조직에 합류했어요」를 한 번 띄운다
+            start_session(response, joined)
             return response
     memberships = active_memberships(login.user)
     if len(memberships) == 1:
         response = _redirect(target)
-        set_refresh_cookie(response, memberships[0], issue_session(memberships[0]))
+        start_session(response, memberships[0])
         return response
+    if not memberships and has_suspended_membership(login.user):
+        # 활성 조직이 없고 정지된 조직의 활성 멤버십만 있다 — 「조직이 없습니다」(온보딩)가 아니라 정지 사유로 보낸다(#527)
+        return _redirect(target, login_error="tenant_suspended")
     response = _redirect(target, **({"select_tenant": "1"} if memberships else {"onboarding": "1"}))
     _set_member_ticket(response, login.user)
     return response
@@ -471,7 +502,7 @@ def login_callback(request):
     operator = owner_operator(settings.AUTH_ISSUER, access.sub, identity)
     response = _login_redirect()
     # Refresh 쿠키 경로는 /api/operator/auth(refresh·logout만 받는다). 콜백 응답에서 심어도 된다.
-    set_refresh_cookie(response, operator, issue_session(operator))
+    start_session(response, operator)
     return response
 
 
@@ -527,8 +558,8 @@ def member_select_tenant(request, body: SelectTenantIn, response: HttpResponse):
         return 401, {"detail": "로그인이 필요합니다."}
     membership = next((m for m in active_memberships(user) if str(m.tenant_id) == body.tenant_id), None)
     if membership is None:
-        return 403, {"detail": "이 테넌트의 멤버가 아닙니다."}
-    set_refresh_cookie(response, membership, issue_session(membership))
+        return 403, {"detail": "이 조직의 팀원이 아닙니다."}
+    start_session(response, membership)
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
     return 200, {"access_token": create_member_access_token(membership)}
 
@@ -554,15 +585,29 @@ def member_create_tenant(request, body: OnboardingIn, response: HttpResponse):
     user = read_member_ticket(request.COOKIES.get(MEMBER_TICKET_COOKIE))
     if user is None:
         return 401, {"detail": "로그인이 필요합니다."}
-    if not onboarding.allow_attempt(onboarding.client_ip(request)):
-        return 429, {"detail": "잠시 후 다시 시도해 주세요."}
+    ip = onboarding.client_ip(request)
+    if not onboarding.allow_attempt(ip):
+        from apps.core.retry import retry_message
+
+        wait = onboarding.attempt_retry_after(ip)
+        response["Retry-After"] = str(wait)
+        return 429, {"detail": retry_message(wait, "지금은 조직을 만들 수 없어요(이 연결에서 만든 조직이 많아요).")}
     try:
-        membership = onboarding.create_tenant_for(user, body.name, body.slug)
+        # 「이 흐름으로 가입」 표로 만들면서 옮길 체험이 실제로 살아 있는 조직만 시드 기본 흐름 없이 만든다 — 옮긴 흐름이 기본 흐름이
+        # 된다(#494). 옮길 체험이 없으면(#598) 다른 조직처럼 기본 흐름을 심는다.
+        membership = onboarding.create_tenant_for(
+            user, body.name, body.slug,
+            seed_default_flow=onboarding.seeds_default_flow(
+                claim_ticket=member_ticket_is_for_claim(request.COOKIES.get(MEMBER_TICKET_COOKIE)),
+                claimable_session=request.COOKIES.get(onboarding.CLAIMABLE_COOKIE) == "1",
+            ),
+        )
     except onboarding.OnboardingRejected as exc:
         status = 409 if exc.reason in ("slug_taken", "limit_reached") else 400
-        return status, {"detail": exc.message, "reason": exc.reason}
-    set_refresh_cookie(response, membership, issue_session(membership))
+        return status, {"detail": exc.message, "reason": exc.reason, "code": exc.reason}
+    start_session(response, membership)
     response.delete_cookie(MEMBER_TICKET_COOKIE, path=MEMBER_TICKET_COOKIE_PATH)
+    response.delete_cookie(onboarding.CLAIMABLE_COOKIE, path=onboarding.CLAIMABLE_COOKIE_PATH)
     return 201, {
         "tenant_id": str(membership.tenant_id),
         "tenant_name": membership.tenant.name,
@@ -576,11 +621,11 @@ def operator_refresh(request, response: HttpResponse):
     if not raw:
         return 401, {"detail": "No refresh token"}
     try:
-        subject, new_raw = rotate(raw)
+        subject, new_raw = rotate(raw, client=client_of(request, OPERATOR))
     except RefreshRejected:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     if not isinstance(subject, Operator) or subject.user_id is None:
-        return 401, {"detail": "Invalid refresh token"}
+        return 401, {"detail": "Invalid refresh token", "code": REFRESH_SESSION_INVALID}
     set_refresh_cookie(response, subject, new_raw)
     return 200, {"access_token": create_operator_access_token(subject)}
 
@@ -603,13 +648,11 @@ def operator_logout_all(request, response: HttpResponse):
 
 @operator_router.post("/tenants/", response={201: TenantCreatedOut}, auth=operator_auth)
 def create_tenant(request, body: TenantIn):
-    from apps.flows.defaults import ensure_default_flow
+    from apps.tenants.onboarding import create_organization
 
-    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다.
+    # 이름은 겹쳐도 된다(#402) — 목록에서는 slug 로 구분한다. 브랜드 텍스트·환영 문구 기본값은 생성 서비스가 넣는다(#534).
     raw_key = secrets.token_urlsafe(32)
-    with transaction.atomic():
-        tenant = Tenant.objects.create_with_key(name=body.name, raw_key=raw_key)
-        ensure_default_flow(tenant.id)
+    tenant = create_organization(body.name, raw_key=raw_key)
     invite, raw_invite = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {
         "id": str(tenant.id),
@@ -654,7 +697,37 @@ def _operator_tenant_or_404(tenant_id: str) -> Tenant:
 def suspend_tenant(request, tenant_id: str):
     tenant = _operator_tenant_or_404(tenant_id)
     tenant.is_active = False
-    tenant.save()
+    tenant.save(update_fields=["is_active"])  # 그 사이 바뀐 체험 턴·slug·키 해시 칸을 덮지 않는다(#456)
+    admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
+    return _tenant_out(tenant, admins)
+
+
+class ReactivateIn(Schema):
+    reason: str = ""
+
+
+@operator_router.patch(
+    "/tenants/{tenant_id}/reactivate", response={200: TenantOut, 409: dict}, auth=operator_auth
+)
+def reactivate_tenant(request, tenant_id: str, body: ReactivateIn):
+    """정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.
+    되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409."""
+    from django.utils import timezone
+
+    from apps.events.models import EventStore
+
+    reason = body.reason.strip()
+    now = timezone.now()
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().get(pk=_operator_tenant_or_404(tenant_id).pk)
+        if tenant.is_active:
+            return 409, {"detail": "정지된 조직이 아닙니다.", "code": "tenant_not_suspended"}
+        tenant.is_active = True
+        tenant.save(update_fields=["is_active"])  # 정지와 같이 그 사이 바뀐 칸을 덮지 않는다(#456)
+        EventStore.objects.create(
+            type="tenant.reactivated", aggregate_id=str(tenant.id), tenant_id=str(tenant.id), occurred_at=now,
+            payload={"by": request.auth.username, "reason": reason, "at": now.isoformat()},
+        )
     admins = Membership.objects.filter(tenant=tenant, role=Membership.ROLE_ADMIN, is_active=True).count()
     return _tenant_out(tenant, admins)
 
@@ -671,16 +744,21 @@ def operator_admin_invite(request, tenant_id: str):
     """주인 없는 Tenant(또는 추가 Admin)를 위한 Admin 초대 링크(7일·1회용). 테넌트 생성 때와 같은 경로."""
     tenant = _operator_tenant_or_404(tenant_id)
     if not tenant.is_active:
-        return 400, {"detail": "정지된 Tenant에는 초대를 만들 수 없습니다"}
+        return 400, {"detail": "정지된 조직에는 초대를 만들 수 없습니다."}
     invite, raw = create_invite(tenant, Membership.ROLE_ADMIN)
     return 201, {"url": _invite_url(request, raw), "expires_at": invite.expires_at.isoformat()}
 
 
-@operator_router.delete("/tenants/{tenant_id}", response={204: None}, auth=operator_auth)
+@operator_router.delete("/tenants/{tenant_id}", response={204: None, 409: dict}, auth=operator_auth)
 def delete_tenant(request, tenant_id: str):
+    from django.db.models import ProtectedError
+
     from apps.tenants.purge import purge_tenant
 
-    purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    try:
+        purge_tenant(_operator_tenant_or_404(tenant_id).id)
+    except ProtectedError:  # 지우는 내내 새 대화가 이어졌다 — 다시 시도하면 된다(#459)
+        return 409, {"detail": "지우는 동안 새 대화가 계속 생겨 끝내지 못했습니다. 잠시 뒤 다시 시도해 주세요."}
     return 204, None
 
 
@@ -706,6 +784,7 @@ def _config_out(config):
         "embed_origins": config.embed_origins,
         "require_identity_verification": config.require_identity_verification,
         "deploy_requires_approval": config.deploy_requires_approval,
+        "deploy_approver_shortage": deploy_approver_shortage(config),
         "public_flow_view": config.public_flow_view,
         "topic_scope_enabled": config.topic_scope_enabled,
         "scope_description": config.scope_description,
@@ -732,7 +811,7 @@ def _config_out(config):
 
 
 class TrialOut(Schema):
-    state: Literal["byok", "trial", "exhausted", "unavailable", "platform_default"]
+    state: Literal["byok", "trial", "exhausted", "not_granted", "unavailable", "platform_default"]
     remaining: int
     limit: int
 
@@ -748,6 +827,7 @@ def get_trial(request):
 
 @tenant_router.get("/config/", response=TenantConfigOut)
 def get_config(request):
+    require_permission(request.auth, SETTINGS_ACCESS)  # 설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     return _config_out(request.auth.tenant.config)
 
 
@@ -811,8 +891,9 @@ def _key_field_changed(config, field: str, value: str | None) -> bool:
     return bool(value) or bool(getattr(config, field))  # 빈 값은 저장된 키를 지우는 때만 변경
 
 
-@tenant_router.patch("/config/", response={200: TenantConfigOut, 400: dict})
+@tenant_router.patch("/config/", response={200: TenantConfigOut, 400: dict, 409: dict})
 def update_config(request, body: TenantConfigIn):
+    require_permission(request.auth, SETTINGS_ACCESS)  # 설정 화면은 팀원 메뉴에 없다 — 주소로 열어도 서버가 막는다(#611)
     config = request.auth.tenant.config
     # Admin 전용 필드는 「값이 바뀔 때만」 권한을 본다 — 관리 화면·MCP는 설정 전체를 되돌려 보내므로 같은 값은 통과(#39·#152).
     for field, perm in CONFIG_FIELD_PERMISSIONS.items():
@@ -849,7 +930,7 @@ def update_config(request, body: TenantConfigIn):
         try:
             check_tenant_url(body.webhook_url, WEBHOOK_SCHEMES)
         except SafeHttpError as e:
-            return 400, {"detail": f"웹훅 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
+            return 400, {"detail": f"알림 주소를 쓸 수 없습니다: {user_message(e, WEBHOOK_SCHEMES)}"}
 
     # 주제범위 제어를 켜려면 범위 설명이 있어야 한다(빈 채로 켜면 판정 기준이 없어 fail-open으로
     # 무력화됨 — 사용자에게 명시적으로 막아 안내한다, issue 199).
@@ -865,6 +946,9 @@ def update_config(request, body: TenantConfigIn):
     # 허용 사이트는 CSP 헤더에 그대로 들어간다 — 검증·정규화해 저장하고 정책 캐시를 지운다(#248).
     from apps.flows.embed_policy import EmbedOriginsInvalid, forget_tenant, normalize_embed_origins
 
+    # 이 요청이 바꾼 칸만 쓴다 — 위 Provider 검증(몇 초) 사이 MCP·다른 요청이 바꾼 칸(배포 승인·공개 보기·
+    # 임베드 출처)을 통째 save 가 옛 값으로 되돌리지 않게(#456).
+    touched: list[str] = []
     embed_origins = None
     if body.embed_origins is not None:
         try:
@@ -872,21 +956,32 @@ def update_config(request, body: TenantConfigIn):
         except EmbedOriginsInvalid as e:
             return 400, {"detail": e.message}
         config.embed_origins = embed_origins
+        touched.append("embed_origins")
 
     for field in ("model_id", "system_prompt", "agent_display_name", "webhook_url", "webhook_type", "welcome_message", "brand_name", "hitl_enabled", "hitl_timezone", "hitl_schedule", "hitl_holidays", "require_identity_verification", "deploy_requires_approval", "public_flow_view", "topic_scope_enabled", "scope_description", "scope_refusal_message", "llm_provider_type", "llm_base_url", "extraction_model", "embed_provider_type", "embed_base_url", "embed_model", "embed_dim", "ocr_provider_type", "ocr_base_url", "ocr_model"):
         value = getattr(body, field)
         if value is not None:
             setattr(config, field, value)
+            touched.append(field)
     # API 키는 평문으로 받아 암호화 저장한다(write-only). 단, GET이 돌려준 마스크 값을
     # 그대로 되돌려 보낸 경우(어드민 round-trip)는 무시해 실제 키를 보존한다.
     from apps.tenants.crypto import encrypt_secret
     if body.llm_api_key is not None and body.llm_api_key != _KEY_MASK:
         config.llm_api_key = encrypt_secret(body.llm_api_key)
+        touched.append("llm_api_key")
     if body.embed_api_key is not None and body.embed_api_key != _KEY_MASK:
         config.embed_api_key = encrypt_secret(body.embed_api_key)
+        touched.append("embed_api_key")
     if body.ocr_api_key is not None and body.ocr_api_key != _KEY_MASK:
         config.ocr_api_key = encrypt_secret(body.ocr_api_key)
-    config.save()
+        touched.append("ocr_api_key")
+    # 활성 관리자가 한 명뿐이면 「배포에 승인 필요」를 켜지 못한다 — 승인자가 영영 없는 막다른 길(#610).
+    # 검사와 저장은 조직 잠금 하나 안에서 — 그 사이 관리자가 줄지 않게(#627).
+    with transaction.atomic():
+        approval_error = deploy_approval_error(config.tenant_id, body.deploy_requires_approval)
+        if approval_error:
+            return 409, {"detail": approval_error, "code": APPROVAL_NEEDS_SECOND_ADMIN_CODE}
+        config.save(update_fields=[*touched, "updated_at"])
     if embed_origins is not None:
         forget_tenant(config.tenant_id)
 
@@ -926,7 +1021,7 @@ def provider_models(request, body: ProviderModelsIn):
 
     if type_ == "":
         if not getattr(settings, "PLATFORM_DEFAULT_PROVIDERS_ENABLED", False):
-            return 400, {"detail": "플랫폼 기본 Provider가 비활성화되어 있습니다"}
+            return 400, {"detail": "플랫폼 기본 AI 모델 공급자가 비활성화되어 있습니다"}
         if body.kind == "embed":
             base_url, api_key = f"{settings.OLLAMA_BASE_URL}/v1", "ollama"
         else:
@@ -949,21 +1044,24 @@ class QuickSetupIn(Schema):
     api_key: str
 
 
-@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict})
+@tenant_router.post("/providers/quick-setup", response={200: TenantConfigOut, 400: dict, 502: dict})
 def provider_quick_setup(request, body: QuickSetupIn):
     """OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).
 
-    키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
+    키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다
     (신규 테넌트엔 no-op).
     """
     from apps.tenants.quick_setup import openai_quick_setup
-    from apps.agent.provider_models import ProviderError
+    from apps.agent.provider_models import ProviderError, ProviderUnreachable
 
     require_permission(request.auth, PROVIDERS_MANAGE)
     config = request.auth.tenant.config
     _old_embed = _embed_signature(config)
     try:
         openai_quick_setup(config, body.api_key)
+    except ProviderUnreachable:
+        # 공급자·망 문제 — 키는 멀쩡할 수 있다. 화면이 「키를 확인」으로 안내하지 않게 400 과 가른다(#491).
+        return 502, {"detail": "OpenAI 에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요."}
     except ProviderError as e:
         return 400, {"detail": str(e)}
 
@@ -982,7 +1080,14 @@ def reset_tenant_key(request):
     return 200, {"new_tenant_key": new_key}
 
 
-@tenant_router.patch("/slug/", response={200: SlugIn})
+def _slug_taken_body() -> dict[str, str]:
+    """slug 중복 응답 — 가입(온보딩)과 같은 409 · ``code: "slug_taken"`` · 같은 문구(#464)."""
+    from apps.tenants.onboarding import REJECT_MESSAGES
+
+    return {"detail": REJECT_MESSAGES["slug_taken"], "code": "slug_taken"}
+
+
+@tenant_router.patch("/slug/", response={200: SlugIn, 409: dict})
 def update_slug(request, body: SlugIn):
     from ninja.errors import HttpError
     from apps.tenants.slug import is_valid_slug, normalize_slug
@@ -995,7 +1100,12 @@ def update_slug(request, body: SlugIn):
     tenant = request.auth.tenant
     # 대소문자 무시 유일성(MyStore↔mystore 충돌) — iexact로 검사.
     if Tenant.objects.filter(slug__iexact=slug).exclude(id=tenant.id).exists():
-        raise HttpError(400, "Slug already taken")
+        return 409, _slug_taken_body()
     tenant.slug = slug
-    tenant.save(update_fields=["slug"])
+    try:
+        with transaction.atomic():
+            tenant.save(update_fields=["slug"])
+    except IntegrityError:
+        # 위 검사는 iexact 라 두 요청이 겹칠 때만 닿는다 — DB 의 유일 제약(대소문자 구분)이 최종 판정(#459).
+        return 409, _slug_taken_body()
     return 200, {"slug": tenant.slug}

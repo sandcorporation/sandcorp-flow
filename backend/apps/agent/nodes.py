@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from apps.agent import llm as llm_boundary
 from apps.agent.providers import get_chat_provider
-from apps.chat.sse import apublish_token, apublish_done
+from apps.chat.sse import aai_stream_epoch, apublish_if_current
 
 if TYPE_CHECKING:
     from apps.agent.providers import EmbeddingProvider
@@ -113,15 +113,20 @@ async def _aquery_embed(state: dict) -> tuple[GraphStore, QueryEmbed]:
     return gs, failed
 
 
-def _local_search_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> dict:
-    """엔티티 중심 근거 — 질의로 resolved Entity를 찾고 그 이웃 관계를 모은다(ADR-0010). DB(sync)."""
+def _local_search_detail_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> tuple[dict, dict]:
+    """엔티티 중심 근거 — 질의로 resolved Entity를 찾고 그 이웃 관계를 모은다(ADR-0010). DB(sync).
+    (상태 갱신, 판단 기록용 근거 요약 ``hits_as_evidence``)를 돌려준다."""
     from apps.rag import services
 
     hits = services.local_search(
         state["tenant_id"], state["user_message"], top_k=state.get("search_top_k", 5),  # 흐름 지식 검색 노드의 top_k(#23)
         store=store, embed=embed,
     )
-    return {"rag_chunks": services.hits_as_chunks(hits)}
+    return {"rag_chunks": services.hits_as_chunks(hits)}, services.hits_as_evidence(hits)
+
+
+def _local_search_sync(state: dict, store: GraphStore, embed: QueryEmbed) -> dict:
+    return _local_search_detail_sync(state, store, embed)[0]
 
 
 def _observe_retrieval(name: str, state: dict, result: dict) -> None:
@@ -138,10 +143,15 @@ def _observe_retrieval(name: str, state: dict, result: dict) -> None:
 
 
 async def local_search_node(state: dict) -> dict:
+    return (await local_search_with_evidence(state))[0]
+
+
+async def local_search_with_evidence(state: dict) -> tuple[dict, dict]:
+    """``local_search_node``와 같되 판단 기록용 근거 요약(찾은 문서·조각, #533)도 돌려준다. 상태 갱신에는 근거 요약이 들지 않는다."""
     store, embed = await _aquery_embed(state)
-    result = await sync_to_async(_local_search_sync)(state, store, embed)
+    result, evidence = await sync_to_async(_local_search_detail_sync)(state, store, embed)
     _observe_retrieval("graphrag_local_search", state, result)
-    return result
+    return result, evidence
 
 
 SOURCE_TOP_K = 4  # 폴백 1회당 끌어올 원문 청크 수(토큰 통제)
@@ -253,21 +263,48 @@ def _scope_gate(state: dict, in_scope: bool, model_response: str) -> tuple:
     )
 
 
+async def _stream_epoch(state: dict, sid: str) -> str | None:
+    """이 호출이 발행에 쓸 스트림 세대 — 끝난 상담이거나 사람이 넘겨받았으면 None(#528, #568).
+
+    첫 발행 앞에서 한 번만 정한다: 세대를 **먼저** 읽고 상담 상태를 조회한다. 그 뒤에 넘겨받거나 끝내면 세대가 올라가
+    ``apublish_if_current`` 가 막으므로 토큰마다 DB 를 치지 않는다. 한 번 닫히면 다시 열지 않는다.
+    """
+    from django.db.models import Q
+
+    from apps.chat.models import ChatSession
+
+    if "_stream_epoch" not in state:
+        epoch = await aai_stream_epoch(sid)
+        closed = await ChatSession.objects.filter(id=sid).filter(Q(ended_at__isnull=False) | Q(is_hitl=True)).aexists()
+        state["_stream_epoch"] = None if closed else epoch
+    return state["_stream_epoch"]
+
+
+async def _publish_ai(state: dict, sid: str, payload: dict[str, str]) -> None:
+    """AI 의 발행(token·done)은 모두 여기를 지난다."""
+    epoch = await _stream_epoch(state, sid)
+    if epoch is not None and not await apublish_if_current(sid, epoch, payload):
+        state["_stream_epoch"] = None
+
+
 async def _emit(state: dict, sid: str, text: str) -> None:
-    """방문자 스트림에 토큰을 낸다. 뒤에 출력 가드레일이 붙은 AI 답변(``hold_stream``)은 내지 않고 모아 둔다(#26)."""
+    """방문자 스트림에 토큰을 낸다. 뒤에 출력 가드레일이 붙은 AI 답변(``hold_stream``)은 내지 않고 모아 둔다(#26).
+    끝났거나 사람이 넘겨받은 상담에는 내지 않는다(#528)."""
     if not state.get("hold_stream"):
-        await apublish_token(sid, text)
+        await _publish_ai(state, sid, {"type": "token", "content": text})
 
 
 async def _emit_done(state: dict, sid: str) -> None:
     if not state.get("hold_stream"):
-        await apublish_done(sid)
+        await _publish_ai(state, sid, {"type": "done"})
 
 
 async def publish_answer(sid: str, text: str) -> None:
-    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다."""
-    await apublish_token(sid, text)
-    await apublish_done(sid)
+    """모아 둔(또는 가드레일이 바꾼) 답을 방문자 스트림에 한 번에 내보낸다. 흘리는 답과 같은 규약이다 —
+    끝났거나 사람이 넘겨받은 상담에는 내지 않는다(#488, #568)."""
+    turn: dict = {}
+    await _emit(turn, sid, text)
+    await _emit_done(turn, sid)
 
 
 async def _aoneshot_route(state: dict, schema) -> tuple:
@@ -369,7 +406,7 @@ def _create_escalation_sync(state: dict) -> dict:
     """AI escalation 전이 — 상태 변경 + SessionEscalated 이벤트를 한 트랜잭션으로 기록(issue 151). DB(sync)."""
     from django.db import transaction
     from apps.chat.models import ChatMessage
-    from apps.escalation.locks import active_escalation, lock_session
+    from apps.escalation.locks import active_escalation, lock_session, transition_marker
     from apps.escalation.models import Escalation
     from apps.escalation.transitions import decide
     from apps.events.store import record_event
@@ -387,12 +424,19 @@ def _create_escalation_sync(state: dict) -> dict:
         # 잠금 순서(#382): 세션 먼저 — takeover·수락·끝내기와 직렬화. 이미 활성 넘김이 있으면
         # (AI 턴 도중 상담원이 넘겨받음 등) 새로 만들지 않는다 — 활성 넘김은 세션당 하나.
         session = lock_session(state["session_id"])
+        if session is not None and session.ended_at is not None:
+            # 끝낸 상담(#488) — 늦게 도착한 AI 턴은 답도 넘김도 남기지 않는다. 대화 기록(messages)만 잇는다.
+            return {"messages": _turn_messages(state, response), **_clear_transient()}
         active = active_escalation(session) if session is not None else None
         if response and session is not None:
             ChatMessage.objects.create(
                 session=session, role=ChatMessage.ROLE_ASSISTANT, content=response
             )
-        if session is None or decide(
+        # 턴이 도는 사이 세션의 넘김 전이(takeover → 「AI에게 넘기기」 등)가 지나갔으면 이 턴의 넘김 결과는 버린다 —
+        # 답 메시지는 남긴다. 표지가 없는 state(옛 체크포인트)는 견주지 않는다(#457).
+        started_at = state.get("handoff_marker")
+        moved_on = started_at is not None and session is not None and transition_marker(session.id) != started_at
+        if session is None or moved_on or decide(
             "ai_handoff", active.status if active else None, is_assignee=False, is_admin=False
         ) is not None:
             return {"messages": _turn_messages(state, response), **_clear_transient()}
@@ -428,16 +472,24 @@ async def create_escalation_node(state: dict) -> dict:
 
 
 def _save_messages_sync(state: dict) -> dict:
+    from django.db import transaction
     from apps.chat.models import ChatSession, ChatMessage
     from apps.memory.tasks import schedule_memory_extraction
 
     try:
-        session = ChatSession.objects.get(id=state["session_id"])
-        ChatMessage.objects.create(
-            session=session,
-            role=ChatMessage.ROLE_ASSISTANT,
-            content=state["assistant_response"],
-        )
+        # 끝내기와 같은 세션 잠금 안에서 ended_at 을 본다(#488) — 끝난 뒤에는 AI 말을 저장하지 않는다.
+        with transaction.atomic():
+            session = ChatSession.objects.select_for_update().get(id=state["session_id"])
+            if session.ended_at is not None:
+                return {
+                    "messages": [{"role": "user", "content": state["user_message"]}],
+                    **_clear_transient(),
+                }
+            ChatMessage.objects.create(
+                session=session,
+                role=ChatMessage.ROLE_ASSISTANT,
+                content=state["assistant_response"],
+            )
         if not session.is_test:  # 시험 한 턴(#76)은 방문자 메모리를 만들지 않는다
             schedule_memory_extraction.delay(
                 str(session.tenant_id),

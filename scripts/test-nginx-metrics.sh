@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 운영 nginx(nginx.oracle.conf)의 방문 지표 스니펫 주입·webmanifest 타입 시험 (#154).
+# 운영 nginx(nginx.prod.conf)의 방문 지표 스니펫 주입·webmanifest 타입 시험 (#154).
 # 실제 nginx:1.27-alpine 에 운영 conf·템플릿을 그대로 올려 curl 로 단언한다(정적 파일은 최소 픽스처).
 #   bash scripts/test-nginx-metrics.sh
 set -uo pipefail
@@ -28,7 +28,7 @@ start() { # $1=URL $2=KEY $3=TRY_EMBED_ORIGINS
   # compose 와 같게: 변수는 늘 정의(비어 있을 수 있음), 키 기본값은 flow.
   docker run -d --name nginx-metrics-test --network "$NET" -p "127.0.0.1:$PORT:80" \
     -e NGINX_ENVSUBST_FILTER='^(METRICS_|TRY_EMBED_)' -e "TRY_EMBED_ORIGINS=${3:-}" -e "METRICS_SNIPPET_URL=${1:-}" -e "METRICS_SITE_KEY=${2:-flow}" \
-    -v "$PWD/backend/nginx/nginx.oracle.conf:/etc/nginx/nginx.conf:ro" \
+    -v "$PWD/backend/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" \
     -v "$PWD/backend/nginx/flow-metrics.conf.template:/etc/nginx/templates/flow-metrics.conf.template:ro" \
     -v "$FIX/widget:/app/widget:ro" -v "$FIX/admin:/app/admin:ro" "$IMG" >/dev/null
   for _ in $(seq 1 40); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/terms" && return 0; sleep 0.25; done

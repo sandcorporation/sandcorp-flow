@@ -409,7 +409,7 @@ def test_scanned_pdf_without_ocr_provider_fails_with_clear_error(client, tenant_
 
     doc = Document.objects.get(id=resp.json()["id"])
     assert doc.status == Document.STATUS_FAILED
-    assert "OCR Provider가 설정되지 않았습니다" in doc.error_message
+    assert "이미지 읽기 공급자가 설정되지 않았습니다" in doc.error_message
 
 
 @pytest.mark.django_db
@@ -593,7 +593,7 @@ def test_ingest_image_without_ocr_provider_fails_with_clear_error(client, tenant
 
     doc = Document.objects.get(id=resp.json()["id"])
     assert doc.status == Document.STATUS_FAILED
-    assert "OCR Provider가 설정되지 않았습니다" in doc.error_message
+    assert "이미지 읽기 공급자가 설정되지 않았습니다" in doc.error_message
 
 
 @pytest.mark.django_db

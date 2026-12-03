@@ -5,8 +5,8 @@ Accepted (2026-10-24, 사용자 결정). Operator 전환은 지금. 고객 토�
 
 ## Context
 Embed Chat은 자체 계정을 가진다: Django `Operator`, `TenantAgent`(tenant_name + username + password, ADR-0025 셀프 가입),
-자체 Access/Refresh 토큰(ADR-0013). Sandcorp의 사이트들(portfolio, 뉴스)은 이미 sandcorp-auth(`auth.sandcorp.co.kr`)의
-리소스 서버이고, 규칙은 sandcorp-auth `docs/resource-server-token-validation.md`에 있다.
+자체 Access/Refresh 토큰(ADR-0013). Sandcorp의 사이트들(홈페이지, 뉴스)은 이미 sandcorp-auth(`auth.sandcorp.co.kr`)의
+리소스 서버다(Flow 가 지키는 검증 규칙은 아래 「고객 토큰 검증」 절).
 
 그런데 지금의 sandcorp-auth는 **계정이 대표 한 명뿐**이다. 검증 규칙 T11은 `sub`가 `AUTH_OWNER_SUB`(대표)와 다르면 거부한다.
 그래서 고객 셀프 가입을 sandcorp-auth로 받으려면 sandcorp-auth를 **다중 사용자**로 넓혀야 한다. 이 작업은 sandcorp-auth
@@ -20,8 +20,8 @@ Embed Chat은 자체 계정을 가진다: Django `Operator`, `TenantAgent`(tenan
   권한 비트 가드(ADR-0025 C·D, 마지막 Admin 보호)는 그대로 쓴다. sandcorp-auth 스코프로 테넌트 역할을 표현하지 않는다.
 - **Operator = 대표의 `admin` 스코프.** Flow 리소스(제안: `aud = https://flow.sandcorp.co.kr/api`, 스코프 `admin`·`login`)에 대해
   대표 토큰의 `admin` 스코프가 Operator 권한이다. 이 부분은 **지금 구현한다** — 단일 대표 규칙(T11)으로 그대로 동작한다.
-  검증은 sandcorp-auth 문서 3~6절을 그대로 따른다(EdDSA만, JWKS 캐시 600초, `exp` 허용 30초, 실패 응답 헤더, 보호 리소스 메타데이터).
-  리소스·스코프·기밀 클라이언트 등록은 대장 세션이 sandcorp-auth에 한다.
+  검증은 아래 「고객 토큰 검증」 절의 규칙을 따른다(EdDSA만, JWKS 캐시 600초, `exp` 허용 30초, 실패 응답 헤더, 보호 리소스 메타데이터).
+  리소스·스코프·기밀 클라이언트 등록은 운영 담당이 sandcorp-auth에 한다.
   **판정은 `acct`로 한다**: Operator는 `acct` 클레임이 없는 대표 토큰(아래 A1 통과)이면서 `admin` 스코프를 가진 토큰뿐이다. 일반 사용자 토큰은 스코프와 무관하게 Operator가 될 수 없다.
 - **Admin UI 로그인 세션**: 관리 화면 로그인 콜백에서 토큰을 한 번 검증한 뒤, Flow 자기 세션(ADR-0013의 Access/Refresh 구조 재사용)을
   연다. sandcorp-auth 액세스 토큰을 브라우저에 오래 들고 있지 않는다.
@@ -41,19 +41,37 @@ Embed Chat은 자체 계정을 가진다: Django `Operator`, `TenantAgent`(tenan
 - 고객 `sub` 계약이 정해지면 이 ADR에 「고객 토큰 검증」 절을 더하고, 막혀 있던 티켓을 푼다.
 
 ## 고객 토큰 검증 (2026-10-24 계약 확정, sandcorp-auth #35·PR #40)
-규칙 원문은 sandcorp-auth `docs/resource-server-token-validation.md` 10절, 참조 구현은 `backend/tests/reference_validator.py`의 `validate_account_access_token`.
+검증 코드는 패키지 `sandcorp-authkit`(`backend/requirements.txt` 에 커밋 SHA 로 고정)이고, Flow 의 값은 어댑터 `backend/apps/tenants/authkit.py` 가 넘긴다. 지키는 규칙은 아래와 같다.
 
-- **검증 순서**: T1~T10(3절) → **T11 대신 A1~A4** → S1.
+- **토큰 받기**: `Authorization: Bearer <토큰>` 헤더만 본다(스킴은 대소문자 무관). 쿼리·폼·쿠키의 토큰은 보지 않는다.
+- **헤더와 키**
+  - T1. JWS 세 부분이 아니거나 헤더를 읽을 수 없으면 거부.
+  - T2. `alg` 가 정확히 `EdDSA` 가 아니면 거부.
+  - T3. `kid` 가 문자열이 아니면 거부.
+  - T4. `kid` 의 공개 키가 JWKS 캐시에 없으면 거부.
+  - T5. 서명이 맞지 않으면 거부.
+- **클레임**
+  - T6. `iss`·`sub`·`aud`·`client_id`·`scope`·`iat`·`exp`·`jti` 중 하나라도 없으면 거부.
+  - T7. `iat`·`exp` 는 정수(`true`·`false` 는 정수가 아니다), 나머지는 문자열(`aud` 배열 불가)이 아니면 거부.
+  - T8. `iss` 가 `AUTH_ISSUER` 와 문자열 완전 일치가 아니면 거부.
+  - T9. `aud` 가 받는 리소스(`AUTH_RESOURCE`, MCP 는 `AUTH_MCP_RESOURCE`)와 완전 일치가 아니면 거부.
+  - T10. 지금이 `exp + 30`초를 지났으면 거부. `iat` 는 시각 비교를 하지 않는다.
+  - T11. `sub` 가 `AUTH_OWNER_SUB` 와 정확히 같지 않으면 거부(대표만 받던 규칙, 지금은 아래 A1~A4 가 대신한다).
+- **스코프**
+  - S1. `scope` 를 공백으로 나눈 집합에 요구 스코프가 원소로 없으면 거부(부분 문자열 비교 금지).
+- **JWKS 캐시**: 프로세스마다 하나. 600초가 지나면 `AUTH_JWKS_URL` 에서 다시 받는다(타임아웃 5초). 모르는 `kid` 는 그 자리에서 한 번 다시 받되 60초에 한 번까지다. `OKP`/`Ed25519` 서명 키만 쓰고, 조회가 실패하면 기존 캐시를 쓰며 60초 동안 다시 시도하지 않는다.
+- **실패 응답**: 토큰 없음·틀림은 401(틀리면 `error="invalid_token"`), 스코프 부족은 403 `insufficient_scope`. `WWW-Authenticate` 에 보호 리소스 메타데이터(RFC 9728) 주소를 싣고, 어느 규칙을 어겼는지는 응답에 싣지 않는다.
+- **검증 순서**: T1~T10 → **T11 대신 A1~A4** → S1.
   - A1. `acct`가 없으면 대표 토큰. `sub`가 `AUTH_OWNER_SUB`와 정확히 같지 않으면 거부.
   - A2. `acct`가 있는데 정확히 문자열 `"member"`가 아니면 거부(`"owner"`, 대소문자 차이, 빈 문자열, 배열, `null`).
   - A4(#354, authkit 0.3.0). `acct`가 없는 대표 토큰의 `amr`이 문자열 배열이 아니면 거부(401). `amr`에 `"fed"`(대표의 소셜 로그인 세션)가 있으면 받되 **대표 전용 기능(Operator API·관리 화면 진입)은 열지 않는다** — 판정은 `acct is None and not via_social`(어댑터 `opens_owner_features`). 그 세션은 고객 진입(멤버십 세션)·MCP 멤버십 같은 일반 사용자 기능만 쓴다. 관리 화면 진입 콜백은 `login_error=social`로 돌려보낸다.
   - A3. `acct`가 `"member"`인데 `sub`가 `^m_[0-7][0-9A-HJKMNP-TV-Z]{25}$`(대소문자 구분)에 맞지 않으면 거부.
   - 위반은 401 `invalid_token`.
-- **External Identity**: 일반 사용자는 `(iss, sub)`, `sub` = `m_` + ULID 26자이며 바뀌지 않는다. 대표도 같은 사용자 표에 `(iss, "farrar142")`로 있다. 사용자·테넌트·역할은 `sub`로 묶고 **이메일로 묶지 않는다**.
+- **External Identity**: 일반 사용자는 `(iss, sub)`, `sub` = `m_` + ULID 26자이며 바뀌지 않는다. 대표도 같은 사용자 표에 `(iss, "owner-sub")`로 있다. 사용자·테넌트·역할은 `sub`로 묶고 **이메일로 묶지 않는다**.
 - **스코프**: 일반 사용자는 `login`(리소스 스코프)과 `openid`·`profile`·`email`만 받는다. `admin`·`editor`는 받을 수 없다(auth가 `invalid_scope`). Flow 관리 화면 로그인 콜백은 `login`을 요구하고, Operator 기능은 A1 통과 + 소셜 세션 아님(A4) + `admin`일 때만 연다.
 - **신원 정보**: Flow 클라이언트는 기밀 클라이언트로 `openid profile email`을 요청한다. ID 토큰·userinfo의 일반 사용자 필드는 `sub`, `acct`, `name`(있을 때), `email`·`email_verified`(이메일이 있을 때만 — Kakao는 없을 수 있다). `preferred_username`은 없다. 이메일·이름은 표시용 캐시이며, 이메일이 필요하면 Flow가 사용자에게 입력받는다.
 - **클라이언트 등록**: Flow 기밀 클라이언트는 auth 쪽 「일반 사용자 허용」(`allows_members=True`)이 켜져 있어야 한다. 꺼져 있으면 일반 사용자는 `access_denied`로 돌아온다. 등록은 서버 쪽 일이다(`docs/deployment.md` 「서버 쪽 할 일」).
-- **탈퇴**(#55, 규칙 원문 sandcorp-auth 규칙 문서 11절 W1~W5): `POST /api/auth/webhook`(인증 없음 — 서명이 인증, CSRF 검사 없음)이 sandcorp-auth의 `user.deleted`를 받는다. 구현은 `apps/tenants/withdrawal.py`이고 검증 함수는 문서 예시를 그대로 옮겼다.
+- **탈퇴**(#55, 아래 W1~W5): `POST /api/auth/webhook`(인증 없음 — 서명이 인증, CSRF 검사 없음)이 sandcorp-auth의 `user.deleted`를 받는다. 구현은 `apps/tenants/withdrawal.py`이고 검증 함수도 그 파일에 있다.
   - **검증**: 받은 본문 **바이트 그대로** `X-Sandcorp-Signature: t=…,v1=…`를 본다(다시 직렬화하지 않는다). 형식 틀림 400(W1), `|지금 − t| > 300초` 400(W2), HMAC 불일치 401(W3, `hmac.compare_digest`). `AUTH_WEBHOOK_SECRET`이 비면 모든 요청을 503으로 거부한다(설정 누락이 열린 문이 되지 않게, auth는 재시도하므로 비밀을 넣으면 이어진다). 서명은 맞는데 본문이 이벤트 모양(`id`·`type` 문자열)이 아니면 400.
   - **한 번만 처리(W4)**: 처리한 이벤트 `id`를 `auth_webhook_events`에 기록하고, 같은 id는 아무것도 하지 않고 200. 7일(문서 하한 3일, auth 재시도 약 47시간) 지난 행은 웹훅을 받을 때마다 지운다 — 별도 주기 작업(beat)이 없어서 받는 자리가 정리 작업을 겸한다.
   - **처리(W5)**: `user.deleted`면 `members.forget_user(AUTH_ISSUER, sub)` — 일반 사용자 행(이름·이메일 캐시)·멤버십·테넌트 Refresh Family 전부가 지워지고(CASCADE) 상담 기록의 담당자는 비운다. 대표(`acct=owner`)는 지우지 않는다. 모르는 `type`은 기록만 하고 200. 정리는 행 하나 삭제(CASCADE)라 짧으므로 큐로 넘기지 않고 id 기록과 **같은 트랜잭션**에서 끝낸다 — 「기록은 됐는데 정리는 안 됨」이 없고 세션이 즉시 끊긴다. 나중에 무거운 정리(개인정보가 담긴 대화 기록 등)가 생기면 그 부분만 Celery로 넘긴다.

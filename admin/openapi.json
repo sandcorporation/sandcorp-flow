@@ -400,6 +400,11 @@
       },
       "DeployRequestOut": {
         "properties": {
+          "approver_shortage": {
+            "default": false,
+            "title": "Approver Shortage",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -733,6 +738,17 @@
             "title": "Claimed By Me",
             "type": "boolean"
           },
+          "claimed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By Name"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -777,6 +793,11 @@
           },
           "trigger_type": {
             "title": "Trigger Type",
+            "type": "string"
+          },
+          "visitor_id": {
+            "default": "",
+            "title": "Visitor Id",
             "type": "string"
           }
         },
@@ -882,6 +903,11 @@
       },
       "FlowOut": {
         "properties": {
+          "carried_test_turns": {
+            "default": 0,
+            "title": "Carried Test Turns",
+            "type": "integer"
+          },
           "deployed_version": {
             "anyOf": [
               {
@@ -1488,6 +1514,24 @@
         "title": "MessageIn",
         "type": "object"
       },
+      "MessageSentOut": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message_id"
+        ],
+        "title": "MessageSentOut",
+        "type": "object"
+      },
       "OnboardingIn": {
         "properties": {
           "name": {
@@ -1730,6 +1774,17 @@
         "title": "QuickSetupIn",
         "type": "object"
       },
+      "ReactivateIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReactivateIn",
+        "type": "object"
+      },
       "RebuildOut": {
         "properties": {
           "status": {
@@ -1851,9 +1906,25 @@
             "title": "Created At",
             "type": "string"
           },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
           "escalation_status": {
             "default": "",
             "title": "Escalation Status",
+            "type": "string"
+          },
+          "first_message": {
+            "default": "",
+            "title": "First Message",
             "type": "string"
           },
           "flow_id": {
@@ -2322,6 +2393,11 @@
             "title": "Brand Name",
             "type": "string"
           },
+          "deploy_approver_shortage": {
+            "default": false,
+            "title": "Deploy Approver Shortage",
+            "type": "boolean"
+          },
           "deploy_requires_approval": {
             "default": false,
             "title": "Deploy Requires Approval",
@@ -2719,6 +2795,7 @@
               "byok",
               "trial",
               "exhausted",
+              "not_granted",
               "unavailable",
               "platform_default"
             ],
@@ -3163,6 +3240,22 @@
       },
       "VisitorOut": {
         "properties": {
+          "first_message": {
+            "default": "",
+            "title": "First Message",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
           "visitor_id": {
             "title": "Visitor Id",
             "type": "string"
@@ -3821,6 +3914,18 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -3879,6 +3984,66 @@
           }
         ],
         "summary": "Operator Admin Invite",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/operator/tenants/{tenant_id}/reactivate": {
+      "patch": {
+        "description": "정지한 조직을 되살린다(#554). 정지 때 막힌 것(로그인·위젯 주소·키·refresh)은 ``is_active`` 하나로 막혔으니 저절로 풀린다.\n되살린 사람·시각·사유는 감사 기록(``event_store``, 지우지 않는 기록)에 남긴다. 정지 안 된 조직은 409.",
+        "operationId": "apps_tenants_api_reactivate_tenant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactivateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "OperatorAuth": []
+          }
+        ],
+        "summary": "Reactivate Tenant",
         "tags": [
           "operator"
         ]
@@ -4226,6 +4391,18 @@
               }
             },
             "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -4931,6 +5108,74 @@
         ]
       }
     },
+    "/api/tenant/escalations/{escalation_id}/close": {
+      "post": {
+        "description": "사람이 대화를 마친다(#471). 맡은 사람 또는 Admin, 대기 카드는 Admin 만 수락 없이 — 세션이 끝나고 방문자는 AI 로 돌아가지 않는다.",
+        "operationId": "apps_escalation_api_close_escalation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "escalation_id",
+            "required": true,
+            "schema": {
+              "title": "Escalation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "MemberAuth": []
+          }
+        ],
+        "summary": "Close Escalation",
+        "tags": [
+          "escalations"
+        ]
+      }
+    },
     "/api/tenant/escalations/{escalation_id}/message": {
       "post": {
         "description": "맡은 사람만, 진행 중(claimed)일 때만 보낸다(#370 — 전이 규칙은 transitions.decide).",
@@ -4961,7 +5206,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionOut"
+                  "$ref": "#/components/schemas/MessageSentOut"
                 }
               }
             },
@@ -6374,7 +6619,7 @@
     },
     "/api/tenant/providers/quick-setup": {
       "post": {
-        "description": "OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).\n\n키 검증 실패 시 400 + 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다\n(신규 테넌트엔 no-op).",
+        "description": "OpenAI 키 1개로 LLM·Embedding·OCR 3종을 기본값으로 한 번에 설정한다(PRD-openai-quick-setup).\n\n키 거절은 400, 공급자에 닿지 못함은 502 — 둘 다 미저장(원자성). 임베딩 provider가 바뀌면 재임베딩을 트리거한다\n(신규 테넌트엔 no-op).",
         "operationId": "apps_tenants_api_provider_quick_setup",
         "parameters": [],
         "requestBody": {
@@ -6409,6 +6654,18 @@
               }
             },
             "description": "Bad Request"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           }
         },
         "security": [
@@ -6866,6 +7123,16 @@
               }
             },
             "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Gone"
           }
         },
         "security": [
@@ -6903,6 +7170,18 @@
               }
             },
             "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -7162,6 +7441,16 @@
               }
             },
             "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailOut"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -7484,7 +7773,7 @@
     },
     "/api/try/session/": {
       "get": {
-        "description": "내 체험 세션. 쿠키가 없거나 위조·만료면 **200 null** — 「아직 없음」을 묻는 의도된 질의라 오류가 아니다(#163).\n다른 엔드포인트는 같은 상황에 401 ``try_no_session``을 그대로 낸다(진짜 거부).",
+        "description": "내 체험 세션. 쿠키가 없거나 위조·만료면 **200 null** — 「아직 없음」을 묻는 의도된 질의라 오류가 아니다(#163).\n다른 엔드포인트는 같은 상황에 401 ``try_no_session``을 그대로 낸다(진짜 거부).\n\n살아 있는 세션을 확인하면 「옮길 체험이 있다」 표지를 조직 만들기 경로에 싣는다(#598) — 세션 쿠키는 그 경로에 실리지 않는다.",
         "operationId": "apps_tenants_try_api_try_session_get",
         "parameters": [],
         "responses": {

@@ -22,6 +22,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/setupTests.ts',
+    // 일꾼은 하나다 — 한 잡 안 병렬 일꾼도 시험 쪼개기다(#625)
+    maxWorkers: 1,
+    minWorkers: 1,
   },
   server: {
     port: 5173,

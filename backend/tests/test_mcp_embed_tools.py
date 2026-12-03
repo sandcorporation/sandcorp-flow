@@ -16,7 +16,9 @@ from apps.mcp import registry
 from apps.mcp.models import McpAuditEvent
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    error_code,
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
     flow_validator,
@@ -26,13 +28,11 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     post,
     rpc,
     signer,
+    step_up_header,
     tool_text,
 )
 from authkit_fakes import Signer
 from test_mcp_flow_tools import SIMPLE_OPS, new_flow
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 FULL = "flow.read flow.write flow.deploy flow.admin"
 DEPLOY = "flow.read flow.write flow.deploy"
@@ -222,7 +222,7 @@ def test_set_flow_embed_empty_origins_clears_the_flow_list(signer: Signer) -> No
     token = mcp_token(signer, scope=DEPLOY)
 
     preview = ok(call(token, "set_flow_embed", {"flow_id": flow_id, "enabled": True, "origins": []}))["preview"]
-    assert "테넌트 목록" in preview["effect"]
+    assert "조직 목록" in preview["effect"]
 
     out = confirmed(token, "set_flow_embed", {"flow_id": flow_id, "enabled": True, "origins": []})
     assert out["embed_origins"] == []
@@ -235,7 +235,7 @@ def test_set_flow_embed_rejects_bad_origins_before_anything_changes(signer: Sign
     token = mcp_token(signer, scope=DEPLOY)
     args = {"flow_id": flow_id, "enabled": True, "origins": ["https://ok.example.com", "http://evil.example.com"]}
 
-    assert "invalid_embed_origins" in err(call(token, "set_flow_embed", args))  # 미리보기 단계에서도 막는다
+    assert error_code(call(token, "set_flow_embed", args)) == "invalid_embed_origins"  # 미리보기 단계에서도 막는다
     flow = Flow.objects.get(pk=flow_id)
     assert flow.embed_enabled is False and flow.embed_origins == []
 
@@ -248,9 +248,9 @@ def test_set_flow_embed_not_deployed_is_not_embeddable_and_origins_stay(signer: 
     args = {"flow_id": flow_id, "enabled": True, "origins": ["https://a.example.com"]}
 
     first = ok(call(token, "set_flow_embed", args))
-    message = err(call(token, "set_flow_embed", {**args, "confirm_token": first["confirm_token"]}))
+    refused = call(token, "set_flow_embed", {**args, "confirm_token": first["confirm_token"]})
 
-    assert "not_embeddable" in message and "먼저 배포" in message
+    assert error_code(refused) == "not_embeddable" and "먼저 배포" in tool_text(refused)
     flow = Flow.objects.get(pk=flow_id)
     assert flow.embed_enabled is False and flow.embed_origins == []  # 반쯤 적용되지 않는다
 
@@ -260,8 +260,8 @@ def test_set_flow_embed_unknown_flow_and_missing_args(signer: Signer) -> None:
     setup_tenant()
     token = mcp_token(signer, scope=DEPLOY)
 
-    assert "flow_not_found" in err(call(token, "set_flow_embed", {"flow_id": "00000000-0000-0000-0000-000000000000", "enabled": True}))
-    assert "invalid_arguments" in err(call(token, "set_flow_embed", {"flow_id": "x"}))
+    assert error_code(call(token, "set_flow_embed", {"flow_id": "00000000-0000-0000-0000-000000000000", "enabled": True})) == "flow_not_found"
+    assert invalid_fields(call(token, "set_flow_embed", {"flow_id": "x"})) == {"enabled": ["invalid_args"]}
 
 
 # ── set_default_flow ─────────────────────────────────────────────────────────
@@ -307,9 +307,9 @@ def test_set_default_flow_refuses_an_undeployed_flow_with_the_rest_reason(signer
     token = mcp_token(signer, scope=DEPLOY)
 
     first = ok(call(token, "set_default_flow", {"flow_id": flow_id}))
-    message = err(call(token, "set_default_flow", {"flow_id": flow_id, "confirm_token": first["confirm_token"]}))
+    refused = call(token, "set_default_flow", {"flow_id": flow_id, "confirm_token": first["confirm_token"]})
 
-    assert "not_embeddable" in message and "아직 배포한 버전이 없어" in message
+    assert error_code(refused) == "not_embeddable" and "아직 배포한 버전이 없어" in tool_text(refused)
     assert Flow.objects.get(pk=flow_id).is_public is False
 
 
@@ -317,9 +317,9 @@ def test_set_default_flow_refuses_an_undeployed_flow_with_the_rest_reason(signer
 def test_set_default_flow_unknown_flow(signer: Signer) -> None:
     setup_tenant()
 
-    message = err(call(mcp_token(signer, scope=DEPLOY), "set_default_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"}))
+    refused = call(mcp_token(signer, scope=DEPLOY), "set_default_flow", {"flow_id": "00000000-0000-0000-0000-000000000000"})
 
-    assert "flow_not_found" in message
+    assert error_code(refused) == "flow_not_found"
 
 
 # ── set_embed_origins (테넌트) ───────────────────────────────────────────────
@@ -365,10 +365,10 @@ def test_set_embed_origins_rejects_bad_values_like_rest(signer: Signer) -> None:
     token = mcp_token(signer, scope=DEPLOY)
 
     for bad in (["http://evil.example.com"], ["https://a.example.com; script-src *"], ["https://x.example.com/path"]):
-        assert "invalid_embed_origins" in err(call(token, "set_embed_origins", {"origins": bad}))
+        assert error_code(call(token, "set_embed_origins", {"origins": bad})) == "invalid_embed_origins"
 
     too_many = [f"https://s{i}.example.com" for i in range(embed_policy.MAX_EMBED_ORIGINS + 1)]
-    assert "invalid_embed_origins" in err(call(token, "set_embed_origins", {"origins": too_many}))
+    assert error_code(call(token, "set_embed_origins", {"origins": too_many})) == "invalid_embed_origins"
     tenant.config.refresh_from_db()
     assert tenant.config.embed_origins == []
 
@@ -401,7 +401,7 @@ def test_member_cannot_use_embed_tools(signer: Signer, tool: str) -> None:
     member_of(tenant, Membership.ROLE_MEMBER)
     flow_id = str(Flow.objects.create(tenant=tenant, name="x").pk)
 
-    assert "admin_required" in err(call(mcp_token(signer, scope=DEPLOY), tool, CALLS[tool](flow_id)))
+    assert error_code(call(mcp_token(signer, scope=DEPLOY), tool, CALLS[tool](flow_id))) == "admin_required"
 
     flow = Flow.objects.get(pk=flow_id)
     tenant.config.refresh_from_db()
@@ -419,7 +419,7 @@ def test_flow_write_only_token_is_403_asking_for_flow_deploy(signer: Signer, too
     )
 
     assert response.status_code == 403
-    assert response["WWW-Authenticate"] == 'Bearer error="insufficient_scope", scope="flow.deploy"'
+    assert response["WWW-Authenticate"] == step_up_header("flow.deploy")
 
 
 @pytest.mark.django_db

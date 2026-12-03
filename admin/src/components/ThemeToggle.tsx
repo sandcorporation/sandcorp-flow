@@ -3,7 +3,7 @@ import { Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 // 라이트 기본 + 다크 토글(ADR-0017). .dark 클래스를 documentElement에 토글하고 localStorage에 보존.
-export default function ThemeToggle() {
+export default function ThemeToggle({ variant = 'head' }: { variant?: 'head' | 'outline' }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export default function ThemeToggle() {
   }
 
   return (
-    <Button variant="head" size="icon" aria-label="테마 전환" onClick={toggle}>
+    <Button variant={variant} size="icon" aria-label="테마 전환" onClick={toggle}>
       {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
     </Button>
   )

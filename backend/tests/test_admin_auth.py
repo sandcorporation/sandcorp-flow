@@ -4,6 +4,8 @@
 """
 import pytest
 
+from tests.utils import expire_refresh_grace
+
 
 def _operator_login(client):
     """sandcorp-auth 콜백(#21, test_operator_login.py)이 연 세션과 같은 상태를 만든다: 대표 Operator +
@@ -12,7 +14,7 @@ def _operator_login(client):
     from apps.tenants.members import owner_operator
     from apps.tenants.refresh_tokens import issue_session
 
-    op = owner_operator("https://auth.sandcorp.co.kr", "farrar142")
+    op = owner_operator("https://auth.sandcorp.co.kr", "owner-sub")
     client.cookies["op_refresh"] = issue_session(op)
     return create_operator_access_token(op)
 
@@ -40,6 +42,7 @@ def test_operator_refresh_reuse_is_rejected(client):
     _operator_login(client)
     old = client.cookies["op_refresh"].value
     client.post("/api/operator/auth/refresh")  # 회전 → old 소비됨
+    expire_refresh_grace()  # 유예 창 밖(#592)
 
     client.cookies["op_refresh"] = old  # 옛 쿠키 재생
     r = client.post("/api/operator/auth/refresh")
@@ -93,7 +96,55 @@ def test_deactivated_member_cannot_refresh(client, tenant_with_key):
     m.is_active = False
     m.save()
 
-    assert client.post("/api/tenant/members/auth/refresh").status_code == 401
+    r = client.post("/api/tenant/members/auth/refresh")
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "membership_inactive"}
+
+
+@pytest.mark.django_db
+def test_refresh_of_suspended_tenant_says_why(client, tenant_with_key):
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    _member_login(client, make_membership(tenant))
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=False)
+
+    r = client.post("/api/tenant/members/auth/refresh")
+
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "tenant_suspended"}
+
+
+@pytest.mark.django_db
+def test_refresh_of_suspended_tenant_repeats_the_reason_and_recovers_on_reactivation(client, tenant_with_key):
+    """#527: 거절은 토큰을 소비하지 않는다 — 두 번째 새로고침이 「재사용(도난)」으로 세션을 죽이지 않는다."""
+    from apps.tenants.models import Tenant
+    from tests.utils import make_membership
+
+    tenant, _ = tenant_with_key
+    _member_login(client, make_membership(tenant))
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=False)
+
+    first = client.post("/api/tenant/members/auth/refresh")
+    second = client.post("/api/tenant/members/auth/refresh")
+
+    assert first.status_code == second.status_code == 401
+    assert first.json()["code"] == second.json()["code"] == "tenant_suspended"
+
+    Tenant.objects.filter(pk=tenant.pk).update(is_active=True)
+    third = client.post("/api/tenant/members/auth/refresh")
+    assert third.status_code == 200 and "access_token" in third.json()
+
+
+@pytest.mark.django_db
+def test_refresh_with_unknown_session_is_session_invalid(client):
+    client.cookies["member_refresh"] = "not-a-real-session"
+
+    r = client.post("/api/tenant/members/auth/refresh")
+
+    assert r.status_code == 401
+    assert r.json() == {"detail": "Invalid refresh token", "code": "session_invalid"}
 
 
 @pytest.mark.django_db

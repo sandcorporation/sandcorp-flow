@@ -1,5 +1,5 @@
 // 시험 대화·판단 기록의 순수 로직: SSE 조각 읽기, 노드 표시 이름, 지나간 경로, 토큰·비용 합계, 못 돈 사유 문구.
-import { DEFAULT_HANDLE, edgeKey, type FlowError, type FlowGraph } from './flowGraph'
+import { DEFAULT_HANDLE, edgeKey, kindLabel, type FlowError, type FlowGraph } from './flowGraph'
 
 /** 실행기가 마지막에 붙이는 내부 노드(backend executor.FINISH_NODE). 캔버스에는 없다. */
 export const FINISH_NODE = '__flow_finish__'
@@ -49,11 +49,11 @@ export function parseSse(buffer: string): { events: SseEvent[]; rest: string } {
   return { events, rest }
 }
 
-/** 판단 기록 항목의 이름. 내부 끝 노드는 「끝」, 흐름 노드는 `N-코드 이름`. */
-export function entryLabel(e: Pick<TraceEntry, 'node_id'>, graph: FlowGraph): string {
+/** 판단 기록 항목의 이름. 내부 끝 노드는 「끝」, 흐름 노드는 단계 이름. */
+export function entryLabel(e: Pick<TraceEntry, 'node_id'>, graph: FlowGraph, titles?: Map<string, string>): string {
   if (e.node_id === FINISH_NODE) return '끝'
   const n = graph.nodes.find((x) => x.id === e.node_id)
-  return n ? `${n.code} ${n.name}` : e.node_id
+  return n ? titles?.get(n.id) ?? (n.name || kindLabel(n.kind)) : e.node_id // titles: 같은 이름 단계에 꼬리표가 붙은 이름(#538)
 }
 
 /** 한 턴이 지나간 노드 id 집합과 선 키(`from:handle`) 집합 — 캔버스 강조용. */
@@ -84,16 +84,18 @@ export function entryPricing(e: TraceEntry): { known: string | null; unpriced: s
   return { known: e.cost_usd, unpriced: [...new Set(e.unpriced_models ?? [])], partial: partial || (e.unpriced_models?.length ?? 0) > 0 }
 }
 
-const modelNote = (unpriced: string[]) => (unpriced.length > 0 ? ` (모델 ${unpriced.join(', ')})` : '')
+/** 금액에 못 넣은 모델의 설명 — 좁은 단계 배지의 툴팁(title)에 둔다. 모델이 없으면 null. */
+export const unpricedNote = (unpriced: string[]): string | null => (unpriced.length > 0 ? `단가를 모르는 모델: ${unpriced.join(', ')}` : null)
 
-/** 비용 표기. 전부 모르면 「단가 모름 (모델 X)」, 아는 부분만 있으면 「$0.0010 · 일부 미포함 (모델 X)」. */
+/** 비용 표기. 전부 모르면 「단가 모름」, 아는 부분만 있으면 「$0.0010 · 단가 모름 제외」. 모델을 주면 빠진 대상을 괄호에 붙인다(#636). */
 export function formatCost(cost: string | null, hasUsage: boolean, unpriced: string[] = [], partial = unpriced.length > 0): string {
-  if (cost === null) return hasUsage ? `단가 모름${modelNote(unpriced)}` : '—'
+  const which = unpriced.length > 0 ? ` (${unpriced.join(', ')})` : ''
+  if (cost === null) return hasUsage ? `단가 모름${which}` : '—'
   const base = `$${Number(cost).toFixed(4)}`
-  return partial ? `${base} · 일부 미포함${modelNote(unpriced)}` : base
+  return partial ? `${base} · 단가 모름 제외${which}` : base
 }
 
-/** `cost`는 아는 호출의 합(전부 모르면 null). 모르는 호출이 하나라도 있으면 `costKnown=false`(= 일부 미포함). */
+/** `cost`는 아는 호출의 합(전부 모르면 null). 모르는 호출이 하나라도 있으면 `costKnown=false`(= 단가 모름 제외). */
 export type Totals = { input: number; output: number; cost: string | null; duration: number; costKnown: boolean; unpriced: string[] }
 
 const SCALE = 10
@@ -128,8 +130,9 @@ export const sessionTotals = (turns: Pick<TestTurn, 'entries'>[]): Totals => tur
 /** `ran=false` 일 때 패널에 보일 사람이 읽는 문구. `trial`은 체험 상태(/trial), 모르면 null. */
 export function notRunMessage(errors: FlowError[], note: string, trial: string | null): string {
   if (errors.length > 0) return '초안에 오류가 있어 돌리지 못했습니다. 초안을 고친 뒤 다시 시험하세요.'
-  if (trial === 'exhausted') return '체험 턴을 모두 썼습니다. 설정에서 내 LLM 키를 넣으면 계속 시험할 수 있습니다.'
-  if (trial === 'unavailable') return '이 서버에는 플랫폼 키가 없어 체험으로는 시험할 수 없습니다. 설정에서 내 LLM 키를 넣어 주세요.'
+  if (trial === 'not_granted') return '이 조직에는 무료 AI 대화가 없습니다. 설정에서 내 AI 모델 키를 넣으면 시험할 수 있습니다.'
+  if (trial === 'exhausted') return '체험 대화를 모두 썼습니다. 설정에서 내 AI 모델 키를 넣으면 계속 시험할 수 있습니다.'
+  if (trial === 'unavailable') return '이 서버에는 플랫폼 키가 없어 체험으로는 시험할 수 없습니다. 설정에서 내 AI 모델 키를 넣어 주세요.'
   return note || '시험을 돌리지 못했습니다.'
 }
 

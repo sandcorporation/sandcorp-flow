@@ -51,13 +51,14 @@ describe('로그아웃 — 서버가 거절해도 이 기기 로그인을 지운
   it('「모든 기기에서 로그아웃」이 만료(401)로 실패하면 화면에 남아 다시 로그인하라고 알린다', async () => {
     serve(tenantServer(json({ detail: 'expired' }, 401)))
     render(<MemoryRouter initialEntries={['/tenant/documents']}><App /></MemoryRouter>)
-    await userEvent.click(await screen.findByRole('button', { name: '모든 기기에서 로그아웃' }))
+    await userEvent.click(await screen.findByRole('button', { name: '계정' }))
+    await userEvent.click(screen.getByRole('button', { name: '모든 기기에서 로그아웃' }))
     const alert = await screen.findByText(/모든 기기에서 로그아웃하지 못했습니다/)
     expect(alert).toHaveTextContent('로그인이 만료되었습니다. 다시 로그인하세요.')
     expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
   })
 
-  it('Operator 로그아웃이 네트워크 거절이어도 로그인 화면으로 간다', async () => {
+  it('운영자 로그아웃이 네트워크 거절이어도 로그인 화면으로 간다', async () => {
     serve((url) => {
       if (url.includes('/api/operator/auth/refresh')) return json({ access_token: 'op-tok' })
       if (url.includes('/auth/refresh')) return json({}, 401)
@@ -83,17 +84,18 @@ describe('버튼 동작 실패 — 문구', () => {
   it('문서 삭제가 실패하면 문구를 보이고 목록은 그대로다', async () => {
     serve(docServer('DELETE'))
     render(<DocumentsTab />)
-    await userEvent.click(await screen.findByRole('button', { name: '삭제' }))
+    await userEvent.click(await screen.findByRole('button', { name: '안내.txt 삭제' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '삭제' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('문서를 삭제하지 못했습니다')
     expect(screen.getByText('안내.txt')).toBeInTheDocument()
   })
 
-  it('레이블 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
+  it('문서 이름 저장이 실패하면 문구를 보이고 편집칸은 열려 있다', async () => {
     serve(docServer('PATCH'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('edit-label'))
     await userEvent.click(screen.getByTestId('save-label'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('레이블을 저장하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('문서 이름을 저장하지 못했습니다')
     expect(screen.getByTestId('edit-label-input')).toBeInTheDocument()
   })
 
@@ -101,11 +103,11 @@ describe('버튼 동작 실패 — 문구', () => {
     serve(docServer('POST'))
     render(<DocumentsTab />)
     await userEvent.click(await screen.findByTestId('rebuild-graph'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('재구축을 시작하지 못했습니다')
-    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('재구축 필요')
+    expect(await screen.findByRole('alert')).toHaveTextContent('전체 요약을 갱신하지 못했습니다')
+    expect(screen.getByTestId('graph-freshness')).toHaveTextContent('갱신 필요')
   })
 
-  it('Memory 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
+  it('기억 삭제가 실패하면 문구를 보이고 항목은 남는다', async () => {
     serve((url, method) => {
       if (method === 'DELETE') return json({}, 503)
       if (url.includes('/v1/memory/')) return json([{ id: 'm1', key: '이름', value: '홍길동' }])
@@ -116,11 +118,11 @@ describe('버튼 동작 실패 — 문구', () => {
     render(<MemoryRouter initialEntries={['/tenant/visitors/v1']}><Routes><Route path="/tenant/visitors/:visitorId" element={<VisitorsTab />} /></Routes></MemoryRouter>)
     await screen.findByText('홍길동')
     await userEvent.click(screen.getByRole('button', { name: '삭제' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Memory를 삭제하지 못했습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('기억을 삭제하지 못했습니다')
     expect(screen.getByText('홍길동')).toBeInTheDocument()
   })
 
-  describe('Operator 조직 관리', () => {
+  describe('운영자 조직 관리', () => {
     const rows = [{ id: 't1', name: '모래상회', slug: 'morae', is_active: true, created_at: null, active_admin_count: 1 }]
     const opServer = (failMethod: string, failPath: string): Handler => (url, method) => {
       if (method === failMethod && url.includes(failPath)) return json({ detail: 'boom' }, 500)
@@ -129,16 +131,17 @@ describe('버튼 동작 실패 — 문구', () => {
 
     it.each([
       ['추가', 'POST', '/api/operator/tenants/', '조직을 만들지 못했습니다'],
-      ['Admin 초대 링크 만들기', 'POST', '/admin-invite', '초대 링크를 만들지 못했습니다'],
+      ['관리자 초대 링크 만들기', 'POST', '/admin-invite', '초대 링크를 만들지 못했습니다'],
       ['정지', 'PATCH', '/suspend', '정지하지 못했습니다'],
       ['삭제', 'DELETE', '/t1', '삭제하지 못했습니다'],
     ])('「%s」가 실패하면 문구를 보인다', async (button, method, path, text) => {
       serve(opServer(method, path))
       render(<OperatorTenants />)
       await screen.findByText('모래상회')
-      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '고객사 이름' }), '새 조직')
+      if (button === '추가') await userEvent.type(screen.getByRole('textbox', { name: '조직 이름' }), '새 조직')
       const row = button === '추가' ? document.body : screen.getByText('모래상회').closest('tr')!
-      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button }))
+      await userEvent.click(within(row as HTMLElement).getByRole('button', { name: button === '추가' ? button : new RegExp(`${button}$`) }))
+      if (button === '정지' || button === '삭제') await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: button }))
       expect(await screen.findByRole('alert')).toHaveTextContent(text)
       expect(screen.getByRole('button', { name: '추가' })).toBeEnabled()
     })

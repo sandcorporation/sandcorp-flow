@@ -24,9 +24,11 @@ from apps.mcp.models import McpAuditEvent, McpConfirmUse
 from apps.mcp.registry import JSONObject, ToolContext
 from apps.tenants import permissions as P
 from apps.tenants.models import Membership
-from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+from mcp_helpers import (
+    invalid_fields,  # noqa: F401 — clock·signer·flow_validator는 픽스처
     call,
     clock,
+    enable_kit_testing,
     flow_validator,
     make_tenant,
     mcp_token,
@@ -34,12 +36,10 @@ from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽
     post,
     rpc,
     signer,
+    temp_tool,
     tool_text,
 )
 from authkit_fakes import FixedClock, Signer
-
-# 기본 엔진은 kit(F09) — 이 파일은 legacy 응답 모양을 고정한다. kit 쪽은 test_kit_mcp_*·test_kit_adoption_scenarios가 맡는다.
-pytestmark = pytest.mark.usefixtures("legacy_engine")
 
 OTHER_SUB = "m_01JB2Z3Y4X5W6V7T8S9R0Q1P2M"
 TOOL = "test_confirm_write"
@@ -64,7 +64,7 @@ def confirm_clock(clock: FixedClock) -> Iterator[None]:
 
 
 @pytest.fixture
-def calls() -> Iterator[_Calls]:
+def calls(settings) -> Iterator[_Calls]:
     """시험용 2단계 도구 둘(같은 인자 모양) — 미리보기·실행 횟수를 센다."""
     seen = _Calls()
 
@@ -76,11 +76,11 @@ def calls() -> Iterator[_Calls]:
         seen.effects.append(args.name)
         return {"deleted": args.name}
 
-    for name in (TOOL, "test_confirm_other"):
-        registry.register(name, "시험용 삭제.", _Args, scope="flow.write", permission=P.FLOW_EDIT, writes=True, preview=preview)(run)
-    yield seen
-    registry.unregister(TOOL)
-    registry.unregister("test_confirm_other")
+    enable_kit_testing(settings)
+    with temp_tool(TOOL, "시험용 삭제.", _Args, run, scope="flow.write", permission=P.FLOW_EDIT, writes=True, preview=preview), temp_tool(
+        "test_confirm_other", "시험용 삭제.", _Args, run, scope="flow.write", permission=P.FLOW_EDIT, writes=True, preview=preview
+    ):
+        yield seen
 
 
 def _admin_tenant(slug: str = "acme", sub: str | None = None):
@@ -100,7 +100,7 @@ def _preview(token: str, arguments: dict[str, object], tool: str = TOOL) -> JSON
 
 def _error_code(body: dict) -> str:
     assert body["result"]["isError"] is True, body
-    return tool_text(body).split(":", 1)[0]
+    return body["result"]["structuredContent"]["error"]
 
 
 # ── 정상 흐름 ──────────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ def test_preview_needs_the_scope(signer: Signer, calls: _Calls) -> None:
 def test_invalid_arguments_never_reach_the_preview(signer: Signer, calls: _Calls) -> None:
     _admin_tenant()
 
-    assert _error_code(call(mcp_token(signer), TOOL, {"count": 2})) == "invalid_arguments"
+    assert invalid_fields(call(mcp_token(signer), TOOL, {"count": 2})) == {"name": ["invalid_args"]}
     assert calls.previews == []
 
 
@@ -266,22 +266,20 @@ def test_audit_records_preview_and_confirm_stages_without_the_token(signer: Sign
         ("confirm", "confirm_token_used"),
     ]
     assert all(e.tenant_id == tenant.id for e in events)
-    assert events[0].arguments == {"name": "doc-1"}
-    assert events[1].arguments == {"name": "doc-1", "confirm_token": "[redacted]"}
+    assert events[0].arguments == {"name": "doc-1", "count": 1, "tenant": None}  # 키트 엔진은 검증을 마친 인자(기본값 포함)를 넘긴다
+    assert events[1].arguments == {"name": "doc-1", "count": 1, "tenant": None, "confirm_token": "[redacted]"}
     assert issued not in str([e.arguments for e in events])
 
 
 @pytest.mark.django_db
-def test_ordinary_write_tools_keep_no_stage(signer: Signer) -> None:
+def test_ordinary_write_tools_keep_no_stage(signer: Signer, settings) -> None:
     async def run(ctx: ToolContext, args: _Args) -> JSONObject:
         return {"ok": True}
 
-    registry.register("test_plain_write", "시험용", _Args, scope="flow.write", permission=None, writes=True)(run)
-    try:
+    enable_kit_testing(settings)
+    with temp_tool("test_plain_write", "시험용", _Args, run, scope="flow.write", permission=None, writes=True):
         member_of(make_tenant("acme"), Membership.ROLE_ADMIN)
         assert call(mcp_token(signer), "test_plain_write", {"name": "x"})["result"]["isError"] is False
-    finally:
-        registry.unregister("test_plain_write")
     [event] = McpAuditEvent.objects.all()
     assert event.confirm_stage is None
 

@@ -21,9 +21,10 @@ from apps.memory.models import VisitorMemory
 from apps.tenants import tenant_secrets
 from apps.tenants.members import create_invite
 from apps.tenants.models import Membership, Tenant, TenantInvite
-from apps.tenants.permissions import AGENTS_MANAGE, FLOW_APPROVE
+from apps.tenants.permissions import AGENTS_MANAGE, FLOW_APPROVE, SETTINGS_ACCESS
 from apps.usage.models import TokenUsage
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
+    error_code,
     call,
     clock,
     flow_validator,
@@ -98,7 +99,10 @@ def plant_secrets(tenant: Tenant) -> str:
 
 
 def test_new_tools_are_read_only_flow_read_with_endpoint_permissions() -> None:
-    expected = {"list_invites": AGENTS_MANAGE, "list_deploy_requests": FLOW_APPROVE}
+    expected = {
+        "list_invites": AGENTS_MANAGE, "list_deploy_requests": FLOW_APPROVE,
+        "list_members": AGENTS_MANAGE, "get_settings": SETTINGS_ACCESS,  # HTTP 화면과 같은 비트(#626)
+    }
     for name in NEW_TOOLS:
         tool = registry.get_tool(name)
         assert tool is not None and not tool.writes and tool.scope == "flow.read" and tool.idempotent, name
@@ -160,14 +164,14 @@ def test_get_settings_matches_http_config_on_every_plain_field(signer: Signer) -
 
 @pytest.mark.django_db
 def test_list_members_gives_name_email_role_active_without_other_ids(signer: Signer) -> None:
-    tenant = team(role=Membership.ROLE_MEMBER)
-    other = member_of(tenant, Membership.ROLE_ADMIN, sub="sub-other-admin", active=False)
+    tenant = team()
+    other = member_of(tenant, Membership.ROLE_MEMBER, sub="sub-other-member", active=False)
     other.user.name, other.user.email = "박관리", "admin@acme.test"
     other.user.save(update_fields=["name", "email"])
 
     got = ok(call(mcp_token(signer, scope="flow.read"), "list_members"))
 
-    assert [(m["role"], m["is_active"]) for m in got["members"]] == [("member", True), ("admin", False)]
+    assert [(m["role"], m["is_active"]) for m in got["members"]] == [("admin", True), ("member", False)]
     row = got["members"][1]
     assert set(row) == {"id", "name", "email", "role", "is_active"} and row["email"] == "admin@acme.test"
     assert got["next_cursor"] is None
@@ -185,7 +189,7 @@ def test_list_members_pages_with_cursor(signer: Signer) -> None:
 
     assert len(first["members"]) == 2 and len(second["members"]) == 2 and second["next_cursor"] is None
     assert not {m["id"] for m in first["members"]} & {m["id"] for m in second["members"]}
-    assert "invalid_cursor" in err(call(token, "list_members", {"cursor": "!!"}))
+    assert error_code(call(token, "list_members", {"cursor": "!!"})) == "invalid_cursor"
 
 
 @pytest.mark.django_db
@@ -201,12 +205,21 @@ def test_list_invites_has_no_token_or_url(signer: Signer) -> None:
 
 
 @pytest.mark.django_db
-def test_member_cannot_list_invites_or_deploy_requests(signer: Signer) -> None:
-    team(role=Membership.ROLE_MEMBER)
+def test_member_cannot_read_what_the_member_menu_hides(signer: Signer) -> None:
+    """팀원 메뉴에 없는 것(팀원·초대·설정·배포 요청)은 MCP 로도 못 읽는다 — 응답에 이메일·설정 값이 없다(#626)."""
+    tenant = team(role=Membership.ROLE_MEMBER)
+    other = member_of(tenant, Membership.ROLE_ADMIN, sub="sub-other-admin")
+    other.user.email = "admin@acme.test"
+    other.user.save(update_fields=["email"])
+    tenant.config.system_prompt = "비밀스러운-지시문"
+    tenant.config.save()
     token = mcp_token(signer, scope="flow.read")
 
-    assert "admin_required" in err(call(token, "list_invites"))
-    assert "admin_required" in err(call(token, "list_deploy_requests"))
+    for tool in ("list_members", "list_invites", "get_settings", "list_deploy_requests"):
+        body = call(token, tool)
+        assert error_code(body) == "admin_required", tool
+        text = json.dumps(body, ensure_ascii=False)
+        assert "admin@acme.test" not in text and "비밀스러운-지시문" not in text, tool
 
 
 # ── 비밀 이름·허용 도메인 ────────────────────────────────────────────────────
@@ -321,8 +334,8 @@ def test_get_session_trace_hides_other_tenants_and_bad_ids(signer: Signer) -> No
     theirs = ChatSession.objects.create(tenant_id=other.id, visitor_id="v")
     token = mcp_token(signer, scope="flow.read")
 
-    assert "session_not_found" in err(call(token, "get_session_trace", {"session_id": str(theirs.id)}))
-    assert "session_not_found" in err(call(token, "get_session_trace", {"session_id": "nope"}))
+    assert error_code(call(token, "get_session_trace", {"session_id": str(theirs.id)})) == "session_not_found"
+    assert error_code(call(token, "get_session_trace", {"session_id": "nope"})) == "session_not_found"
 
 
 # ── 방문자 ───────────────────────────────────────────────────────────────────

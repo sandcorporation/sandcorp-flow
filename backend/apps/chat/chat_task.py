@@ -12,7 +12,7 @@ CHAT_HARD_TIMEOUT = 120  # session_lock TTL과 정렬
 
 
 @broker.task
-async def chat_task(session_id: str, user_message: str) -> None:
+async def chat_task(session_id: str, user_message: str, message_id: str = "") -> None:
     from asgiref.sync import sync_to_async
 
     from apps.chat.models import ChatSession
@@ -24,6 +24,16 @@ async def chat_task(session_id: str, user_message: str) -> None:
         return  # 같은 세션이 이미 실행 중(직렬화) — 드롭. at-most-once.
     try:
         session = await sync_to_async(ChatSession.objects.get)(id=session_id)
+        if session.ended_at is not None or session.is_hitl:
+            # 큐에서 기다리는 사이 상담이 끝났거나 사람이 넘겨받았다(#488) — 늦게 시작한 AI 턴은 버린다.
+            if session.is_hitl and session.ended_at is None:
+                # 보낸 순간엔 AI 상담이라 콘솔 실시간으로 안 갔다 — 버리는 대신 콘솔에 방문자 말을 낸다(#528).
+                from apps.chat.sse import publish_visitor_message
+
+                await sync_to_async(publish_visitor_message)(
+                    str(session.tenant_id), session_id, user_message, message_id
+                )
+            return
         if not await sync_to_async(_admit_turn)(session):
             await _pause_politely(session)
             return
@@ -45,17 +55,17 @@ def _admit_turn(session) -> bool:
 async def _pause_politely(session) -> None:
     """들이지 못한 턴 — 방문자에게는 내부 사정(한도·키) 없이 정중한 답 하나만 보낸다."""
     from apps.chat.models import ChatMessage
-    from apps.chat.sse import apublish_done, apublish_token
+    from apps.agent.nodes import publish_answer
     from apps.tenants.trial import VISITOR_PAUSED_MESSAGE
 
     await ChatMessage.objects.acreate(
         session=session, role=ChatMessage.ROLE_ASSISTANT, content=VISITOR_PAUSED_MESSAGE
     )
-    sid = str(session.id)
-    await apublish_token(sid, VISITOR_PAUSED_MESSAGE)
-    await apublish_done(sid)
+    await publish_answer(str(session.id), VISITOR_PAUSED_MESSAGE)
 
 
-async def dispatch_chat(session_id: str, user_message: str) -> None:
-    """뷰가 호출하는 dispatch 어댑터 — chat 1턴을 taskiq 워커로 enqueue한다."""
-    await chat_task.kiq(session_id, user_message)
+async def dispatch_chat(session_id: str, user_message: str, message_id: str = "") -> None:
+    """뷰가 호출하는 dispatch 어댑터 — chat 1턴을 taskiq 워커로 enqueue한다.
+
+    ``message_id`` 는 저장한 방문자 말의 id — 턴이 버려져도 콘솔이 같은 id 로 합친다(#528)."""
+    await chat_task.kiq(session_id, user_message, message_id)

@@ -1,5 +1,6 @@
 # PR 검사(GitHub 호스팅 Actions, #317·#320) — scripts/ci/check.sh 전 단계 + 파괴적 migrate 검사.
-# main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). Jenkins `sandcorp-flow-pr` 가 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
+# main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
+# 시간: job 하나는 3분 안(timeout-minutes) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, 예외는 docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
 # 읽기 권한만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
@@ -8,6 +9,8 @@ on:
   pull_request:
     # staging은 기능을 모으는 갈래라 검사하지 않는다(#367) — 회귀는 staging→main PR의 전체 검사가 맡는다.
     branches-ignore: [staging]
+  # 손으로 돌린다(#520) — PR 없이 갈래 하나에 검사를 돌려 캐시 적중 같은 것을 본다. 쓰기 권한이 있어야 부를 수 있다.
+  workflow_dispatch:
   # main push에서는 release.yml이 workflow_call로 부른다(#340) — 통과해야 이미지·production 승격으로 간다.
   # 그때 github.event_name은 부른 쪽의 push다.
   workflow_call:
@@ -20,11 +23,23 @@ concurrency:
   group: pr-check-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+env:
+  # 검사 이미지는 고정 이름이다(docker-compose.ci.yml, #521) — bake 와 check.sh 가 같은 이름을 쓰고 다음 실행이 덮어쓴다.
+  FLOW_CHECK_IMG: flow-check
+  E2E_BACKEND_IMAGE: flow-check-backend-e2e:ci
+  FLOW_IMAGES_PREBUILT: "1"  # backend·openapi·e2e 잡의 bake 가 이미 구웠다 — check.sh 가 다시 빌드하지 않는다
+  # bake-action 의 빌드 기록 artifact·요약 생성(잡 끝에 10~25초)을 끈다
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+
 jobs:
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
     steps:
       - name: exp/ 갈래 PR 차단
         if: github.event_name == 'pull_request'
@@ -38,21 +53,44 @@ jobs:
         with:
           persist-credentials: false
       - run: CHECK_ONLY=lint bash scripts/ci/check.sh
+        env:
+          GH_TOKEN: ${{ github.token }}  # 이 저장소 이슈를 읽기만 한다 — 저장소 secret 이 아니다
+          WAIVER_ISSUES: require
 
-  vitest:
-    name: ③ admin·widget vitest + widget typecheck
+  split-lint:
+    name: 시험 쪼개기 금지 검사
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # matrix 샤드·xdist·--shard 를 잡는다(#561, #590). 검사기는 저장소 안에 고정해 둔다(#621).
+      - run: python3 scripts/ci/split-lint.py .
+
+  vitest:
+    name: ③ admin·widget vitest + widget typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            admin/package-lock.json
+            widget/package-lock.json
+      - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=vitest bash scripts/ci/check.sh
 
   nginx:
     name: ⑤ nginx 계약 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +101,7 @@ jobs:
     name: 파괴적 migrate 검사
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,14 +113,15 @@ jobs:
   backend:
     name: ② 백엔드 pytest
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
+      # 내보내기 압축은 zstd 1 이다(#686) — 캐시가 식은 실행에서 gzip 압축이 이미지마다 20초대를 썼다.
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -92,27 +131,28 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
           targets: test,fake-llm
           set: |
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
-            ${{ github.event_name != 'pull_request' && 'test.cache-to=type=gha,scope=flow-test,mode=max' || '' }}
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
-            ${{ github.event_name != 'pull_request' && 'fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max' || '' }}
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -122,33 +162,73 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
-          targets: test,fake-llm
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: test
           set: |
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
-            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+      # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            admin/package-lock.json
+            widget/package-lock.json
+      - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
 
   e2e:
-    name: ⑥ e2e(Playwright) ${{ matrix.shard }}
+    name: ⑥ e2e(Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        # 실측(4 vCPU, run 42558820929): 나누지 않고 워커 2 = 잡 341초, 워커 4 = 3초 한도 초과 40건,
-        # 2조각·워커 2 = 287초·259초로 초과 없음. 실행기마다 스택을 따로 띄운다(이미지는 gha 캐시)
-        shard: ['1/2', '2/2']
-    env:
-      E2E_SHARD: ${{ matrix.shard }}
-      E2E_WORKERS: 2  # 4 vCPU 에서 4워커면 다수가 3초 한도를 넘었다. 한도는 그대로
+    timeout-minutes: 4  # 3분 예외(#561, 후속 #648) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
-      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 저장은 PR 이 아닌 실행(release 의 workflow_call = main push)에서만.
+      # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
+      - name: docker containerd 이미지 저장소 켜기
+        run: |
+          f=/etc/docker/daemon.json
+          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f" && sudo systemctl restart docker
+          docker info -f '{{.DriverStatus}}'
+      # 스택이 쓰는 받아 쓰는 이미지는 bake 와 나란히 미리 받는다(#561). 실패해도 check.sh 의 compose 가 다시 받는다.
+      - name: 인프라 이미지 미리 받기(배경)
+        run: nohup docker compose -f docker-compose.test.yml pull -q db-test redis-test nginx-e2e >/tmp/pull.log 2>&1 &
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          set: |
+            *.output=type=docker,compression=zstd,compression-level=1
+            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+            api-e2e.cache-from=type=gha,scope=flow-backend
+            admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
+            widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
+            e2e.cache-from=type=gha,scope=flow-e2e
+      - run: echo "실행기 vCPU=$(nproc)"
+      - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+
+  # 빌드 캐시 저장(#686): 시험 잡은 복원만 하고 저장은 여기서 한다 — 식은 캐시를 올리는 데 e2e 이미지 하나가 35초를 써 시험 잡의 한도를 넘겼다.
+  # PR 이 아닌 실행(release 의 workflow_call = main push, 손으로 돌린 실행)에서만 돌고, 실패해도 검사·승격을 막지 않는다.
+  build-cache:
+    name: 빌드 캐시 저장
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: docker containerd 이미지 저장소 켜기
         run: |
           f=/etc/docker/daemon.json
@@ -158,26 +238,29 @@ jobs:
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
-          files: docker-compose.test.yml
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
           targets: test,fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
           set: |
+            *.output=type=cacheonly
             test.cache-from=type=gha,scope=flow-test
+            test.cache-to=type=gha,scope=flow-test,mode=max,compression=zstd,compression-level=1
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
+            fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max,compression=zstd,compression-level=1
             api-e2e.cache-from=type=gha,scope=flow-backend
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'api-e2e.cache-to=type=gha,scope=flow-backend,mode=max' || '' }}
+            api-e2e.cache-to=type=gha,scope=flow-backend,mode=max,compression=zstd,compression-level=1
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max' || '' }}
+            admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max,compression=zstd,compression-level=1
             widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max' || '' }}
+            widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max,compression=zstd,compression-level=1
             e2e.cache-from=type=gha,scope=flow-e2e
-            ${{ github.event_name != 'pull_request' && matrix.shard == '1/2' && 'e2e.cache-to=type=gha,scope=flow-e2e,mode=max' || '' }}
-      - run: echo "실행기 vCPU=$(nproc)"
-      - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+            e2e.cache-to=type=gha,scope=flow-e2e,mode=max,compression=zstd,compression-level=1
 
   build:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     strategy:
       fail-fast: false
       matrix:

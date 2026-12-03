@@ -34,8 +34,8 @@ async function overflowing(page) {
   })
 }
 
-test.describe('HTTP 도구 노드 폼 — 실제 스택 (#123)', () => {
-  test('노드 추가 → 허용 밖 주소 경고 → 저장·새로고침 유지', async ({ page }) => {
+test.describe('HTTP 도구 단계 폼 — 실제 스택 (#123)', () => {
+  test('단계 추가 → 허용 밖 주소 경고 → 저장·새로고침 유지', async ({ page }) => {
     const tenant = await provisionTenant(`Http Form ${Date.now()}`)
     const host = `api.http-form-${Date.now()}.example.org`
     // 빈 흐름은 API로 만들고 편집기를 곧바로 연다(목록에서 만들기는 flow-editor 시험 몫, #257: 3초 한도)
@@ -45,8 +45,8 @@ test.describe('HTTP 도구 노드 폼 — 실제 스택 (#123)', () => {
     const net = trackRequests(page)
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
 
-    await page.getByRole('button', { name: '시작', exact: true }).click()
-    await page.getByRole('button', { name: 'HTTP 도구', exact: true }).click()
+    // 새 흐름은 시작 단계로 시작한다(#492) — 따로 더하지 않는다
+    await page.getByRole('button', { name: '외부 연결', exact: true }).click()
     await expect(page.locator('.react-flow__node')).toHaveCount(2)
     // 실패 갈래 핸들이 캔버스에 있다
     await expect(page.locator('[data-node-id="http_tool_1"] [data-exit="next"]')).toBeVisible()

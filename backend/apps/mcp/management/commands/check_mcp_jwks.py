@@ -4,7 +4,7 @@ from apps.mcp.kit_jwks import JwksProbeError, probe
 
 
 class Command(BaseCommand):
-    help = "키트 관문(FLOW_MCP_TOKEN=kit 이 쓰는 전송)으로 AUTH_JWKS_URL 을 받아 본다 — 전환 전·롤백 판단용. 실패하면 종료 코드 1."
+    help = "키트 관문(MCP Bearer 검증기가 쓰는 전송)으로 AUTH_JWKS_URL 을 받아 본다 — 배포 전 확인용. 실패하면 종료 코드 1."
 
     def handle(self, *args, **options):
         try:

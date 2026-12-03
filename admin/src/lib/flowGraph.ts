@@ -1,4 +1,5 @@
 // 흐름 JSON(docs/flow-json.md)을 편집기가 다루는 순수 규칙. 화면·네트워크를 모른다.
+import { euro } from './josa'
 
 export type JsonObject = Record<string, unknown>
 export type FlowNodeJson = {
@@ -17,13 +18,13 @@ export const DEFAULT_HANDLE = 'next'
 
 export type KindMeta = { kind: string; label: string; hint: string }
 export const KINDS: KindMeta[] = [
-  { kind: 'start', label: '시작', hint: '방문자가 말을 걸면 여기서 출발' },
+  { kind: 'start', label: '시작', hint: '손님이 말을 걸면 여기서 출발' },
   { kind: 'ai_answer', label: 'AI 답변', hint: '지식을 바탕으로 답한다' },
   { kind: 'condition', label: '조건', hint: '식이 참인 갈래로 간다' },
   { kind: 'knowledge_search', label: '지식 검색', hint: '문서에서 근거를 찾는다' },
   { kind: 'ai_classify', label: 'AI 분류·추출', hint: '라벨을 고르고 값을 뽑는다' },
-  { kind: 'guardrail', label: '가드레일', hint: '나가는/들어오는 말을 검사한다' },
-  { kind: 'http_tool', label: 'HTTP 도구', hint: '외부 주소를 부른다' },
+  { kind: 'guardrail', label: '말 검사', hint: '나가는/들어오는 말을 검사한다' },
+  { kind: 'http_tool', label: '외부 연결', hint: '외부 주소를 부른다' },
   { kind: 'handoff', label: '사람 넘김', hint: '상담원에게 넘기고 끝낸다' },
 ]
 export const kindLabel = (kind: string) => KINDS.find((k) => k.kind === kind)?.label ?? kind
@@ -87,6 +88,44 @@ export function outHandles(node: Pick<FlowNodeJson, 'kind' | 'config'>): string[
   }
 }
 
+/** 갈래 이름의 화면 표시. 저장 값(그래프의 handle)은 그대로 두고 화면·낭독에서만 한국어로 보인다(#501). */
+const HANDLE_LABEL: Record<string, string> = { next: '다음', else: '그 밖', given: '있음', missing: '없음', handoff: '사람 넘김', error: '실패' }
+export const handleLabel = (handle: string): string => HANDLE_LABEL[handle] ?? handle
+
+/** 단계의 화면·낭독 이름 — 이름만(N-01 같은 코드는 보이지 않는다). */
+export const nodeTitle = (node: Pick<FlowNodeJson, 'kind' | 'name'>): string => node.name || kindLabel(node.kind)
+
+/**
+ * 단계마다 화면·낭독에 보일 이름(#538). 이름이 같은 단계가 둘 이상이면 「AI 답변 1」·「AI 답변 2」처럼 꼬리표를 붙여 가른다 —
+ * 검증 목록·오류 배지·선 낭독에서 어느 단계인지 알 수 있다. 이미 그 꼬리표 이름을 쓰는 단계가 있으면 건너뛴다.
+ */
+export function displayTitles(graph: FlowGraph): Map<string, string> {
+  const base = graph.nodes.map((n) => [n.id, nodeTitle(n)] as const)
+  const counts = new Map<string, number>()
+  for (const [, t] of base) counts.set(t, (counts.get(t) ?? 0) + 1)
+  const taken = new Set(base.map(([, t]) => t))
+  const seen = new Map<string, number>()
+  const out = new Map<string, string>()
+  for (const [id, t] of base) {
+    if ((counts.get(t) ?? 0) < 2) { out.set(id, t); continue }
+    let k = seen.get(t) ?? 0
+    let label: string
+    do { k += 1; label = `${t} ${k}` } while (taken.has(label))
+    seen.set(t, k)
+    taken.add(label)
+    out.set(id, label)
+  }
+  return out
+}
+
+/** 선의 낭독 이름 — 「‘의도에 따라’에서 ‘주문’으로」 꼴(단계 이름 기준). 갈래가 있으면 「‘의도에 따라’의 ‘있음’ 갈래에서 ‘주문’으로」. */
+export function edgeAriaLabel(graph: FlowGraph, e: FlowEdgeJson, titles: Map<string, string> = displayTitles(graph)): string {
+  const name = (id: string) => titles.get(id) ?? id
+  const handle = e.handle && e.handle !== DEFAULT_HANDLE ? e.handle : null
+  const to = name(e.to)
+  return handle ? `‘${name(e.from)}’의 ‘${handleLabel(handle)}’ 갈래에서 ‘${to}’${euro(to)}` : `‘${name(e.from)}’에서 ‘${to}’${euro(to)}`
+}
+
 export function errorsByNode(errors: FlowError[]): Map<string, FlowError[]> {
   const out = new Map<string, FlowError[]>()
   for (const e of errors) {
@@ -105,7 +144,7 @@ export function nodeSummary(node: Pick<FlowNodeJson, 'kind' | 'config'>): string
   const c = node.config ?? {}
   switch (node.kind) {
     case 'ai_answer': return typeof c.instructions === 'string' && c.instructions ? c.instructions : '기본 지침으로 답한다'
-    case 'condition': return `${(Array.isArray(c.branches) ? c.branches.length : 0)}개 갈래 + else`
+    case 'condition': return `${(Array.isArray(c.branches) ? c.branches.length : 0)}개 갈래 + 그 밖`
     case 'knowledge_search': return `상위 ${c.top_k ?? 5}건`
     case 'ai_classify': return Array.isArray(c.labels) && c.labels.length ? `라벨 ${c.labels.join('·')}` : '값 추출'
     case 'guardrail': return `${c.target === 'input' ? '들어오는 말' : '나가는 말'} · ${(Array.isArray(c.rules) ? c.rules : []).join('·')}`

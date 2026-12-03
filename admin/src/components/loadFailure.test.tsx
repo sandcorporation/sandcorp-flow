@@ -81,7 +81,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
 
   it.each([
     ['조직 사용량', <TenantUsageTab />, '/api/tenant/usage/'],
-    ['Operator 사용량', <OperatorUsageTab />, '/api/operator/usage/'],
+    ['운영자 사용량', <OperatorUsageTab />, '/api/operator/usage/'],
   ])('%s: 실패하면 「불러오는 중」이 풀리고, 기간을 바꾸면 옛 숫자를 보이지 않는다', async (_n, el, path) => {
     const usage = { total_tokens: 4242, cost_usd: '0', unpriced_models: [], unpriced_requests: 0, by_call_type: [], by_tenant: [], daily: [] }
     serve({ [path]: usage })
@@ -131,12 +131,12 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     })
     failing.add('/s-1/messages/')
     at('/tenant/hitl', '/tenant/hitl', <HitlTab />)
-    await userEvent.click(await screen.findByRole('button', { name: '내역 보기' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^내역 보기/ }))
     await retryAfterFailure('/s-1/messages/')
     expect(await screen.findByText('배송 언제')).toBeInTheDocument()
   })
 
-  it('세션 상세: 대화 실패를 「대화 내역 없음」으로, Checkpoint 실패를 「불러오는 중」으로 보이지 않는다', async () => {
+  it('세션 상세: 대화 실패를 「대화 내역 없음」으로, 실행 기록 실패를 「불러오는 중」으로 보이지 않는다', async () => {
     serve({ '/messages/': [{ id: 'm1', role: 'user', content: '배송 언제' }], '/retrievals': { turns: [] }, '/checkpoint': { step: 3 } })
     failing.add('/messages/')
     render(<SessionDetail sessionId="s-12345678" onBack={() => {}} />)
@@ -146,7 +146,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     expect(await screen.findByText('배송 언제')).toBeInTheDocument()
 
     failing.add('/checkpoint')
-    await userEvent.click(screen.getByRole('button', { name: 'Checkpoint' }))
+    await userEvent.click(screen.getByRole('button', { name: '실행 기록' }))
     await retryAfterFailure('/checkpoint')
     expect(await screen.findByText(/"step": 3/)).toBeInTheDocument()
   })
@@ -158,7 +158,7 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     })
     failing.add('/graph/search')
     at('/tenant/graph', '/tenant/graph', <KnowledgeGraphTab />)
-    await userEvent.type(screen.getByRole('textbox', { name: '엔티티 검색' }), '환불')
+    await userEvent.type(screen.getByRole('textbox', { name: '낱말 검색' }), '환불')
     await userEvent.click(screen.getByRole('button', { name: '검색' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('검색하지 못했습니다')
     expect(screen.getByRole('button', { name: '검색' })).toBeEnabled()
@@ -202,10 +202,10 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     await screen.findByRole('alert')
     expect(screen.queryByText('방문자 없음')).not.toBeInTheDocument()
     await retryAfterFailure('/api/tenant/visitors/')
-    await screen.findByRole('button', { name: 'v1' })
+    await screen.findByRole('button', { name: '손님 v1' })
   })
 
-  it('방문자 상세: 세션·Memory 실패를 「세션 없음」·「Memory 없음」으로 보이지 않는다', async () => {
+  it('방문자 상세: 대화·기억 실패를 「대화 없음」·「기억 없음」으로 보이지 않는다', async () => {
     serve({
       '/api/tenant/visitors/v1/sessions/': [{ session_id: 'sess-0001-xyz', is_hitl: false, created_at: '2026-06-22T00:00:00Z', flow_name: '봄' }],
       '/api/tenant/visitors/v1/memory/': [{ id: 'm1', key: '이름', value: '홍길동' }],
@@ -215,20 +215,20 @@ describe('조회 실패 — 오류와 다시 시도', () => {
     failing.add('/v1/sessions/').add('/v1/memory/')
     at('/tenant/visitors/v1', '/tenant/visitors/:visitorId?', <VisitorsTab />)
     expect(await screen.findAllByRole('alert')).toHaveLength(2)
-    expect(screen.queryByText('세션 없음')).not.toBeInTheDocument()
-    expect(screen.queryByText('Memory 없음')).not.toBeInTheDocument()
+    expect(screen.queryByText('대화 없음')).not.toBeInTheDocument()
+    expect(screen.queryByText('기억 없음')).not.toBeInTheDocument()
     failing.clear()
     for (const b of screen.getAllByRole('button', { name: '다시 시도' })) await userEvent.click(b)
     expect(await screen.findByText('홍길동')).toBeInTheDocument()
-    expect(screen.getByText(/sess-000/)).toBeInTheDocument()
+    expect(screen.getByText('봄')).toBeInTheDocument() // 대화 줄은 세션 id 가 아니라 시작 시각과 흐름 이름이다(#605)
   })
 
-  it('Operator 조직 목록: 실패를 빈 표로 보이지 않는다', async () => {
+  it('운영자 조직 목록: 실패를 빈 표로 보이지 않는다', async () => {
     serve({ '/api/operator/tenants/': [{ id: 't1', name: 'Acme', slug: 'acme', is_active: true, active_admin_count: 1, created_at: '2026-06-22T00:00:00Z' }] })
     failing.add('/api/operator/tenants/')
     render(<MemoryRouter><OperatorTenants /></MemoryRouter>)
     await screen.findByRole('alert')
-    expect(screen.queryByText('테넌트가 없습니다')).not.toBeInTheDocument()
+    expect(screen.queryByText('조직이 없습니다')).not.toBeInTheDocument()
     await retryAfterFailure('/api/operator/tenants/')
     expect(await screen.findByText('Acme')).toBeInTheDocument()
   })

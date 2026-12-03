@@ -1,7 +1,7 @@
 """「이 흐름으로 가입」 — 체험 사본을 내 테넌트로 옮기기(#42, ADR-0030) — deep module.
 
 ``claim(raw_token, membership)`` 하나. 소유권 증명은 **둘 다**다: 체험 세션 쿠키 원문(서버엔 해시만 — 이 세션을 만든
-브라우저)과 로그인한 고객의 멤버 세션(옮길 테넌트). 옮길 테넌트는 그 멤버십의 테넌트이고 Admin(``flow.edit``)이어야
+브라우저)과 로그인한 고객의 멤버 세션(옮길 테넌트). 옮길 조직은 그 멤버십의 조직이고 관리자(``flow.edit``)여야
 한다. 새 테넌트는 여기서 만들지 않는다 — 기존 온보딩(``onboarding.create_tenant_for``, 이름·slug·한도 그대로)으로
 만든 그 세션으로 부르면 된다.
 
@@ -24,7 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.flows import services
-from apps.flows.models import Flow, FlowDraft
+from apps.flows.models import DecisionTrace, Flow, FlowDraft
 from apps.tenants import try_tenant
 from apps.tenants.models import Membership, TrySession
 from apps.tenants.permissions import FLOW_EDIT, has_permission
@@ -44,11 +44,30 @@ class Claimed:
 
 
 def claim(raw_token: str | None, membership: Membership | None) -> Claimed:
-    """체험 세션(쿠키 원문)의 사본을 ``membership``의 테넌트에 새 초안 흐름으로 옮기고 체험 테넌트를 지운다."""
+    """체험 세션(쿠키 원문)의 사본을 ``membership``의 테넌트에 새 초안 흐름으로 옮기고 체험 테넌트를 지운다.
+
+    거절돼 그 조직에 활성 흐름이 하나도 없으면(시드 없이 만든 옮기기 조직, #494) 기본 흐름을 만든다 —
+    흐름 0개 조직은 공개 주소가 404 로 남는다(#534).
+    """
+    try:
+        return _claim(raw_token, membership)
+    except TryRefused:
+        if (
+            membership is not None
+            and has_permission(membership, FLOW_EDIT)
+            and not try_tenant.is_hidden(membership.tenant_id)
+        ):
+            from apps.flows.defaults import ensure_default_flow
+
+            ensure_default_flow(membership.tenant_id)
+        raise
+
+
+def _claim(raw_token: str | None, membership: Membership | None) -> Claimed:
     if membership is None:
         raise TryRefused("가입·로그인한 뒤 옮길 수 있어요.", code=LOGIN_REQUIRED)
     if not has_permission(membership, FLOW_EDIT) or try_tenant.is_hidden(membership.tenant_id):
-        raise TryRefused("이 테넌트에는 흐름을 추가할 권한이 없어요(Admin만).", code=FORBIDDEN)
+        raise TryRefused("이 조직에는 관리자만 흐름을 추가할 수 있어요.", code=FORBIDDEN)
     if not raw_token:
         raise TryRefused(_SESSION_GONE, code=NO_SESSION)
     with transaction.atomic():
@@ -61,7 +80,15 @@ def claim(raw_token: str | None, membership: Membership | None) -> Claimed:
             raise TryRefused(_SESSION_GONE, code=NO_SESSION)
         source = Flow.objects.get(pk=session.flow_id, tenant_id=session.tenant_id)
         graph = FlowDraft.objects.get(flow=source).graph
+        # 흐름이 하나도 없는 새 조직(시드 없이 만든 옮기기 조직, #494)이면 옮긴 흐름이 기본 흐름(공개 주소)이 된다.
+        # 이미 흐름이 있는 조직은 기본 흐름을 바꾸지 않는다. 배포 전이면 공개 주소는 「아직 준비 중」으로 닫힌다(#463).
+        is_first_flow = not Flow.objects.filter(tenant_id=membership.tenant_id, archived_at__isnull=True).exists()
         flow = services.create_flow(membership.tenant_id, _free_name(membership.tenant_id, source.name), graph)
+        # 체험에서 한 시험 대화 차례 수를 흐름에 남긴다 — 배포 확인의 「시험 기록 없음」이 기기·브라우저와 무관하게 맞는다(#601)
+        flow.carried_test_turns = DecisionTrace.objects.filter(tenant_id=session.tenant_id, is_test=True).count()
+        flow.save(update_fields=["carried_test_turns", "updated_at"])
+        if is_first_flow:
+            flow = services.adopt_first_flow_as_default(membership.tenant_id, flow.id)
         try_tenant.delete_try_tenant(session.tenant_id)
     return Claimed(membership.tenant_id, flow.id, flow.name)
 

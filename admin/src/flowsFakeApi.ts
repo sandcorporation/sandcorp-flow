@@ -4,12 +4,14 @@ import type { FlowGraph, FlowError } from './lib/flowGraph'
 import nodeSchema from './lib/__fixtures__/nodeSchema.json'
 
 export type FakeVersion = { number: number; note: string; created_by_name: string | null; created_at: string; deployed?: boolean; hash?: string }
-export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_id: string | null; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string }
+export type FakeRequest = { id: string; flow_id: string; flow_name: string; version: number; status: string; requested_by_id: string | null; requested_by_name: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string; approver_shortage?: boolean }
 
 export type Call = { method: string; path: string; body: any; init?: RequestInit }
 
 export function fakeFlowsApi(opts: {
   graph: FlowGraph
+  /** 체험에서 옮겨 온 시험 차례 수(서버가 세어 흐름에 남긴다, 첫 배포가 끝나면 0 — #601). */
+  carriedTestTurns?: number
   errors?: FlowError[]
   flows?: object[]
   patchStatus?: number
@@ -23,6 +25,10 @@ export function fakeFlowsApi(opts: {
   embedStatus?: number
   /** PUT /flows/{id}/embed-origins/ 가 돌려줄 상태(기본 200). 400이면 {detail, code:'invalid_embed_origins'}. 200이면 본문 origins를 소문자로 맞춰 돌려준다. */
   originsStatus?: number
+  /** 버전 저장(versions)·배포(deploy) 응답을 이 Promise 가 풀릴 때까지 붙잡는다 — 처리 중에 다시 눌러도 요청이 하나인지 본다(#602). */
+  gate?: { versions?: Promise<void>; deploy?: Promise<void>; decide?: Promise<void> }
+  /** 이 동작의 첫 요청만 500 으로 실패한다(gate 뒤) — 실패한 뒤 다시 시도할 수 있는지 본다(#632). */
+  failOnce?: ('versions' | 'deploy' | 'decide')[]
   /** true면 버전 저장이 「마지막 버전과 같음」(created:false)으로 새 버전을 만들지 않는다. */
   duplicateVersion?: boolean
   trial?: { state: string; remaining: number; limit: number } | (() => { state: string; remaining: number; limit: number })  // 함수면 호출할 때마다 계산(턴 뒤 감소 흉내)
@@ -31,6 +37,8 @@ export function fakeFlowsApi(opts: {
   graphs?: Record<number, FlowGraph>
   deployedVersion?: number | null
   requiresApproval?: boolean
+  /** 새 배포 요청에 「승인할 다른 관리자 없음」(#627)을 싣는다. */
+  approverShortage?: boolean
   pending?: FakeRequest | null
   /** GET /deploy-requests/ 가 돌려줄 목록(상태 필터를 따른다). */
   requests?: FakeRequest[]
@@ -51,17 +59,18 @@ export function fakeFlowsApi(opts: {
   }
 }) {
   const calls: Call[] = []
+  const toFail = new Set(opts.failOnce ?? [])
   const state = { errors: opts.errors ?? [] }
   const ME_ID = 'u-me' // 로그인한 사람(User) id
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const versions: FakeVersion[] = [...(opts.versions ?? [])]
-  const st = { deployed: opts.deployedVersion ?? null as number | null, pending: opts.pending ?? null as FakeRequest | null, requests: [...(opts.requests ?? [])] }
+  const st = { carried: opts.carriedTestTurns ?? 0, deployed: opts.deployedVersion ?? null as number | null, pending: opts.pending ?? null as FakeRequest | null, requests: [...(opts.requests ?? [])] }
   let listed: object[] | null = null
   const flowList = () => (listed ??= [...(opts.flows ?? [flowOut()])])
-  const flowOut = () => ({ id: 'f1', name: '기본 흐름', is_public: false, embed_key: 'abcd1234', embed_enabled: false, embed_path: '/chatbot/acme/abcd1234/', embed_origins: [], deployed_version: st.deployed, updated_at: '2026-10-01T09:00:00Z', has_pending_request: st.pending !== null })
+  const flowOut = () => ({ id: 'f1', name: '기본 흐름', is_public: false, embed_key: 'abcd1234', embed_enabled: false, embed_path: '/chatbot/acme/abcd1234/', embed_origins: [], deployed_version: st.deployed, updated_at: '2026-10-01T09:00:00Z', has_pending_request: st.pending !== null, carried_test_turns: st.carried })
   const versionOut = (v: FakeVersion) => ({ hash: `h${v.number}`, ...v, deployed: v.number === st.deployed })
-  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_id: ME_ID, requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z' })
+  const newRequest = (version: number): FakeRequest => ({ id: `r${st.requests.length + 1}`, flow_id: 'f1', flow_name: '기본 흐름', version, status: 'pending', requested_by_id: ME_ID, requested_by_name: opts.me?.name ?? '나', decided_by_name: null, decided_at: null, decision_note: '', created_at: '2026-10-02T09:00:00Z', approver_shortage: !!opts.approverShortage })
   let turnNo = 0
   let createdGraph: FlowGraph | null = null // POST sessions/ 가 실어 받은 그래프
   let created: { flow_id: string; template: string; turns_remaining: number } | null = null // POST sessions/ 가 만든 세션(쿠키 흉내)
@@ -112,7 +121,7 @@ export function fakeFlowsApi(opts: {
     }
     const embedCall = method === 'POST' ? path.match(/\/api\/tenant\/flows\/([^/]+)\/(embed|default)\/$/) : null
     if (embedCall) {
-      if (opts.embedStatus && opts.embedStatus !== 200) return json(opts.embedStatus, { detail: '아직 배포한 버전이 없어 임베드를 켤 수 없습니다. 먼저 배포하세요.', code: 'not_embeddable' })
+      if (opts.embedStatus && opts.embedStatus !== 200) return json(opts.embedStatus, { detail: '아직 배포한 버전이 없어 사이트에 붙이기를 켤 수 없습니다. 먼저 배포하세요.', code: 'not_embeddable' })
       const base = (flowList().find((f) => (f as { id: string }).id === embedCall[1]) ?? flowOut()) as Record<string, unknown>
       const next = embedCall[2] === 'embed' ? { ...base, embed_enabled: !!body.enabled } : { ...base, is_public: true }
       listed = flowList().map((f) => ((f as { id: string }).id === embedCall[1] ? next : embedCall[2] === 'default' ? { ...(f as object), is_public: false } : f))
@@ -142,6 +151,8 @@ export function fakeFlowsApi(opts: {
       return v ? json(200, { ...versionOut(v), graph: opts.graphs?.[v.number] ?? opts.graph }) : json(404, { detail: '없는 버전', code: 'version_not_found' })
     }
     if (method === 'POST' && path.endsWith('/versions/')) {
+      if (opts.gate?.versions) await opts.gate.versions
+      if (toFail.delete('versions')) return json(500, { detail: 'boom' })
       if (state.errors.length) return json(422, { detail: '초안에 오류가 있어 저장할 수 없습니다.', code: 'invalid_flow', errors: state.errors })
       if (opts.duplicateVersion) return json(200, { created: false, version: versionOut(versions[versions.length - 1]) })
       const v: FakeVersion = { number: versions.length + 1, note: body?.note ?? '', created_by_name: opts.me?.name ?? '나', created_at: '2026-10-02T10:00:00Z' }
@@ -149,6 +160,8 @@ export function fakeFlowsApi(opts: {
       return json(201, { created: true, version: versionOut(v) })
     }
     if (method === 'POST' && path.endsWith('/deploy/')) {
+      if (opts.gate?.deploy) await opts.gate.deploy
+      if (toFail.delete('deploy')) return json(500, { detail: 'boom' })
       if (opts.requiresApproval) {
         const r = newRequest(body.version)
         if (st.pending) st.pending.status = 'superseded'
@@ -157,6 +170,7 @@ export function fakeFlowsApi(opts: {
         return json(202, { deployed: false, flow: flowOut(), request: r })
       }
       st.deployed = body.version
+      st.carried = 0
       return json(200, { deployed: true, flow: flowOut(), request: null })
     }
     if (method === 'POST' && path.endsWith('/rollback/')) {
@@ -171,6 +185,8 @@ export function fakeFlowsApi(opts: {
     }
     m = path.match(/\/deploy-requests\/([^/]+)\/(approve|reject)\/$/)
     if (m && method === 'POST') {
+      if (opts.gate?.decide) await opts.gate.decide
+      if (toFail.delete('decide')) return json(500, { detail: 'boom' })
       const r = st.requests.find((x) => x.id === m![1])
       if (!r) return json(404, { detail: '없는 요청' })
       if (r.status !== 'pending') return json(409, { detail: '이미 처리된 요청입니다.', code: 'request_not_pending' })

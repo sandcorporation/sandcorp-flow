@@ -5,6 +5,7 @@ import PublicFlowPage from './PublicFlowPage'
 import { fakeFlowsApi } from '../flowsFakeApi'
 import { flushAsync } from '../flushAsync'
 import type { FlowGraph } from '../lib/flowGraph'
+import { cardEl, findCard } from '../cardLocator'
 
 // 공개 흐름 보기(#39): 로그인 없이 테넌트의 공개 흐름(배포 버전)을 읽기 전용으로 본다.
 const GRAPH: FlowGraph = {
@@ -37,7 +38,7 @@ describe('PublicFlowPage — 공개 흐름 보기', () => {
     setWidth(1280)
     const fake = fakeFlowsApi({ graph: GRAPH, public: { sandcorp: HEAD } })
     const { container } = renderPublic()
-    expect((await screen.findAllByText('N-02')).length).toBeGreaterThan(0)
+    await findCard('ai1')
     expect(screen.getByRole('heading', { name: 'Sandcorp 홈 상담' })).toBeInTheDocument()
     expect(screen.getByText(/Sandcorp · 배포 중인 v3/)).toBeInTheDocument()
     const paths = fake.calls.map((c) => c.path)
@@ -48,12 +49,14 @@ describe('PublicFlowPage — 공개 흐름 보기', () => {
     expect(container.querySelectorAll('.react-flow__node.draggable').length).toBe(0) // 넓은 폭에서도 끌기 없음
     expect(container.querySelectorAll('.react-flow__handle.connectable').length).toBe(0)
     expect(screen.queryByRole('button', { name: 'AI 답변' })).toBeNull() // 팔레트 없음
-    const tabs = within(screen.getByRole('complementary', { name: '노드 설정' })).getAllByRole('tab').map((t) => t.textContent)
+    const tabs = within(screen.getByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })).getAllByRole('tab').map((t) => t.textContent)
     expect(tabs).not.toContain('시험 대화')
     expect(tabs).not.toContain('판단 기록')
     expect(screen.queryByRole('button', { name: /저장|배포/ })).toBeNull()
     expect(screen.getByText(/비밀·내부 주소·헤더·본문은 숨김/)).toBeInTheDocument()
     expect(screen.queryByText('초안 저장됨')).toBeNull() // 초안이 없는 보기
+    expect(screen.queryByLabelText('시험 메시지')).toBeNull() // 체험 백엔드를 이어받아도 시험 대화 탭으로 열리지 않는다(#538)
+    expect(screen.getByRole('complementary', { name: '단계 설정' })).toBeInTheDocument()
   })
 
   it('예제 그대로인 흐름이면 「고쳐 보기」가 /try?template=home 으로 간다', async () => {
@@ -67,46 +70,46 @@ describe('PublicFlowPage — 공개 흐름 보기', () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH, public: { shop: { ...HEAD, template: null } } })
     renderPublic('shop')
-    await screen.findAllByText('N-02')
+    await findCard('ai1')
     expect(screen.queryByRole('link', { name: '고쳐 보기' })).toBeNull()
   })
 
-  it('없거나 공개 보기를 끈 테넌트는 같은 「공개된 흐름이 없습니다」', async () => {
+  it('없거나 공개 보기를 끈 조직은 같은 「공개된 흐름이 없습니다」', async () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH, public: {} })
     renderPublic('nope')
     expect(await screen.findByText('공개된 흐름이 없습니다.')).toBeInTheDocument()
-    expect(screen.queryByText('N-01')).toBeNull()
+    expect(cardEl('start')).toBeNull()
   })
 
-  it('노드를 누르면 공개된 설정만 읽기 전용으로 보인다', async () => {
+  it('단계를 누르면 공개된 설정만 읽기 전용으로 보인다', async () => {
     setWidth(1280)
     fakeFlowsApi({ graph: GRAPH, public: { sandcorp: HEAD } })
     renderPublic()
-    fireEvent.click((await screen.findAllByText('N-02'))[0])
-    const aside = screen.getByRole('complementary', { name: '노드 설정' })
+    fireEvent.click((await findCard('ai1')))
+    const aside = screen.getByRole('complementary', { name: /^(단계 설정|시험 대화|판단 기록)$/ })
     expect(await within(aside).findByDisplayValue('친절하게')).toHaveAttribute('readonly')
-    expect(within(aside).queryByRole('button', { name: /노드 삭제/ })).toBeNull()
+    expect(within(aside).queryByRole('button', { name: /단계 삭제/ })).toBeNull()
   })
 
-  it('HTTP 도구 노드를 눌러도 테넌트 API(비밀·허용 도메인)를 부르지 않는다', async () => {
+  it('HTTP 도구 단계를 눌러도 조직 API(비밀·허용 도메인)를 부르지 않는다', async () => {
     setWidth(1280)
     const fake = fakeFlowsApi({ graph: GRAPH, public: { sandcorp: HEAD } })
     renderPublic()
-    fireEvent.click((await screen.findAllByText('N-03'))[0])
+    fireEvent.click((await findCard('api')))
     await screen.findByDisplayValue('주문 조회')
     await flushAsync()
     expect(fake.calls.some((c) => c.path.startsWith('/api/tenant/'))).toBe(false)
   })
 
-  it('폰 폭: 노드를 누르면 읽기 전용 시트, 하단 탭은 노드 설정 하나', async () => {
+  it('폰 폭: 단계를 누르면 읽기 전용 시트, 하단 탭은 단계 설정 하나', async () => {
     setWidth(390)
     fakeFlowsApi({ graph: GRAPH, public: { sandcorp: HEAD } })
     renderPublic()
-    fireEvent.click((await screen.findAllByText('N-02'))[0])
-    const sheet = await screen.findByRole('dialog', { name: '노드 설정' })
+    fireEvent.click((await findCard('ai1')))
+    const sheet = await screen.findByRole('dialog', { name: '단계 설정' })
     expect(within(sheet).getByLabelText('이름')).toHaveAttribute('readonly')
     const nav = screen.getByRole('navigation', { name: '하단 탭' })
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['노드 설정'])
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['단계 설정'])
   })
 })

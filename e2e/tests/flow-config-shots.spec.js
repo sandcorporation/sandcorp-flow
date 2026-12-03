@@ -18,7 +18,7 @@ const shot = async (target, name) => {
 test.describe('흐름 편집기 증거 사진', () => {
   test.skip(!SHOTS, 'SHOTS_DIR 이 있을 때만')
 
-  test('맞춤 보기·높이, 종류별 폼', async ({ page }) => {
+  test('맞춤 보기·높이, 종류별 폼', async ({ page }, testInfo) => {
     const net = trackRequests(page)
     const tenant = await provisionTenant(`Flow Shots ${Date.now()}`)
     const graph = JSON.parse(fs.readFileSync(path.join(__dirname, 'flow-showcase.json'), 'utf8'))
@@ -37,12 +37,12 @@ test.describe('흐름 편집기 증거 사진', () => {
       const fs = parseFloat(getComputedStyle(title).fontSize)
       return { canvasTop: Math.round(box.top), canvasBottom: Math.round(box.bottom), innerHeight, zoom: +vp.a.toFixed(2), nodeFontPx: fs, renderedFontPx: +(fs * vp.a).toFixed(1) }
     })
-    console.log('[metrics]', TAG, JSON.stringify(metrics))
+    await testInfo.attach(`metrics-${TAG}`, { body: JSON.stringify(metrics), contentType: 'application/json' })
     await page.locator('[data-node-id="guard"]').click()
     await settled(page)
     await shot(page, 'fit-1600x900')
 
-    const aside = page.locator('aside[aria-label="노드 설정"]')
+    const aside = page.locator('aside#editor-panel')
     const kinds = [['start', 'start'], ['classify', 'ai_classify'], ['route', 'condition'], ['ask', 'ai_answer'], ['cases', 'knowledge_search'], ['handoff', 'handoff'], ['guard', 'guardrail'], ['submit', 'http_tool']]
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => localStorage.setItem('admin_theme', t), theme)
@@ -50,7 +50,7 @@ test.describe('흐름 편집기 증거 사진', () => {
       await expect(page.locator('.react-flow__node')).toHaveCount(graph.nodes.length)
       for (const [id, kind] of kinds) {
         await page.locator(`[data-node-id="${id}"]`).click()
-        await expect(aside.getByRole('tab', { name: '폼' })).toBeVisible()
+        await expect(aside.getByRole('tab', { name: '양식' })).toBeVisible()
         await settled(page)
         await shot(aside, `form-${kind}-${theme}`)
       }

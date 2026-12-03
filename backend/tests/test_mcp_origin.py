@@ -1,4 +1,4 @@
-"""F02(#430) — MCP `Origin` 허용 목록(D1). `FLOW_MCP_TOKEN`·엔진 스위치와 무관하게 늘 켜져 있다.
+"""F02(#430) — MCP `Origin` 허용 목록(D1). 늘 켜져 있다.
 
 허용 목록은 `FLOW_MCP_ALLOWED_ORIGINS`(기본 `https://claude.ai`)이고 scheme 포함 정확한 값만 맞는다. `Origin`이 없는 요청(서버 커넥터)은 통과한다.
 외부 경계(JWKS·시계)만 대역이고 검증기·뷰는 실제 객체다.

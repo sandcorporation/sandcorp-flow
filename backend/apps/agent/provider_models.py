@@ -24,6 +24,20 @@ class ProviderError(Exception):
     """provider 조회·검증 실패(연결 불가·키 오류 등). 사람이 읽는 메시지."""
 
 
+class ProviderUnreachable(ProviderError):
+    """공급자에 닿지 못했다(연결 오류·시간 초과·5xx·429) — 키 탓이 아니다. API 는 502 로, 키 거절(401/403 등)은 400 으로 가른다(#491)."""
+
+
+def _failure(prefix: str, e: HttpClientError) -> ProviderError:
+    """HTTP 실패를 「키를 의심할 일」과 「공급자·망 문제」로 가른다. 상태를 알 수 없는 응답 오류는 키 거절 쪽(보수적)으로 둔다."""
+    if hasattr(e, "response"):  # HTTPStatusError — 응답을 받았다(httpx 를 직접 부르지 않는다: 바깥 연결은 안전 계층만 연다)
+        status = getattr(e.response, "status_code", None)
+        unreachable = status is not None and (status >= 500 or status == 429)
+    else:
+        unreachable = True  # 연결 오류·시간 초과·해석 실패 등 응답을 받지 못함
+    return (ProviderUnreachable if unreachable else ProviderError)(f"{prefix}: {e}")
+
+
 def ensure_provider_url(base_url: str) -> None:
     """테넌트가 넣은 base_url을 저장·조회 전에 검사한다. 빈 값(표준 주소)만 건너뛴다.
 
@@ -38,7 +52,7 @@ def ensure_provider_url(base_url: str) -> None:
         import logging
 
         logging.getLogger(__name__).warning("provider base_url refused: %s", err)  # 해석 IP는 로그에만
-        raise ProviderError(f"Provider 주소를 쓸 수 없습니다: {user_message(err)}") from err
+        raise ProviderError(f"AI 모델 주소를 쓸 수 없습니다: {user_message(err)}") from err
 
 
 def _get(url: str, headers: dict[str, str] | None = None):
@@ -90,7 +104,7 @@ def list_provider_models(kind: str, type: str, base_url: str, api_key: str) -> l
         # openai / custom / "" (llm, OpenAI-호환) → /models
         return _openai_models(_openai_base(type, base_url), api_key)
     except HttpClientError as e:
-        raise ProviderError(f"모델 조회 실패: {e}") from e
+        raise _failure("모델 조회 실패", e) from e
 
 
 def validate_provider(kind: str, type: str, base_url: str, api_key: str, model: str, tenant_id=None) -> None:
@@ -114,7 +128,7 @@ def validate_provider(kind: str, type: str, base_url: str, api_key: str, model: 
                 )
                 r.raise_for_status()
         except HttpClientError as e:
-            raise ProviderError(f"임베딩 Provider 검증 실패: {e}") from e
+            raise _failure("임베딩 공급자 검증 실패", e) from e
         if tenant_id:
             try:
                 body = r.json()

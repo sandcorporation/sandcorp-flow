@@ -42,8 +42,11 @@ def admin_token(tenant_admin_token):
     return tenant_admin_token
 
 
-def new_flow(client, token, name="상담", ops=OPS):
+def new_flow(client, token, name="상담", ops=OPS, blank=False):
+    """``blank=True`` 면 그래프를 비워 검증에 걸리는 초안으로 만든다(새 흐름은 시작 단계가 들어 있어 이미 유효하다, #492)."""
     flow = jpost(client, BASE, {"name": name}, token).json()
+    if blank:
+        assert jpost(client, f"{BASE}{flow['id']}/draft/", {"graph": {"nodes": [], "edges": []}}, token, "put").status_code == 200
     if ops:
         assert jpost(client, f"{BASE}{flow['id']}/draft/", {"ops": ops}, token, "patch").status_code == 200
     return flow["id"]
@@ -111,7 +114,9 @@ def test_other_tenants_flow_is_404(client, tenant_with_key, admin_token):
     foreign = make_flow(stranger, SIMPLE, name="남의")
     fid = str(foreign.id)
 
-    assert client.get(f"{BASE}{fid}/", **h(admin_token)).status_code == 404
+    res = client.get(f"{BASE}{fid}/", **h(admin_token))
+    assert res.status_code == 404
+    assert res.json()["detail"] == "흐름을 찾을 수 없습니다."  # 옛 낱말(테넌트)·id·어색한 조사 없음(#532)
     assert jpost(client, f"{BASE}{fid}/draft/", {"ops": OPS}, admin_token, "patch").status_code == 404
     assert jpost(client, f"{BASE}{fid}/deploy/", {"version": 1}, admin_token).status_code == 404
     assert client.get(BASE, **h(admin_token)).json() == []
@@ -199,7 +204,7 @@ def test_invalid_draft_cannot_become_a_version_or_deploy(client, admin_token, mo
     from apps.flows.schema import NodeKind
 
     monkeypatch.delitem(HANDLERS, NodeKind.HTTP_TOOL)  # 핸들러 없는 종류 흉내(이제 모든 종류에 핸들러가 있다)
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     r = jpost(client, f"{BASE}{fid}/versions/", {}, admin_token)
     assert r.status_code == 422 and r.json()["code"] == "flow_invalid" and r.json()["errors"]
 
@@ -230,8 +235,33 @@ def test_config_option_is_admin_only(client, tenant_with_key, admin_token, tenan
     url = "/api/tenant/config/"
     assert client.get(url, **h(admin_token)).json()["deploy_requires_approval"] is False
     assert jpost(client, url, {"deploy_requires_approval": True}, tenant_member_token, "patch").status_code == 403
+    make_membership(tenant, "admin", name="다른 관리자")  # 승인할 다른 관리자가 있어야 켠다(#610)
     assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").json()["deploy_requires_approval"] is True
     assert TenantConfig.objects.get(tenant=tenant).deploy_requires_approval is True
+
+
+@pytest.mark.django_db
+def test_approval_cannot_be_turned_on_by_the_only_admin(client, tenant_with_key, admin_token):
+    """활성 관리자가 한 명뿐인 조직은 「승인 필요」를 켜지 못한다 — 서버 409(#610). 다른 관리자가 생기면 켜지고, 이미 켠 값을 되돌려 보내는 저장은 막지 않는다."""
+    tenant, _ = tenant_with_key
+    url = "/api/tenant/config/"
+    r = jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch")
+    assert r.status_code == 409
+    assert r.json()["code"] == "approval_needs_second_admin" and "다른 관리자" in r.json()["detail"]
+    assert TenantConfig.objects.get(tenant=tenant).deploy_requires_approval is False
+
+    inactive = make_membership(tenant, "admin", name="그만둔 관리자", is_active=False)  # 비활성은 승인할 수 없다
+    assert inactive.is_active is False
+    assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").status_code == 409
+
+    second = make_membership(tenant, "admin", name="둘째 관리자")
+    assert jpost(client, url, {"deploy_requires_approval": True}, admin_token, "patch").status_code == 200
+
+    # 켜진 뒤 관리자가 한 명으로 줄어도 같은 값을 되돌려 보내는 전체 저장은 막히지 않는다
+    second.is_active = False
+    second.save()
+    body = client.get(url, **h(admin_token)).json()
+    assert jpost(client, url, body, admin_token, "patch").status_code == 200
 
 
 @pytest.mark.django_db
@@ -314,7 +344,7 @@ def test_test_conversation_never_notifies_a_human(client, tenant_with_key, admin
 
 @pytest.mark.django_db(transaction=True)
 def test_test_conversation_reports_invalid_draft_in_done(client, admin_token, fake_chat_llm):
-    fid = new_flow(client, admin_token, ops=None)
+    fid = new_flow(client, admin_token, ops=None, blank=True)
     r = jpost(client, f"{BASE}{fid}/test/", {"message": "안녕"}, admin_token)
     events = sse_events(r)
     assert [n for n, _ in events] == ["start", "done"]
