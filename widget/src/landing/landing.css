@@ -86,6 +86,10 @@ html, body { margin: 0; background: var(--color-canvas); }
 .theme-btn:hover { border-color: var(--color-line-strong); }
 .theme-btn[aria-pressed="true"] { background: var(--color-ink); color: var(--color-canvas); border-color: var(--color-ink); }
 
+/* 터치 목표(#669): 홀로 선 링크·단추는 44px, 글 속 링크는 줄 모양을 두고 위아래 여백으로 24px 이상. */
+.brand, .doc-home, .head-nav a, .theme-btn, .footer-links a, .footer-madeby a, .login-sub a, .inquiry-link { display: inline-flex; align-items: center; min-height: 44px; }
+.doc p a, .doc li a { padding: 4px 0; }
+
 /* 히어로 */
 .hero { padding-top: clamp(48px, 10vw, 112px); padding-bottom: clamp(40px, 8vw, 88px); }
 .eyebrow { font-family: var(--flow-font-mono); font-size: 12px; letter-spacing: .12em; color: var(--color-muted); margin-bottom: 16px; }
