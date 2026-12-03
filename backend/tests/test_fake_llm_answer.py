@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.request
 
 import pytest
@@ -98,23 +99,24 @@ def test_a_boolean_field_before_a_string_field_stays_null():
     assert _ask_fake("접수 998877 건이요", config)["fields"] == {"done": None, "memo": "998877", "count": 998877}
 
 
-@pytest.mark.django_db(transaction=True)
-async def test_an_uploaded_documents_sentence_reaches_the_visitor_answer(tenant_with_key, real_llm_boundary):
-    """문서를 올린 쇼핑몰 흐름: 분류 → 정책 찾기 → 답변이 문서 문장을 말한다."""
+def _upload(tenant, name: str, text: str) -> None:
+    """관리 화면 업로드와 같은 문서 처리(추출·임베딩·그래프 저장)를 그 자리에서 돈다."""
     from apps.rag.models import Document
     from apps.rag.tasks import ingest_document
 
+    doc = Document.objects.create(tenant_id=tenant.id, name=name, mime_type="text/plain")
+    media = os.path.join(settings.MEDIA_ROOT, "documents")
+    os.makedirs(media, exist_ok=True)
+    with open(os.path.join(media, str(doc.id)), "w", encoding="utf-8") as f:
+        f.write(text)
+    ingest_document.apply(args=(str(doc.id), str(tenant.id), "text/plain"), throw=True)
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_uploaded_documents_sentence_reaches_the_visitor_answer(tenant_with_key, real_llm_boundary):
+    """문서를 올린 쇼핑몰 흐름: 분류 → 정책 찾기 → 답변이 문서 문장을 말한다."""
     tenant, _ = tenant_with_key
-
-    def _upload():
-        doc = Document.objects.create(tenant_id=tenant.id, name="안내.txt", mime_type="text/plain")
-        media = os.path.join(settings.MEDIA_ROOT, "documents")
-        os.makedirs(media, exist_ok=True)
-        with open(os.path.join(media, str(doc.id)), "w", encoding="utf-8") as f:
-            f.write(DOCUMENT)
-        ingest_document.apply(args=(str(doc.id), str(tenant.id), "text/plain"), throw=True)
-
-    await adb(_upload)()
+    await adb(_upload)(tenant, "안내.txt", DOCUMENT)
     result, _ = await _turn(tenant, _graph("shop_support"), "배송은 얼마나 걸리나요?")
     assert "policy_answer" in _path(result)
     assert "배송은 결제 후 3영업일 안에 도착합니다." in str(result["assistant_response"])
@@ -137,3 +139,61 @@ async def test_a_trial_template_document_answers_with_the_sentence_that_fits_the
     reply = str(result["assistant_response"])
     assert "도서산간 지역은 하루에서 이틀 더 걸릴 수 있습니다." in reply
     assert "말씀 확인했어요" not in reply
+
+
+# ── FAQ(질문/답) 자료는 질문이 아니라 답을 말한다(#645) ─────────────────────────
+
+FAQ = ("질문: 배송비는 얼마인가요?\n답변: 배송비는 3200원이며 5만원 이상 주문하면 무료입니다.\n"
+       "질문: 교환은 되나요?\n답변: 네, 7일 안에 가능합니다.")
+
+
+@pytest.mark.parametrize("chunks", [
+    ["질문: 배송비는 얼마인가요? 답변: 배송비는 3200원이며 5만원 이상 주문하면 무료입니다."],
+    ["질문: 배송비는 얼마인가요?", "답변: 배송비는 3200원이며 5만원 이상 주문하면 무료입니다."],
+    ["Q. 배송비는 얼마인가요? A. 배송비는 3200원이며 5만원 이상 주문하면 무료입니다."],
+])
+def test_a_faq_answer_is_quoted_instead_of_the_question(chunks):
+    reply = _answer("배송비는 얼마인가요?", chunks=chunks)["response"]
+
+    assert reply == "안내드립니다. 배송비는 3200원이며 5만원 이상 주문하면 무료입니다."
+
+
+def test_the_question_before_an_answer_picks_it_even_without_shared_words():
+    chunks = ["배송 안내", "질문: 배송비는 얼마인가요? 답변: 3200원입니다.", "질문: 교환은 되나요? 답변: 네, 7일 안에 가능합니다."]
+
+    assert _answer("교환은 되나요?", chunks=chunks)["response"] == "안내드립니다. 네, 7일 안에 가능합니다."
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_an_uploaded_faq_answers_the_visitors_same_question_with_the_amounts(tenant_with_key, real_llm_boundary):
+    """업로드 → 배포한 기본 흐름(지식 검색 → AI 답변): 같은 질문에 문서의 금액을 답한다(#645)."""
+    from apps.flows.defaults import DEFAULT_FLOW
+
+    tenant, _ = tenant_with_key
+    await adb(_upload)(tenant, "자주 묻는 질문.txt", FAQ)
+
+    for question, answer in (("배송비는 얼마인가요?", "배송비는 3200원이며 5만원 이상 주문하면 무료입니다."),
+                             ("교환은 되나요?", "네, 7일 안에 가능합니다.")):
+        result, _ = await _turn(tenant, DEFAULT_FLOW, question)
+        assert str(result["assistant_response"]) == f"안내드립니다. {answer}"
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_seeded_library_answers_the_trial_templates_delivery_question(real_llm_boundary):
+    """템플릿 도서관 적재(``seed_library``) → 체험 조직 → 템플릿 흐름: 도서관 문서의 문장을 답하고 없는 금액은 만들지 않는다(#645)."""
+    from apps.flows.example_catalog import EXAMPLES
+    from apps.tenants import try_tenant
+    from apps.tenants.models import Tenant
+
+    def _seed_and_create():
+        try_tenant.seed_library(["shop_support"])
+        return Tenant.objects.get(pk=try_tenant.create_try_tenant("shop_support").tenant_id)
+
+    tenant = await adb(_seed_and_create)()
+    result, _ = await _turn(tenant, _graph("shop_support"), "배송 기간은 얼마나 걸리나요?")
+
+    assert "policy_answer" in _path(result)
+    reply = str(result["assistant_response"]).removeprefix("안내드립니다. ")
+    delivery = next(d.text for d in EXAMPLES["shop_support"].docs if d.name == "배송 안내")
+    assert reply in delivery and reply.endswith("."), reply  # 제목·질문이 아니라 「배송 안내」 문서의 문장
+    assert not re.search(r"[0-9]\s*원|만원", reply)  # 없는 금액을 만들지 않는다

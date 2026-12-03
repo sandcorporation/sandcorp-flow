@@ -116,9 +116,7 @@ services:
       context: ./backend
     image: ${E2E_BACKEND_IMAGE:-flow-backend-e2e:local}
     command: >
-      sh -c "python manage.py migrate --noinput &&
-             python manage.py seed_e2e_operator --token-file /e2e-shared/operator_token &&
-             python manage.py seed_e2e_member --token-file /e2e-shared/member_token &&
+      sh -c "python manage.py shell < /e2e-boot/seed.py &&
              (python manage.py seed_e2e_member --sub m_E2EINVITEE0000000000000001 --name 'E2E 초대받은 사람' --email e2e-invitee@example.com --accept-invite-from /e2e-shared/invite_token --token-file /e2e-shared/invitee_token &) &&
              (python manage.py seed_e2e_member --sub m_E2EOWNERINV000000000000001 --name 'E2E 주인 초대받은 사람' --email e2e-owner-invitee@example.com --accept-invite-from /e2e-shared/owner_invite_token --token-file /dev/null &) &&
              (python manage.py seed_e2e_member --token-file /dev/null --issue-tickets-to /e2e-shared/onboarding_ticket &) &&
@@ -145,6 +143,7 @@ services:
     volumes:
       - media-e2e:/app/media
       - e2e-shared:/e2e-shared  # seed_e2e_operator·seed_e2e_member가 세션 토큰을 쓴다(#21·#56)
+      - ./e2e/boot:/e2e-boot:ro  # migrate·시드를 한 프로세스로(#648)
     depends_on:
       db-test:
         condition: service_healthy
@@ -300,7 +299,7 @@ services:
       NGINX_URL: http://nginx-e2e
       E2E_OPERATOR_TOKEN_FILE: /e2e-shared/operator_token
       E2E_SHARED_DIR: /e2e-shared
-      E2E_WORKERS: ${E2E_WORKERS:-4}  # Playwright 워커 수(playwright.config.js 기본 4). Actions 2 vCPU 실행기는 2
+      E2E_WORKERS: ${E2E_WORKERS:-1}  # Playwright 워커 수(playwright.config.js 기본 1, #625). PR 검사는 넘기지 않는다
     volumes:
       - e2e-shared:/e2e-shared  # 초대 원문(invite_token)을 써서 수락 대역에 넘긴다(#56)
     depends_on:

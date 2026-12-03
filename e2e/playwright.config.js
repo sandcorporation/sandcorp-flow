@@ -13,8 +13,8 @@ module.exports = defineConfig({
   fullyParallel: true,
   // 시험마다 걸린 시간을 남긴다 — 3초 한도 근처(2초 넘는) 시험을 CI 로그에서 바로 찾는다
   reporter: [['list']],
-  // 워커가 많으면 한 시험의 시간이 부풀어 3초 한도 근처에서 번갈아 떨어진다(Docker Desktop 14코어 실측: 7워커 23건 >2초, 4워커 1건 실패). E2E_WORKERS 로 조정.
-  workers: Number(process.env.E2E_WORKERS) || 4,
+  // 일꾼은 하나다 — 한 잡 안 병렬 일꾼도 시험 쪼개기다(#625, scripts/ci/split-lint.py). 손으로 돌릴 때만 E2E_WORKERS·--workers 로 늘린다.
+  workers: Number(process.env.E2E_WORKERS) || 1,
   globalSetup: require.resolve('./global-setup'),
   use: {
     headless: true,

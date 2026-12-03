@@ -1,6 +1,6 @@
 """#55 — sandcorp-auth 탈퇴 웹훅(`user.deleted`)을 `/api/auth/webhook`으로 받는다.
 
-규칙 원문은 sandcorp-auth `docs/resource-server-token-validation.md` 11절(W1~W5).
+규칙은 ADR-0028 「고객 토큰 검증」의 탈퇴 항목(W1~W5).
 auth가 보내는 요청을 그대로 흉내 낸다 — 본문 바이트에 `HMAC-SHA256(비밀, "<t>." + 본문)`을 붙인다.
 엔드포인트·검증·DB·세션 폐기는 실제로 돈다. 시계 경계(300/301초)는 문서 예시의 `now=` 인자로 고정한다.
 """

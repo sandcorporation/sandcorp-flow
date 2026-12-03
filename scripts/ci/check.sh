@@ -38,7 +38,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # node 컨테이너에서 admin·widget 시험. 소스는 tar 로 넣는다(node_modules 제외).
-# admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령
+# admin 시험은 /e2e/narrow-routes.json(e2e 라우트 목록)을 읽는다. $1 = admin|widget, $2 = 그 안에서 돌릴 명령, $3 = 이미지(기본 node:20-alpine)
 # FLOW_NPM_CACHE 가 있으면(CI: setup-node 가 잠금 파일 해시 키로 저장·복원하는 ~/.npm) 그 npm 캐시를 컨테이너에 마운트해 두 번째 실행부터 내려받지 않는다(#520).
 node_run() {
   local cache=(); [ -n "${FLOW_NPM_CACHE:-}" ] && cache=(-v "$FLOW_NPM_CACHE:/root/.npm")
@@ -46,7 +46,7 @@ node_run() {
   # admin 시험 하나(낱말 검사, #515)가 위젯·랜딩 소스(../widget/src)도 읽는다 — admin 실행에는 그것도(정적 html 4개 포함) 넣는다.
   extra=(); [ "$1" = admin ] && extra=(widget/src widget/index.html widget/landing.html widget/privacy.html widget/terms.html)
   COPYFILE_DISABLE=1 tar -cf - --exclude=node_modules --exclude=dist --exclude='._*' "$1" e2e/tests/narrow-routes.json ${extra[@]+"${extra[@]}"} \
-    | docker run -i --rm ${cache[@]+"${cache[@]}"} node:20-alpine sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
+    | docker run -i --rm ${cache[@]+"${cache[@]}"} "${3:-node:20-alpine}" sh -euc "mkdir -p /src /e2e && cd /src && tar -xf - \
         && cp e2e/tests/narrow-routes.json /e2e/ && cd $1 && npm ci --prefer-offline --no-audit --no-fund --loglevel=error && $2"
 }
 
@@ -104,9 +104,14 @@ fi
 
 if want vitest; then
   t0="$(date +%s)"; echo "== ③ admin typecheck · vitest"
-  node_run admin 'npm run typecheck && npm run test:run -- --reporter=dot'
+  # vitest 는 glibc 이미지에서 돈다(#649) — musl(alpine) 은 jsdom 처럼 할당이 많은 시험이 눈에 띄게 느리다(admin 일꾼 1: 183초 → 120초).
+  # typecheck 는 시험이 아니라 일꾼 1 인 vitest 옆의 남는 CPU 에서 겹쳐 돌린다. 출력은 끝에 모아 찍는다.
+  vt_image=node:20-bookworm-slim
+  # 중괄호로 묶는다 — 안 묶으면 `&` 가 node_run 의 앞 `&&` 사슬(tar 풀기·npm ci)까지 배경으로 보낸다. 시험·typecheck 어느 쪽이 실패해도 실패다.
+  vt_cmd='{ npm run typecheck >/tmp/tsc.log 2>&1 & tsc=$!; rc=0; npm run test:run -- --reporter=dot || rc=$?; wait $tsc || rc=$?; cat /tmp/tsc.log; exit $rc; }'
+  node_run admin "$vt_cmd" "$vt_image"
   echo "== ③ widget vitest · typecheck"
-  node_run widget 'npm run typecheck && npm run test:run -- --reporter=dot'
+  node_run widget "$vt_cmd" "$vt_image"
   lap ③
 fi
 

@@ -123,7 +123,7 @@ test.describe('허용 사이트와 frame-ancestors(운영 nginx 경유)', () => 
     const t = await prepare('Origins Card')
     await openMemberSession(page, ADMIN_URL, t.tenant.token, 'tenant/config?section=security')
     const card = page.locator('section[aria-label="내 사이트에 붙이기"]')
-    await expect(card.getByText(/비어 있으면 어디서나 붙일 수 있습니다/)).toBeVisible()
+    await expect(card.getByText('비어 있음 — 어디서나 허용')).toBeVisible()
     await card.getByRole('textbox', { name: '허용 사이트' }).fill('https://sandcorp.co.kr\nhttps://www.sandcorp.co.kr')
     await card.getByRole('button', { name: '허용 사이트 저장' }).click()
     await expect(card.getByRole('button', { name: '✓ 저장됨' })).toBeVisible()

@@ -1,6 +1,6 @@
 """sandcorp-auth 웹훅 받기 — 탈퇴 `user.deleted`(#55, ADR-0028 「탈퇴」)·계정 합치기 `user.merged`(#350, 「계정 합치기」).
 
-규칙 원문: sandcorp-auth `docs/resource-server-token-validation.md` 11절(W1~W5).
+규칙: ADR-0028 「고객 토큰 검증」의 탈퇴 항목(W1~W5).
 `verify_sandcorp_webhook`은 그 문서의 Python 예시를 그대로 옮겼다(고치지 말 것 — 문서와 함께 바뀐다).
 
 - `verify_sandcorp_webhook(secret, body, header, now=)` : W1~W3. 받은 본문 **바이트**로 검증한다.

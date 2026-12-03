@@ -52,7 +52,7 @@ GitHub 호스팅 실행기에서 PR 머지 결과로 잡을 나란히 돌린다:
 각 잡은 `scripts/ci/check.sh`를 `CHECK_ONLY`로 부르고, compose 프로젝트를 실행마다 따로(`flow-check-…`) 띄우고 끝나면 지운다.
 ① 잡의 첫 단계는 PR 출발 갈래가 `exp/`로 시작하면 실패시킨다(실험 갈래는 병합하지 않는다 — 운영에 들이기로 정해졌으면 평소 갈래에서 PR을 다시 낸다, #364). main push(release의 workflow_call)에서는 건너뛴다.
 backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=gha`(이미지별 scope `flow-*`, `mode=max`)로 받는다 — 실행기 docker에 containerd 이미지 저장소를 켜고(기본 docker 드라이버가 gha 캐시를 쓰게), `docker/bake-action`이 `docker-compose.test.yml`을 읽어 데몬의 빌드 캐시를 데우면 `check.sh`의 `compose build`가 같은 데몬에서 맞힌다. e2e의 backend 서비스 넷(api·worker·chat-worker·events)은 api-e2e가 구운 이미지 하나(`E2E_BACKEND_IMAGE`, `check.sh`가 실행마다 이름을 주고 끝에 지운다)를 함께 쓴다(#332). 캐시 저장은 PR이 아닌 실행(release의 workflow_call = main push)에서만, PR은 main 캐시를 복원만 한다. 첫 저장(main run 42560000966) 뒤 저장소 캐시 합계는 약 2.0GB다(한도 10GB). `gh cache list`·`gh api repos/{owner}/{repo}/actions/cache/usage`로 본다.
-⑥ e2e 잡은 하나다(#561) — 스택 하나에서 Playwright 워커 `E2E_WORKERS: 2`로 전체를 돈다(4 vCPU 실행기에서 워커 4는 3초 한도를 넘는 시험이 다수였다). 시험은 파일이 아니라 시험 단위로 워커에 나눈다(`fullyParallel: true`, #333). 러너 이미지는 node slim 에 headless chromium 하나이고(`e2e/Dockerfile`), 받아 쓰는 인프라 이미지(pgvector·redis·nginx)는 bake 와 나란히 미리 받는다. 리포터는 `list`라 잡 로그에 시험마다 걸린 시간이 찍힌다(2초 넘는 시험 찾기). 영상 녹화는 기본으로 끈다(`E2E_VIDEO`로 켠다 — `retain-on-failure`도 모든 시험을 녹화·인코딩한 뒤 버려 CPU를 먹었고 CI는 결과물을 올리지 않는다), `e2e/global-setup.js`가 판 첫머리에 admin `/try` 편집기·widget·api를 한 번 데워 새 스택 첫 시험의 첫 화면 로드를 시험 시간 밖으로 뺀다(#343).
+⑥ e2e 잡은 하나다(#561) — 스택 하나에서 Playwright 워커 1 로 전체를 돈다. 한 잡 안 병렬 일꾼(Playwright `workers`, admin·widget vitest `maxWorkers`)도 시험 쪼개기라 1 로 고정한다(#625). 러너 이미지는 node slim 에 headless chromium 하나이고(`e2e/Dockerfile`), 받아 쓰는 인프라 이미지(pgvector·redis·nginx)는 bake 와 나란히 미리 받는다. 리포터는 `list`라 잡 로그에 시험마다 걸린 시간이 찍힌다(2초 넘는 시험 찾기). 영상 녹화는 기본으로 끈다(`E2E_VIDEO`로 켠다 — `retain-on-failure`도 모든 시험을 녹화·인코딩한 뒤 버려 CPU를 먹었고 CI는 결과물을 올리지 않는다), `e2e/global-setup.js`가 판 첫머리에 admin `/try` 편집기·widget·api를 한 번 데워 새 스택 첫 시험의 첫 화면 로드를 시험 시간 밖으로 뺀다(#343). `api-e2e` 는 migrate 와 Operator·Admin 시드를 한 Django 프로세스에서 돌린다(`e2e/boot/seed.py`, #648) — `manage.py` 를 따로 띄우면 건마다 Django 를 다시 부른다.
 파괴적 migrate 검사는 원본의 **사본**이다(#455). 두 파일 머리말(`# 사본` 두 줄)에 원본 커밋과 머리말을 뺀 본문의 sha256 이 적혀 있고, ① 잡의 `scripts/ci/test-migrate-guard-copy.sh` 가 본문 해시가 머리말과 같은지 본다 — 사본을 손으로 고치면 실패한다(원본을 먼저 고친다). CI 는 원본에 접근하지 않는다. 원본이 바뀌면 원본에 접근할 수 있는 사람이 `bash scripts/ci/sync-migrate-guard.sh <원본 폴더> <원본 커밋>` 으로 받아 머리말을 새로 쓴다(`--check` 는 해시만 본다).
 트리거는 `pull_request`·`workflow_call`(release)뿐(`pull_request_target` 금지), 권한 `contents: read`, secrets 없음, 액션은 커밋 SHA 고정이다.
 `sandcorp-authkit`은 공개 sandcorp-auth에서 git+https로 받으므로 자격이 필요 없다. 병합 조건은 **전 잡 초록**(`gh pr checks <PR> --watch`).
@@ -65,7 +65,8 @@ job 하나는 3분 안이고 `timeout-minutes`가 지킨다. matrix·샤드·xdi
 | 예외 job | 한도 | 캐시 없는 실행 / 데워진 실행(2026-12-03) | 이슈 |
 | --- | --- | --- | --- |
 | ② 백엔드 pytest(`backend`) | 4분 | 208초 / 149초 | #561 · 후속 #563 |
-| ⑥ e2e(`e2e`) | 4분 | 219초 / 151초 | #561 · 후속 #563 |
+| ⑥ e2e(`e2e`) | 4분 | 일꾼 1 두 실행 연속 208초 / 221초(시험 266건) | #561 · 후속 #648 |
+| ③ admin·widget vitest(`vitest`) | 4분 | 일꾼 1 두 실행 연속 207초 / 198초 | #625(일꾼 1) · 후속 #649 |
 
 - Jenkins 멀티브랜치 PR 검사 잡은 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡도 검사하지 않는다(release의 check가 한다, #340).
 - A1은 **arm64·CPU 전용** — ollama·paddle 없음(임베딩·OCR은 per-Tenant Provider / Vision OCR).
@@ -331,7 +332,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
    - [x] **리소스**(auth 리소스 id 6): sandcorp-auth에 Flow 리소스 `https://flow.sandcorp.co.kr/api`(스코프 `admin`·`login`)가 등록돼 있는지 확인한다. 토큰의 `aud`가 이 값과 정확히 같아야 한다(끝 `/` 없음).
    - [ ] **운영 `.env`**(#20): `AUTH_OWNER_SUB`(값은 대표 계정 username — 예시는 `owner-sub`). `AUTH_ISSUER`·`AUTH_RESOURCE`는 기본값이 없어 **반드시 적는다**(#465, 비면 부팅이 멈춘다). `AUTH_JWKS_URL`(기본 `<AUTH_ISSUER>/.well-known/jwks.json`)은 기본값이면 적지 않는다. `AUTH_OWNER_SUB`가 비면 대표 토큰이 모두 401이다.
    - [ ] **확인**: `curl -s https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource`가 `resource`=`https://flow.sandcorp.co.kr/api`인 JSON을 돌려주고, `curl -sI https://flow.sandcorp.co.kr/api/operator/tenants/`가 401 + `WWW-Authenticate: Bearer resource_metadata="https://flow.sandcorp.co.kr/.well-known/oauth-protected-resource"`인지 본다(nginx `location = /.well-known/oauth-protected-resource`가 api로 넘긴다).
-   - [ ] **로그인 클라이언트**(#21, sandcorp-auth 규칙 문서 7절) — 아래 순서대로 한다.
+   - [ ] **로그인 클라이언트**(#21) — 아래 순서대로 한다.
      1. **기밀(confidential) 클라이언트 등록**: 토큰 엔드포인트 인증 `client_secret_basic`, 인가 코드 + PKCE(S256).
         - 리디렉션 URI: `https://flow.sandcorp.co.kr/api/auth/callback`(끝 `/` 없음, 문자 하나까지 일치). Operator 전용이 아니라 일반 사용자(#40)도 같은 콜백을 쓴다.
         - 리소스: `https://flow.sandcorp.co.kr/api`, 이 클라이언트가 받을 스코프 `admin`·`login`.

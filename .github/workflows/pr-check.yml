@@ -71,7 +71,7 @@ jobs:
   vitest:
     name: ③ admin·widget vitest + widget typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,9 +182,7 @@ jobs:
   e2e:
     name: ⑥ e2e(Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
-    env:
-      E2E_WORKERS: 2  # 4 vCPU 에서 4워커면 다수가 3초 한도를 넘었다. 한도는 그대로
+    timeout-minutes: 4  # 3분 예외(#561, 후속 #648) — docs/deployment.md 「PR 검사」
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

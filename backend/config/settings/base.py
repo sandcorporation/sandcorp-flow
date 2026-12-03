@@ -172,7 +172,7 @@ GRAPH_EXTRACTION_MODEL = os.environ.get("GRAPH_EXTRACTION_MODEL", OPEN_ROUTER_DE
 # JWT signing key (derived from SECRET_KEY)
 JWT_SIGNING_KEY = SECRET_KEY
 
-# sandcorp-auth Resource Token 검증(ADR-0028, #20). 규칙: sandcorp-auth docs/resource-server-token-validation.md
+# sandcorp-auth Resource Token 검증(ADR-0028, #20). 규칙은 ADR-0028 「고객 토큰 검증」.
 # 인증·계정 주소는 기본값이 없다(#465) — 운영(prod.py)은 `config.settings.required.REQUIRED_ENV` 가 비어 있으면 부팅을 막고,
 # 개발·시험(dev.py)은 가짜 값을 채운다. 환경 변수가 빠진 배포가 조용히 다른 환경의 값을 쓰지 않게.
 AUTH_ISSUER = os.environ.get("AUTH_ISSUER", "")
@@ -183,7 +183,7 @@ AUTH_RESOURCE = os.environ.get("AUTH_RESOURCE", "")
 AUTH_MCP_RESOURCE = os.environ.get("AUTH_MCP_RESOURCE", "")
 # 대표 계정 username. 비어 있으면 대표 토큰(acct 없음)은 모두 거부된다.
 AUTH_OWNER_SUB = os.environ.get("AUTH_OWNER_SUB", "")
-# 관리 화면 Operator 로그인 — sandcorp-auth 기밀 클라이언트(#21, 규칙 문서 7절).
+# 관리 화면 Operator 로그인 — sandcorp-auth 기밀 클라이언트(#21).
 AUTH_CLIENT_ID = os.environ.get("AUTH_CLIENT_ID", "")
 AUTH_CLIENT_SECRET = os.environ.get("AUTH_CLIENT_SECRET", "")
 # sandcorp-auth에 등록한 값과 문자 하나까지 같아야 한다.
