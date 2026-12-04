@@ -2,10 +2,13 @@
 # 배포 잡은 production push만 보고, 굽지도 검사하지도 않고 그 sha의 이미지를 받아 운영 호스트에 배포한다(scripts/deploy.sh)
 # (Jenkinsfile → 공용 배포 라이브러리(비공개)의 deployFromBranch deployFrom: 'production').
 #
+#   plan    병합 커밋과 같은 트리를 PR 검사(전체)가 이미 통과했으면 check 를 건너뛴다(#694, scripts/ci/release-skip.sh).
+#           스쿼시라 sha 가 달라 트리로 본다 — 기준이 검사 뒤에 움직였거나 판정이 불확실하면 돌린다. 이미지·승격은 그대로.
 #   check   pr-check.yml(workflow_call) — PR과 같은 린트·타입·시험. 깨지면 승격이 없다.
+#   build-cache  build-cache.yml(workflow_call) — 시험 잡이 복원할 빌드 캐시 저장(#686). check 와 무관하게 돌고 실패해도 승격을 막지 않는다.
 #   image   check와 병렬(#347). image.yml(workflow_call) — 이미지마다 matrix 잡 하나, ghcr <이미지>:<sha>.
 #           check 산출물에 기대지 않는다. check가 빨강이어도 이미지는 오르지만 승격이 없으니 배포되지 않는다.
-#   promote needs check·image. production을 이 sha로 fast-forward만(scripts/ci/promote.sh ff).
+#   promote needs check·image(check 는 건너뛴 것도 통과로 본다). production을 이 sha로 fast-forward만(scripts/ci/promote.sh ff).
 #           production이 이미 더 새 판이면(옛 실행이 늦게 끝남) 실패가 아니라 건너뜀.
 # production은 앞으로만 간다(ruleset: 강제 push·삭제 금지). 되돌리기는 main에 revert PR — 이 흐름을 그대로 탄다.
 # 급하면 Jenkins ROLLBACK_SHA(production은 그대로) — docs/deployment.md 「배포 / 롤백」
@@ -24,11 +27,39 @@ on:
 permissions: {}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read  # PR 검사 실행·아티팩트를 읽는다(읽기만)
+    outputs:
+      skip: ${{ steps.skip.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+          sparse-checkout-cone-mode: false
+      - id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bash scripts/ci/release-skip.sh "$SHA"
+
   check:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     uses: ./.github/workflows/pr-check.yml
     permissions:
       contents: read
       issues: read  # pr-check 의 lint 잡이 요구한다 — 재사용 워크플로 잡 권한은 부른 쪽보다 넓을 수 없다(#522)
+      actions: write  # pr-check 의 빨리 멈춤(실행 취소)·pr-check 잡(읽기)이 요구한다(#694)
+
+  build-cache:
+    uses: ./.github/workflows/build-cache.yml
+    permissions:
+      contents: read
 
   image:
     uses: ./.github/workflows/image.yml
@@ -37,7 +68,9 @@ jobs:
       packages: write
 
   promote:
-    needs: [check, image]
+    needs: [plan, check, image]
+    # check 가 건너뛰어진 것은 plan 이 「같은 트리를 이미 통과」로 판정한 때뿐이다 — 그 밖에 건너뜀·취소·실패는 승격하지 않는다.
+    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.plan.outputs.skip == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

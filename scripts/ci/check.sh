@@ -69,6 +69,10 @@ if want lint; then
   bash scripts/ci/check-waiver-issues.sh  # 미뤄 둔 면제가 기대는 이슈가 닫혔으면 실패(#515) — Actions 에서는 WAIVER_ISSUES=require
   bash scripts/ci/test-actions-only-pipeline.sh
   bash scripts/ci/test-changed.sh
+  bash scripts/ci/test-plan.sh
+  bash scripts/ci/test-verdict.sh
+  bash scripts/ci/test-release-skip.sh
+  python3 scripts/ci/test_fail_fast.py
   bash scripts/ci/test-check-public-names.sh
   bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
   bash scripts/ci/test-check-playwright-version.sh
