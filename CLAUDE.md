@@ -4,6 +4,7 @@
 작업 내역별로 커밋
 
 # 테스트 작성시
+- **백엔드 시험 자리(#712)**: 한 앱만 보는 시험은 `backend/tests/by_app/<앱>/`, 여러 앱·배포·설정·kit 계약 시험은 `backend/tests/shared/`. 앱 자리의 시험은 그 앱의 코드가 참조하는 앱만 볼 수 있다(`python3 scripts/ci/backend_select.py --check`, ① lint 잡). 도우미·conftest·fixtures 는 `backend/tests/` 바로 아래.
 - RED/GREEN/REFACTOR 사이클을 따르세요.
 - 기본적으로 MOCK을 사용하지 마세요. 실제 객체를 사용하세요. (내부 협력자/우리 코드는 절대 mock하지 않음)
 - 예외: 비결정적인 외부 경계(예: LLM/OpenRouter 호출)는 결정적 Fake/Mock으로 교체하세요. 테스트는 외부 모델의 판단 품질이 아니라 우리 코드의 동작을 검증해야 합니다. 단, DB·SSE·HTTP 수신부 등 결정적으로 만들 수 있는 것은 실제 객체를 사용하세요. **임베딩은 기본 시험에서 결정적 가짜**(`fake_llm`의 `/v1/embeddings` — 같은 글이면 같은 1024차원 정규화 벡터, HTTP·사용량 기록 경로는 실제)를 쓰고, 실제 bge-m3(ollama)는 `real_embedding` 마커 시험에서 **수동으로만** 돌립니다(`TEST_REAL_EMBEDDING=1 bash scripts/test.sh`).
@@ -18,10 +19,10 @@
 # 테스트 실행 (무조건 Docker)
 
 - **PR 검사에 맡긴다.** 시험 묶음 전체(`bash scripts/ci/check.sh`, 전체 `scripts/test.sh`·e2e 전체)는 로컬에서 돌리지 않는다 — PR을 열면 GitHub Actions 워크플로 `.github/workflows/pr-check.yml`이 PR 머지 결과로 `scripts/ci/check.sh`의 단계(lint·deploy.sh 시험·pytest·vitest·typecheck·OpenAPI 드리프트·nginx·e2e)와 파괴적 migrate 검사·vite build를 잡마다 나란히 돌린다. `gh pr checks <PR> --watch`로 기다리고 **전 잡 초록일 때만** 병합하며, 병합 뒤에는 release.yml(검사·이미지 병렬→`production` 승격)을 거쳐 배포 잡이 production을 배포하므로 `wait-deploy.py --job <배포 잡> --pr <PR> --start-timeout 30`으로 기다린다(승격까지 10분 남짓이라 기본 10분이면 NO_BUILD로 끝날 수 있다. release가 깨지면 배포가 없다 — `gh run list --workflow release.yml -L 3`, docs/deployment.md 「전체 흐름」·「PR 검사」). Jenkins PR 잡과 해당 Jenkinsfile·설정은 폐기했다. CI·PR 검사·이미지 빌드는 GitHub Actions 전용이며 Jenkins는 production 이미지 배포만 한다.
-- **로컬은 바꾼 부분과 관련된 시험만.** 시험이 실패하면 그 시험만 좁혀서(`scripts/test.sh tests/test_x.py::test_fn`, `-k`, 스펙 파일:줄) 다시 돌린다. 일부 단계만 보려면 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.
+- **로컬은 바꾼 부분과 관련된 시험만.** 시험이 실패하면 그 시험만 좁혀서(`scripts/test.sh tests/by_app/rag/test_rag.py::test_fn`, `-k`, 스펙 파일:줄) 다시 돌린다. 앱 하나를 고쳤으면 `bash scripts/test.sh tests/shared tests/by_app/rag`처럼 돌리거나, PR 검사가 고르는 대상을 `git diff --name-only origin/main | python3 scripts/ci/backend_select.py`로 본다. 일부 단계만 보려면 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.
 - **모든 테스트는 Docker 컨테이너에서 실행합니다. 호스트에서 직접 `pytest`/`vitest`/`npm test`를 돌리지 마세요.** 호스트엔 DB(Postgres+pgvector)·Redis·fake-llm이 없어 결과를 신뢰할 수 없습니다.
 - **이미지 빌드에 자격이 필요 없다**: backend 이미지는 `sandcorp-authkit`을 공개 저장소 sandcorp-auth에서 git+https로 받는다(#320). ssh-agent·`ssh-add`는 필요 없다.
-- **백엔드**: `bash scripts/test.sh` (전체) 또는 `bash scripts/test.sh tests/test_xxx.py[::test_fn]` (특정 대상). 이 스크립트가 `docker-compose.test.yml`로 필요한 인프라(db·redis·fake-llm)를 띄우고 종료 시 정리합니다. ollama는 기본으로 뜨지 않습니다(임베딩은 가짜). OCR은 테넌트 Vision Provider라 컨테이너가 없고 시험은 `transcribe_image` Fake입니다.
+- **백엔드**: `bash scripts/test.sh` (전체) 또는 `bash scripts/test.sh tests/by_app/<앱>/test_xxx.py[::test_fn]` 또는 `tests/shared/test_xxx.py` (특정 대상). 이 스크립트가 `docker-compose.test.yml`로 필요한 인프라(db·redis·fake-llm)를 띄우고 종료 시 정리합니다. ollama는 기본으로 뜨지 않습니다(임베딩은 가짜). OCR은 테넌트 Vision Provider라 컨테이너가 없고 시험은 `transcribe_image` Fake입니다.
 - **compose 프로젝트 이름은 워크트리마다 다르다**(#386, `scripts/compose-project.sh`): `test.sh`·`gen-admin-api.sh`는 저절로 따르고, compose 를 직접 부를 때(e2e·vitest·`down -v`)는 `bash scripts/dc.sh <test|dev> …`를 쓴다 — 맨 `docker compose -f …`는 파일의 고정 `name:`이라 다른 워크트리 스택과 겹친다. `COMPOSE_PROJECT_NAME`을 주면 그것을 쓴다.
 - **프론트(admin/widget)**: Docker node 컨테이너에서 vitest 실행. 예) `bash scripts/dc.sh dev run --rm --no-deps admin sh -c "npm run test:run"`. node_modules 는 기계 공용 store(`~/.cache/sandcorp-dep-store`, `scripts/dep-store.sh`)의 잠금 파일 해시 트리를 마운트하므로 dc.sh 가 알아서 준비하고 `npm install` 은 필요 없다(#520). (vitest는 jsdom+fetch mock이라 백엔드 인프라가 불필요하므로 `--no-deps`로 `api` 의존만 건너뛰는 것은 정상입니다.)
 - **백엔드에선 테스트가 요구하는 인프라(DB·Redis·fake-llm)를 건너뛰지 마세요.** 일부만 띄우고 돌리면(`--no-deps` 등) 통과처럼 보여도 인프라 의존 테스트가 조용히 실패·누락됩니다. 백엔드 검증은 항상 `scripts/test.sh`로 풀스택에서.

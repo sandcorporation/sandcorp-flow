@@ -2,7 +2,7 @@
 # PR 검사 계획(#694): 어느 잡을 돌릴지 key=value 줄로 낸다. 정의는 이 파일과 changed.sh 두 곳뿐.
 #   EVENT=<이벤트> DRAFT=<true|false> bash scripts/ci/plan.sh <기준> <머리>
 #   ... | EVENT=pull_request DRAFT=true bash scripts/ci/plan.sh -     # 파일 목록(줄마다 하나)을 표준입력으로
-# 출력: docs_only · vitest · backend · full (잡 수준 if 가 읽는다)
+# 출력: docs_only · vitest · backend · full (잡 수준 if 가 읽는다) · backend_tests(pytest 대상, backend_select.py #712)
 #   - PR 이 아니면(push main·workflow_dispatch·workflow_call) 전부 true — release 는 늘 전체.
 #   - 문서만 바뀐 PR 이면(changed.sh) 전부 false.
 #   - 초안(draft) PR 은 가벼운 칸만: lint·split-lint(늘)·바뀐 앱의 시험(vitest=admin·widget, backend=backend·fake_llm).
@@ -16,7 +16,11 @@ else
   files="$(git diff --name-only "$1" "$2")"
 fi
 
-emit() { echo "docs_only=$1"; echo "vitest=$2"; echo "backend=$3"; echo "full=$4"; }
+# PR 이 아니면(release) 시험은 늘 전체, PR 은 바뀐 앱만 고른다.
+tests=tests/
+if [ "${EVENT:-}" = pull_request ]; then tests="$(printf '%s\n' "$files" | python3 "$(dirname "$0")/backend_select.py")"; fi
+
+emit() { echo "docs_only=$1"; echo "vitest=$2"; echo "backend=$3"; echo "full=$4"; echo "backend_tests=$tests"; }
 
 if [ "${EVENT:-}" != pull_request ]; then emit false true true true; exit 0; fi
 if [ "$(printf '%s\n' "$files" | bash "$(dirname "$0")/changed.sh" -)" = true ]; then emit true false false false; exit 0; fi
