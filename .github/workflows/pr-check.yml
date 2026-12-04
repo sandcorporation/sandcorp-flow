@@ -237,7 +237,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5  # 4분 한도의 예외(잡 전체 약 233초라 4분에 붙어 있다, 3분 20초 이하 셋 연속이면 4로, 후속 #648) — docs/deployment.md 「PR 검사」
+    timeout-minutes: 5  # 4분 한도의 예외(admin 화면 번들 분할 뒤 잡 전체 187·192·231초 — 편차가 커서 3분 20초 이하 셋 연속이 아직이다, 후속 #648) — docs/deployment.md 「PR 검사」
     permissions:
       contents: read
     steps:
