@@ -2,7 +2,7 @@
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
 # 시간: job 하나는 3분 안(timeout-minutes) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, 예외는 docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
-# 읽기 권한만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
+# 읽기 권한(잡마다 실패 시 실행 취소용 actions: write 만 더한다)만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
 
 on:
@@ -70,6 +70,7 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+      actions: write  # 실패하면 실행 취소
       issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
     steps:
       - name: exp/ 갈래 PR 차단
@@ -87,17 +88,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}  # 이 저장소 이슈를 읽기만 한다 — 저장소 secret 이 아니다
           WAIVER_ISSUES: require
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   split-lint:
     name: 시험 쪼개기 금지 검사
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # matrix 샤드·xdist·--shard 를 잡는다(#561, #590). 검사기는 저장소 안에 고정해 둔다(#621).
       - run: python3 scripts/ci/split-lint.py .
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck
@@ -105,6 +123,9 @@ jobs:
     if: needs.plan.outputs.vitest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +140,13 @@ jobs:
             widget/package-lock.json
       - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=vitest bash scripts/ci/check.sh
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   nginx:
     name: ⑤ nginx 계약 시험
@@ -126,11 +154,21 @@ jobs:
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: CHECK_ONLY=nginx bash scripts/ci/check.sh
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   migrate:
     name: 파괴적 migrate 검사
@@ -138,6 +176,9 @@ jobs:
     if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,6 +186,13 @@ jobs:
           fetch-depth: 2
       # pull_request 는 머지 커밋을 받는다 — 첫 부모가 기준 브랜치다.
       - run: bash scripts/ci/migrate-guard.sh HEAD^1
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   backend:
     name: ② 백엔드 pytest
@@ -152,6 +200,9 @@ jobs:
     if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,6 +230,13 @@ jobs:
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
@@ -186,6 +244,9 @@ jobs:
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,6 +280,13 @@ jobs:
             widget/package-lock.json
       - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   e2e:
     name: ⑥ e2e(Playwright)
@@ -226,6 +294,9 @@ jobs:
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5  # 3분 예외 5분(대표 결정 2026-12-03, 후속 #648) — docs/deployment.md 「PR 검사」
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -258,6 +329,13 @@ jobs:
             e2e.cache-from=type=gha,scope=flow-e2e
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   build:
     name: vite build (${{ matrix.app }})
@@ -268,6 +346,9 @@ jobs:
       fail-fast: false
       matrix:
         app: [admin, widget]
+    permissions:
+      contents: read
+      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,31 +363,16 @@ jobs:
       - working-directory: ${{ matrix.app }}
         if: needs.plan.outputs.full == 'true'
         run: npm ci --no-audit --no-fund --loglevel=error && npm run build
-
-  # 잡 하나가 실패하면 실행을 취소한다(#694, laurio #1139 방식) — 가장 긴 잡(e2e·backend)을 기다리지 않고 pr-check 가 곧바로 실패로 난다.
-  # pr-check 의 needs 가 아니다: 판정에 끼지 않는다(죽어도 느려질 뿐 틀리지 않는다). needs 가 없다 — plan 과 함께 실행 첫머리에 뜬다.
-  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 이다 — 그때는 지금처럼 끝까지 돈다. release 의 workflow_call 에서는
-  # 잡 이름에 「check / 」 머리가 붙고, 감시는 그 머리의 잡만 본다(fail_fast.py). 취소는 이 실행 전체다.
-  fail-fast:
-    name: 빨리 멈춤
-    runs-on: ubuntu-latest
-    timeout-minutes: 8  # 가장 긴 잡(5분)보다 길게 — 이 잡이 먼저 끝나면 빨라지지 않을 뿐이다
-    permissions:
-      contents: read
-      actions: write  # 실행 취소 — 시험 코드를 돌리지 않는 잡이고 스크립트 하나만 체크아웃한다
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/ci/fail_fast.py
-          sparse-checkout-cone-mode: false
-      - name: 실패를 보면 실행 취소
+      - name: 실패하면 실행 취소
+        if: failure()
+        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: timeout 420 python3 scripts/ci/fail_fast.py watch --skip pr-check --skip "빨리 멈춤" || [ $? = 124 ]
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel ${{ github.run_id }}
 
   # 결과 잡 하나(#694) — 브랜치 보호의 필수 검사로 걸 이름 하나. 취소·실패를 통과로 읽지 않는다(거짓 초록 금지):
-  # 돌아야 할 잡은 success, 계획이 건너뛰게 한 잡만 skipped 여야 한다. 실행이 취소돼도(빨리 멈춤·새 push) 돈다 — 필수 검사가
+  # 돌아야 할 잡은 success, 계획이 건너뛰게 한 잡만 skipped 여야 한다. 실행이 취소돼도(잡별 취소 단계·새 push) 돈다 — 필수 검사가
   # 「기다리는 중」으로 남지 않는다. 단계도 always() 다(취소된 실행에서 success() 단계가 건너뛰어져 초록이 되지 않게).
   pr-check:
     name: pr-check
@@ -331,7 +397,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          lines=$(python3 scripts/ci/fail_fast.py summary --skip pr-check --skip "빨리 멈춤")
+          lines=$(python3 scripts/ci/fail_fast.py summary --skip pr-check)
           [ -n "$lines" ] || exit 0
           echo "$lines"
           echo "::error::$(head -n1 <<<"$lines")"

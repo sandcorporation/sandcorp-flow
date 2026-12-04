@@ -54,7 +54,7 @@ jobs:
     permissions:
       contents: read
       issues: read  # pr-check 의 lint 잡이 요구한다 — 재사용 워크플로 잡 권한은 부른 쪽보다 넓을 수 없다(#522)
-      actions: write  # pr-check 의 빨리 멈춤(실행 취소)·pr-check 잡(읽기)이 요구한다(#694)
+      actions: write  # pr-check 잡들의 실패 시 실행 취소(gh run cancel)·pr-check 잡(읽기)이 요구한다(#694)
 
   build-cache:
     uses: ./.github/workflows/build-cache.yml
