@@ -31,3 +31,11 @@ PLATFORM_DEFAULT_PROVIDERS_ENABLED = False
 OUTBOUND_PRIVATE_ALLOWED = False
 # 클라이언트 → NPM → nginx(운영 서버) → api: 두 프록시가 X-Forwarded-For를 덧붙인다(#41 온보딩 IP 레이트리밋).
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "2"))
+
+# DB statement_timeout(ms) — 한 문장이 이 시간을 넘으면 DB가 끊는다. 느린 쿼리·잠금 대기가 uvicorn·taskiq 워커 연결을 오래 쥐지 않게 한다(#696).
+# 0이면 끈다. migrate·긴 관리 명령은 manage.py 가 기본을 0으로 둬 이 값에 걸리지 않는다. 공용 base 의 DATABASES 는 건드리지 않고 복사해 바꾼다.
+DB_STATEMENT_TIMEOUT_MS = int(os.environ.get("DB_STATEMENT_TIMEOUT_MS", "30000"))
+if DB_STATEMENT_TIMEOUT_MS > 0:
+    DATABASES = {
+        "default": {**DATABASES["default"], "OPTIONS": {"options": f"-c statement_timeout={DB_STATEMENT_TIMEOUT_MS}"}},
+    }
