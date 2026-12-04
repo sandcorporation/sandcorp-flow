@@ -1,0 +1,6 @@
+# e2e DB 이미지를 굽는 동안만(scripts/ci/e2e-db-bake.sh) — 자료 폴더를 컨테이너 층에 두어 docker commit 이 담게 한다.
+services:
+  db-test:
+    environment:
+      PGDATA: /var/lib/postgresql/pgdata
+    tmpfs: !reset []

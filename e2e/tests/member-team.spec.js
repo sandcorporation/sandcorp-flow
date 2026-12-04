@@ -1,5 +1,6 @@
 const { test, expect, request } = require('@playwright/test')
 const { memberToken, inviteeToken, dropInvite, openMemberSession } = require('./memberToken')
+const { NIGHTLY } = require('./nightly')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const API_URL = process.env.API_URL || 'http://localhost:8000'
@@ -112,7 +113,7 @@ test.describe('팀원 탭 — 초대 링크 → 수락 → 목록 (#56)', () => 
 // 콜백이 쿼리를 붙이는 것은 백엔드 시험이 보고(대역이 sandcorp-auth 를 대신하므로 여기선 쿼리를 열쇠로 건넨다), 여기선 화면 길을 본다.
 test.describe('초대 합류 안내 (#489)', () => {
   for (const [label, size] of [['데스크톱', { width: 1280, height: 800 }], ['터치 390', { width: 390, height: 844 }]]) {
-    test(`합류 직후 「…조직에 합류했어요」가 status 로 보이고 닫으면 사라진다 — ${label}`, async ({ page }) => {
+    test(`합류 직후 「…조직에 합류했어요」가 status 로 보이고 닫으면 사라진다 — ${label}${size.width === 390 ? NIGHTLY : ''}`, async ({ page }) => {
       await page.setViewportSize(size)
       await openMemberSession(page, ADMIN_URL, memberToken(), 'tenant/agents?joined=1')
 

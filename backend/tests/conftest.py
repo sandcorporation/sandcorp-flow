@@ -5,6 +5,7 @@ import os
 import socket
 import threading
 import warnings
+from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -65,6 +66,27 @@ def _preload_heavy_modules() -> None:
     from apps.rag.web import extract_main_content
 
     extract_main_content("<html><body><main><p>예열</p></main></body></html>")
+
+
+# ── 첫 요청의 URLconf 읽기를 시험 본문 밖에서 한 번 치른다(A6) ─────────────────────
+@pytest.fixture(scope="session", autouse=True)
+def _load_urlconf_before_any_test() -> None:
+    """Django 는 URLconf 를 첫 요청에서 읽는다(라우터마다 스키마를 만들어 CPU 0.4초대). 어느 시험이 처음 요청을 보낼지는 실행마다
+    달라, 안 치르면 빌드마다 다른 시험이 본문 CPU 한도(1초)에 얹혀 떨어진다. 준비 단계(한도 밖)에서 먼저 낸다."""
+    from django.urls import get_resolver
+
+    assert get_resolver().url_patterns
+
+
+# ── 시험 바깥 망 이름 해석 차단(A12, tests/network_guard.py) ─────────────────────────
+@pytest.fixture(scope="session", autouse=True)
+def _block_outside_name_resolution() -> Generator[None, None, None]:
+    """시험이 실수로 외부 주소(example.com·api.openai.com …)를 해석하러 나가면 실패시킨다. 컨테이너 이름(db-test 등)·IP·localhost 는 그대로."""
+    import network_guard
+
+    with pytest.MonkeyPatch.context() as mp:
+        network_guard.install(mp)
+        yield
 
 
 # ── 시험 DB 지우기가 남은 연결을 기다리지 않게 ─────────────────────────────────
@@ -493,7 +515,6 @@ def redis_subscribe():
 # 0=끔)를 넘은 통과를 실패로 바꾼다. 준비·정리 픽스처는 재지 않는다.
 import resource  # noqa: E402
 import time  # noqa: E402
-from collections.abc import Generator  # noqa: E402
 
 
 
@@ -547,6 +568,26 @@ def pytest_runtest_makereport(
                 " (TEST_CPU_LIMIT). 원인을 찾아 줄인다; 한도를 늘리지 않는다."
             )
     return report
+
+
+# ── 시험 마감(E1) — 벽시계 기준, 위의 CPU 한도와 다른 장치 ────────────────────────────
+# CI 잡 한도(4분)에 잘리면 junit·느린 시험 목록이 남지 않는다. 잡이 시작할 때 정한 마감 시각(유닉스 초, FLOW_TEST_DEADLINE — 잡 한도보다
+# 20초쯤 앞)을 넘으면 지금 시험을 마치고 멈춘다 — pytest 가 정상으로 끝나 junit·--durations 가 남고, 멈춘 자리가 로그에 보인다. 비었거나 0 이면 끔.
+# 시험 하나가 멈춰 있는 것은 pytest-timeout(pytest.ini 의 timeout)이 맡는다.
+_DEADLINE = float(os.environ.get("FLOW_TEST_DEADLINE") or 0)
+_session: pytest.Session | None = None
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    global _session
+    _session = session
+
+
+def pytest_runtest_logfinish(nodeid: str, location: tuple[str, int | None, str]) -> None:
+    if _DEADLINE and time.time() > _DEADLINE and _session is not None and not _session.shouldstop:  # noqa: TID251 - 마감은 실제 벽시계로 본다
+        _session.shouldstop = (
+            f"시험 마감(FLOW_TEST_DEADLINE)을 넘어 {nodeid} 뒤에서 멈췄다 — 잡 한도 전에 끝내 junit·느린 시험 목록을 남긴다"
+        )
 
 
 # ── config.asgi 를 새 프로세스에서 불러온 뒤의 sys.modules (세션당 한 번) ─────────────

@@ -72,6 +72,7 @@ if want lint; then
   bash scripts/ci/test-plan.sh
   bash scripts/ci/test-verdict.sh
   bash scripts/ci/test-release-skip.sh
+  bash scripts/ci/test-pr-images.sh
   python3 scripts/ci/test_fail_fast.py
   python3 scripts/ci/test_ci_tools.py
   bash scripts/ci/test-check-public-names.sh
@@ -104,7 +105,11 @@ fi
 
 if want backend; then
   t0="$(date +%s)"; echo "== ② 백엔드 pytest"
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3
+  mkdir -p backend/.junit  # 시험별 시간(junit)을 호스트에 남긴다(docker-compose.ci.yml 의 마운트)
+  # --random-order(E2): 모듈 순서와 모듈 안 순서를 섞는다 — 시험끼리 상태를 안 밟는지 본다. 시드는 로그 머리(`Using --random-order-seed=…`)에 찍히고,
+  # 실패하면 같은 시드로 다시 돌린다(`--random-order-seed=<값>`). FLOW_TEST_DEADLINE: 잡이 시작할 때 정한 시험 마감(E1, 아래 conftest).
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e FLOW_TEST_DEADLINE test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3 \
+    --random-order --junitxml=/app/.junit/backend.xml
   lap ②
 fi
 
@@ -151,6 +156,11 @@ if want e2e; then
   build fake-llm api-e2e admin-e2e widget-e2e e2e
   lap '⑥ 이미지'
   t0="$(date +%s)"; echo "== ⑥ e2e(Playwright)"
+  # 마이그레이션까지 구운 DB 이미지(A10)가 로컬에 있으면 그것으로 띄운다 — 기동의 migrate 는 모자란 것만 채운다.
+  if docker image inspect "$FLOW_CHECK_IMG-e2e-db:ci" >/dev/null 2>&1; then
+    echo "e2e DB: 구운 이미지($FLOW_CHECK_IMG-e2e-db:ci) 사용"
+    T+=(-f docker-compose.ci-e2e-db.yml)
+  fi
   if ! "${T[@]}" run --rm e2e; then
     echo "== e2e 실패 — api-e2e·worker 로그 끝" >&2
     "${T[@]}" logs --tail 40 api-e2e chat-worker-e2e worker-e2e >&2 || true

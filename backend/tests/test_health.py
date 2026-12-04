@@ -67,7 +67,9 @@ def test_heartbeat_expiry_is_noticed(r):
     assert heartbeat.missing_roles(["worker"], client=r) == ["worker"]
 
 
-def test_started_heartbeat_keeps_refreshing_key(r):
+def test_started_heartbeat_keeps_refreshing_key(r, monkeypatch):
+    # 다른 시험(이벤트 파이프라인 명령 등)이 먼저 events 박동을 띄웠을 수 있다 — 시험 순서와 상관없이 새로 띄운 것으로 본다
+    monkeypatch.setattr(heartbeat, "_started", {})
     heartbeat.start_heartbeat("events", interval=0.05)
     heartbeat.start_heartbeat("events", interval=0.05)  # 중복 호출은 스레드를 늘리지 않는다
     assert r.exists(heartbeat.KEY_PREFIX + "events")

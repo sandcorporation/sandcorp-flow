@@ -74,11 +74,85 @@ flow 는 job 하나가 4분 안이다(대표 2026-12-04, 규모가 커서 3분�
 
 | 예외 job | 한도 | 실행(2026-12-04) | 이슈 |
 | --- | --- | --- | --- |
-| ⑥ e2e(`e2e`) | 5분 | 잡 전체 193·245·232초(시험 315건, 일꾼 1; 시험 본문 137~188초) | #561 · 후속 #648 |
+| ⑥ e2e(`e2e`) | 5분 | 잡 전체 230·207·192초(#710 실측, 시험 315건, 일꾼 1; 시험 본문 161~179초) | #561 · 후속 #648 |
 
-e2e 는 5분이다(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분). CI 기법 47개를 대조해 쓰지 않던 것을 한 PR 에 넣었고(#708: 느린 두 시험을 화면 대신 API 로 준비, admin 서빙을 vite preview 에서 nginx 로, 이미지 다이제스트 고정, `--assert=plain`, actionlint·잡 한도 검사·느린 시험 요약), 실측(PR 실행 셋) 은 193·245·232초로 최댓값이 225초를 넘었다. 다른 잡은 모두 240초 안이다(최댓값 ③ vitest 193초). trace 는 기본으로 끈다 — 켜면 시험 315건을 모두 기록해 시험 단계가 186·209초(끄면 137·152·188초)라 `E2E_TRACE=retain-on-failure` 로만 켠다. (이전 예외였던 ② backend·③ vitest 는 4분이 기준이 되어 예외가 아니다 — 후속 #563·#649.)
+e2e 는 5분이다(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분). CI 기법 47개를 대조해 쓰지 않던 것을 한 PR 에 넣었고(#708: 느린 두 시험을 화면 대신 API 로 준비, admin 서빙을 vite preview 에서 nginx 로, 이미지 다이제스트 고정, `--assert=plain`, actionlint·잡 한도 검사·느린 시험 요약), #710 이 내용 해시 이미지(B8)·구운 DB(A10)·@nightly 폭 행렬(D5)을 더한 뒤 실측(같은 트리 PR 실행 셋, 첫 실행은 이미지 굽기 포함)은 230·207·192초로 첫 실행이 225초를 넘어 5분을 유지한다. 다른 잡은 모두 240초 안이다(최댓값 ③ vitest 192초, ② 백엔드 177초). trace 는 기본으로 끈다 — 켜면 시험 315건을 모두 기록해 시험 단계가 186·209초(끄면 137·152·188초)라 `E2E_TRACE=retain-on-failure` 로만 켠다. (이전 예외였던 ② backend·③ vitest 는 4분이 기준이 되어 예외가 아니다 — 후속 #563·#649.)
 같은 sha 도 실행기에 따라 1.3배 남짓 흔들린다 — 한도 가까이 붙은 job 은 느린 실행기까지 본다.
 `staging` 대상 PR 은 전체 검사를 돌지 않아, 그 사이 늘어난 시험 시간은 staging→main PR 에서 처음 재진다(#686).
+
+#### CI 기법 67개 상태(#710)
+
+정본 `ci-techniques.md`의 67개를 모두 「씀」 또는 「해당 없음(까닭)」으로 적는다. 까닭은 (a) 이 저장소에 그 대상이 없다, (b) 켜고 끈 실측이 느려진다고 나왔다, (c) 대표 결정 — 셋뿐이다. ★은 #710 이 바꾼 줄이다.
+
+| ID | 상태 | 근거 |
+| --- | --- | --- |
+| A1 | 씀 | `docker-compose.test.yml:45` fsync·synchronous_commit·full_page_writes 끔, 자료는 tmpfs |
+| A2 | 씀 | `docker-compose.test.yml:50` pg_isready, `:55` start_interval 500ms |
+| A3 | 해당 없음(a) | 백엔드 pytest 는 한 프로세스(`scripts/ci/check.sh:111`, xdist 없음)라 시험 DB 를 한 번만 만든다(`backend/tests/conftest.py:94` `django_db_setup`). 템플릿 복제는 병렬 일꾼이 각자 DB 를 만들 때만 이득이다 |
+| A4 | 해당 없음(a) | 비밀번호를 저장하지 않는다 — 로그인은 sandcorp-auth(`backend/apps/tenants/models.py:46`) |
+| A5 | 해당 없음(a) | A4 와 같다 |
+| A6 ★ | 씀 | `backend/tests/conftest.py:73` 세션 시작에 URLconf 를 미리 읽는다 |
+| A7 | 씀 | `backend/tests/conftest.py:22` fast_flush |
+| A8 | 씀 | `backend/tests/conftest.py:522` TEST_CPU_LIMIT(기본 1.0초) |
+| A9 | 씀 | `backend/tests/conftest.py:57` `_preload_heavy_modules` |
+| A10 ★ | 씀 | `scripts/ci/e2e-db-bake.sh`, `docker-compose.ci-e2e-db.yml` — 마이그레이션까지 구운 DB 이미지(내용 해시 ghcr). 로컬 켜고 끈 `up --wait api-e2e` 5.3초 대 6.3초 |
+| A11 | 씀 | `backend/pytest.ini:10` `-m "not real_embedding"` |
+| A12 ★ | 씀 | `backend/tests/conftest.py:83`·`backend/tests/network_guard.py` — 시험 안 바깥 이름 풀이 차단(`test_network_guard.py` 22건) |
+| B1 | 씀 | 캐시 저장은 `.github/workflows/build-cache.yml:50`(main push)만, PR 은 `cache-from` 복원만 |
+| B2 | 해당 없음(a) | corepack 을 쓰지 않는다(npm) |
+| B3 | 씀 | admin·widget e2e 이미지는 소스 디렉터리 git 트리 id 를 키로(`scripts/ci/pr-images.sh:48`) + 레이어 캐시 |
+| B4 | 해당 없음(a) | mypy 없음, uv 는 이미지 빌드 안에서만 돈다(`backend/Dockerfile.test`) |
+| B5 | 씀 | `scripts/ci/check.sh:81` 브라우저 판 = lock 판 |
+| B6 | 씀 | `.github/workflows/pr-check.yml:30` `FLOW_CHECK_IMG` 고정 이름, artifact 로 넘기지 않는다 |
+| B7 | 씀 | `pr-check.yml:181` containerd 저장소, `:208` zstd, bake gha 캐시 |
+| B8 ★ | 씀 | `scripts/ci/pr-images.sh`(받기→없는 것만 bake→배경 올리기→기다리기), `pr-check.yml:198·257·323`. 자격은 `GITHUB_TOKEN` 의 `packages: write` 뿐(잡 권한 3곳 + `release.yml` check) |
+| B9 ★ | 씀 | backend 잡이 `db-test redis-test` 를 배경으로 미리 받는다(`pr-check.yml` backend 잡) |
+| B10 ★ | 씀 | `backend/Dockerfile`·`backend/Dockerfile.test`·`admin/Dockerfile`·`widget/Dockerfile`·`docker-compose.test.yml`·`docker-compose.yml` 기본 이미지 `@sha256` 고정 |
+| B11 | 씀 | `.github/workflows/image.yml:34` arm64 네이티브 + `:76` 레지스트리 buildcache |
+| B12 | 해당 없음(a) | 실행기에서 uv sync·도구 설치를 하지 않는다 |
+| B13 | 씀 | `backend/requirements.txt:40` 공개 저장소를 git+https 로 받는다(키 없음) |
+| C1 | 씀 | `scripts/ci/check.sh:55` lint-fixed-waits |
+| C2 | 씀 | compose healthcheck + `up --wait`(고정 sleep 없음) |
+| C3 | 씀 | lint·vitest·nginx·backend·openapi·e2e 가 잡으로 나란히 돈다 |
+| C4 ★ | 씀 | `scripts/ci/check_test_clock.py` + `test_clock_baseline.json`(늘어나지 않는 기준선), `pr-check.yml:107` |
+| C5 | 씀 | e2e 스택(db·redis·fake-llm·api·admin·widget)이 depends_on·healthcheck 로 한꺼번에 뜬다 |
+| D1 | 씀 | `e2e/playwright.config.js:10` 3초, `:11` retries 0, `:18` workers 1 |
+| D2 | 해당 없음(b) | trace retain-on-failure 를 켜면 시험 단계가 +50초(주석 `e2e/playwright.config.js:27`). 실패를 볼 때만 `E2E_TRACE` |
+| D3 | 씀 | admin·widget 은 빌드본 서빙(`e2e/Dockerfile`·`admin/Dockerfile`) |
+| D4 | 씀 | `fake_llm` 결정적 가짜(`docker-compose.test.yml`) |
+| D5 ★ | 씀 | PR 은 `--grep-invert @nightly`(`docker-compose.ci.yml`), 390폭 변형 3건에 `@nightly`, 밤 잡 `.github/workflows/e2e-nightly.yml` |
+| D6 | 씀 | `e2e/playwright.config.js:22` `NO_EXTERNAL_FONTS_ARG` |
+| D7 | 씀 | `e2e/Dockerfile:10` `--only-shell chromium` |
+| D8 | 씀 | `pr-check.yml:357` slowest 요약, `:360` 실패 때만 artifact |
+| D9 | 해당 없음(b) | 공식 Playwright 이미지는 압축 929MB, 지금 러너 이미지는 330MB(2.8배 바이트) — 바이트 실측이고 초 실측은 아니다. #561 은 대표 결정이 아니라 설계 판단이었다 |
+| D10 | 해당 없음(a) | e2e 가 조각이 아니라 한 잡이다 |
+| D11 | 해당 없음(c) | 대표 결정 |
+| E1 ★ | 씀 | `backend/pytest.ini:13` 시험당 10초, `conftest.py:577` `FLOW_TEST_DEADLINE`(잡 시작 +215초 마감) |
+| E2 ★ | 씀 | `scripts/ci/check.sh:112` `--random-order`, `pytest.ini:10` `--assert=plain`. 순서 의존이던 `test_observability` 는 고쳤다 |
+| E3 | 씀 | `pr-check.yml:225` 느린 시험 요약 |
+| E4 | 씀 | `pr-check.yml:105` `check_timeouts.py` |
+| E5 | 씀 | 잡 4분, 예외는 e2e 하나(위 표) — 실측 230·207·192초, 대표 결정(기법을 다 넣고도 225초를 넘으면 5분)으로 e2e 5분 |
+| F1 | 씀 | `pr-check.yml:38` plan 잡(`scripts/ci/plan.sh`) |
+| F2 | 씀 | `pr-check.yml:61` 초안은 가벼운 칸만 |
+| F3 | 씀 | `pr-check.yml:507` `pr-check` 결과 잡(`verdict.sh`) |
+| F4 | 씀 | `pr-check.yml:395~` `cancel-<잡>` |
+| F5 ★ | 씀 | `pr-check.yml:45` plan, 취소 잡 `ubuntu-slim`. 판정 잡은 python 이 필요해 일반 러너 |
+| F6 | 씀 | `pr-check.yml:102` split-lint |
+| F7 | 씀 | `pr-check.yml:160` migrate-guard, 사본 해시 확인 `scripts/ci/test-migrate-guard-copy.sh` |
+| F8 | 해당 없음(c) | 대표 결정 |
+| F9 | 씀 | `pr-check.yml:104` actionlint |
+| F10 | 씀 | `pr-check.yml:75` exp/ 갈래 차단 |
+| F11 | 씀 | `pr-check.yml` 통과 증거 `tested-tree-<트리>` 아티팩트 |
+| F12 | 해당 없음(c) | 대표 결정 |
+| F13 | 씀 | `scripts/ci/test-*.sh`·`test_ci_tools.py`(★ `test-pr-images.sh` 추가) |
+| F14 | 씀 | `pr-check.yml:23` concurrency cancel-in-progress |
+| F15 | 씀 | 액션 SHA 고정, `persist-credentials: false`(`pr-check.yml:55`), 잡별 최소 권한 |
+| F16 | 씀 | `pr-check.yml` openapi 잡의 `gen-admin-api` 드리프트 검사 |
+| G1 | 씀 | `release.yml:48` `release-skip.sh` 같은 트리면 check 건너뜀 |
+| G2 | 씀 | `release.yml:81` `concurrency` |
+| G3 | 씀 | `release.yml` check ∥ image → promote |
+| G4 | 해당 없음(c) | 대표 결정 |
+| G5 | 씀 | `scripts/ci/promote.sh:49~65` 이미 앞선 커밋이 승격돼 있으면 건너뜀 |
 
 - Jenkins 멀티브랜치 PR 검사 잡은 2026-11-09에 폐기했다. `Jenkinsfile.pr`와 멀티브랜치 설정 사본을 제거했으며 PR 검사·테스트는 GitHub Actions만 실행한다. 배포 잡도 검사하지 않는다(release의 check가 한다, #340).
 - A1은 **arm64·CPU 전용** — ollama·paddle 없음(임베딩·OCR은 per-Tenant Provider / Vision OCR).

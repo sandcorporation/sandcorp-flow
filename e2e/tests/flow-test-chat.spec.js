@@ -31,9 +31,8 @@ test.describe('흐름 편집기 — 시험 대화·판단 기록(실제 스택)'
     const tenant = await provisionTenant(`Flow Test Chat ${Date.now()}`)
     const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
     const made = await (await api.post('/api/tenant/flows/', { data: { name: '시험 흐름', graph: GRAPH } })).json()
+    await page.setViewportSize({ width: 1600, height: 900 }) // 폭을 먼저 정하고 한 번만 연다(새로고침 없이, #257)
     await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
-    await page.setViewportSize({ width: 1600, height: 900 })
-    await page.reload()
     await expect(page.locator('.react-flow__node')).toHaveCount(4)
 
     const aside = page.locator('aside#editor-panel')

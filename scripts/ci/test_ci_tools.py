@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import check_test_clock  # noqa: E402
 import check_timeouts  # noqa: E402
 import slowest  # noqa: E402
 
@@ -51,6 +52,24 @@ class Timeouts(unittest.TestCase):
             found = check_timeouts.problems(Path(d))
         self.assertEqual(len(found), 1)
         self.assertIn("open", found[0])
+
+
+class TestClock(unittest.TestCase):
+    def test_calls_are_counted_and_noqa_with_reason_is_skipped(self) -> None:
+        text = "\n".join([
+            "a = timezone.now()",
+            "b = datetime.now(tz)",
+            "c = date.today()",
+            "d = time.time()  # noqa: TID251 - 마감은 실제 벽시계로 본다",
+            "e = time.time()  # noqa: TID251",
+            "f = clock.now()",
+        ])
+        self.assertEqual(check_test_clock.count_text(text), 4)
+
+    def test_baseline_matches_the_tree(self) -> None:
+        base = json.loads(check_test_clock.BASELINE.read_text())
+        for path, n in check_test_clock.counts().items():
+            self.assertLessEqual(n, base.get(path, 0), path)
 
 
 class Slowest(unittest.TestCase):

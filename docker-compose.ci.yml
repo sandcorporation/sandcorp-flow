@@ -6,6 +6,9 @@
 services:
   test:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-test:ci
+    # 시험별 시간 요약(E3)을 잡 끝에서 읽는다 — check.sh 가 pytest 에 준 --junitxml 을 호스트에 둔다.
+    volumes:
+      - ./backend/.junit:/app/.junit
   fake-llm:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-fake-llm:ci
   admin-e2e:
@@ -15,7 +18,8 @@ services:
   e2e:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-e2e:ci
     # 시험별 시간 요약(E3·D8)과 실패 시험의 trace 를 잡 끝에서 읽는다 — json 리포트와 test-results 를 호스트에 둔다.
-    command: ["npx", "playwright", "test", "--reporter=list,json"]
+    # PR 검사는 폭 행렬의 한 폭만 돈다(D5) — 제목에 @nightly 가 붙은 시험은 밤 잡(e2e-nightly.yml)이 돈다. 밤 잡은 E2E_GREP_INVERT 를 아무 제목과도 안 맞는 값으로 덮는다.
+    command: ["npx", "playwright", "test", "--reporter=list,json", "--grep-invert", "${E2E_GREP_INVERT:-@nightly}"]
     environment:
       PLAYWRIGHT_JSON_OUTPUT_NAME: /app/test-results/report.json
     volumes:

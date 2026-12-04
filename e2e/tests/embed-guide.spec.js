@@ -2,6 +2,7 @@ const { test, expect, request } = require('@playwright/test')
 const fs = require('fs')
 const path = require('path')
 const { provisionTenant, openMemberSession, uniqueSlug } = require('./memberToken')
+const { NIGHTLY } = require('./nightly')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
 const WIDGET_URL = process.env.WIDGET_URL || 'http://localhost:5173'
@@ -70,7 +71,7 @@ test.describe('설정 > 내 사이트에 붙이기 (#166)', () => {
 
   for (const theme of ['light', 'dark']) {
     for (const [name, size] of [['390', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
-      test(`가로 넘침 없음·사진 — ${theme} ${name}`, async ({ page }) => {
+      test(`가로 넘침 없음·사진 — ${theme} ${name}${name === '390' ? NIGHTLY : ''}`, async ({ page }) => {
         await page.setViewportSize(size)
         const tenant = await provisionTenant(`EmbedNarrow ${Date.now()}`)
         await setSlug(tenant.token, `긴-${Date.now()}${Math.random().toString(36).slice(2, 6)}-${'abcdefghij'.repeat(3)}`)

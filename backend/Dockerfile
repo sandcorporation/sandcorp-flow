@@ -1,4 +1,5 @@
-FROM python:3.14-slim
+# 기본 이미지는 digest 로 고정한다(B10) — 올릴 때는 `docker buildx imagetools inspect <태그> --format '{{.Manifest.Digest}}'` 로 새 digest 를 받는다.
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
