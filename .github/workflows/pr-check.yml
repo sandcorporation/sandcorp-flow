@@ -292,7 +292,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5  # e2e 는 5분(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분) — PR 실측 셋 최댓값 245초, docs/deployment.md 「PR 검사」
+    timeout-minutes: 5  # e2e 는 5분(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분) — PR 실측 셋(#710) 최댓값 230초, docs/deployment.md 「PR 검사」
     permissions:
       contents: read
       packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
