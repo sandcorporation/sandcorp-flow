@@ -24,6 +24,7 @@ context_of() {
     admin-e2e) echo admin ;;
     widget-e2e) echo widget ;;
     e2e) echo e2e ;;
+    e2e-db) echo backend ;;  # 마이그레이션까지 적용해 구운 DB 이미지(A10) — 입력은 hash_of 가 따로 정한다
     *) return 1 ;;
   esac
 }
@@ -31,14 +32,19 @@ local_of() {
   local img="${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}"
   case "$1" in
     api-e2e) echo "${E2E_BACKEND_IMAGE:-$img-backend-e2e:ci}" ;;
-    test|fake-llm|admin-e2e|widget-e2e|e2e) echo "$img-$1:ci" ;;
+    test|fake-llm|admin-e2e|widget-e2e|e2e|e2e-db) echo "$img-$1:ci" ;;
     *) return 1 ;;
   esac
 }
 sha() { sha256sum 2>/dev/null || shasum -a 256; }
 tree_id() { git rev-parse "HEAD:$1" 2>/dev/null; }
+# e2e-db 는 마이그레이션 파일·의존성 목록·db 서비스 정의가 같으면 같은 이미지다(앱 코드가 바뀌어도 그대로) — 기동 때 migrate 가 한 번 더 돌아 모자란 것은 채운다.
 hash_of() {
   local ctx; ctx="$(context_of "$1")" || return 1
+  if [ "$1" = e2e-db ]; then
+    { echo "$1"; git ls-files -s -- 'backend/*migrations/*.py' 'backend/requirements*.txt' backend/Dockerfile docker-compose.test.yml docker-compose.ci.yml docker-compose.ci-e2e-db.yml; } | sha | cut -c1-20
+    return
+  fi
   { echo "$1"; tree_id "$ctx"; tree_id docker-compose.test.yml; tree_id docker-compose.ci.yml; } | sha | cut -c1-20
 }
 ref_of() { echo "$registry/$repo/ci-$1:$(hash_of "$1")"; }
@@ -63,7 +69,10 @@ case "$cmd" in
     wait
     missing=""
     for name in "$@"; do [ -e "$state_dir/hit-$name" ] || missing="${missing:+$missing }$name"; done
-    emit missing "$missing"
+    bake=""
+    for name in $missing; do [ "$name" = e2e-db ] || bake="${bake:+$bake }$name"; done
+    emit missing "$bake"          # bake 가 구울 것(이미지 이름 = bake 대상)
+    emit missing_all "$missing"   # 올릴 것(e2e-db 포함)
     ;;
   push)
     [ "${PR_IMAGES_PUSH:-}" = 1 ] || { echo "올리기 끔(포크 PR 등)" >&2; exit 0; }

@@ -156,6 +156,11 @@ if want e2e; then
   build fake-llm api-e2e admin-e2e widget-e2e e2e
   lap '⑥ 이미지'
   t0="$(date +%s)"; echo "== ⑥ e2e(Playwright)"
+  # 마이그레이션까지 구운 DB 이미지(A10)가 로컬에 있으면 그것으로 띄운다 — 기동의 migrate 는 모자란 것만 채운다.
+  if docker image inspect "$FLOW_CHECK_IMG-e2e-db:ci" >/dev/null 2>&1; then
+    echo "e2e DB: 구운 이미지($FLOW_CHECK_IMG-e2e-db:ci) 사용"
+    T+=(-f docker-compose.ci-e2e-db.yml)
+  fi
   if ! "${T[@]}" run --rm e2e; then
     echo "== e2e 실패 — api-e2e·worker 로그 끝" >&2
     "${T[@]}" logs --tail 40 api-e2e chat-worker-e2e worker-e2e >&2 || true

@@ -24,13 +24,16 @@ ok '같은 입력은 같은 주소' "$ref" "$(run bash scripts/ci/pr-images.sh r
 
 : > "$tmp/log"
 out="$(run bash scripts/ci/pr-images.sh pull test e2e 2>/dev/null)"
-ok '전부 받으면 missing 비움' "$out" "missing="
+ok '전부 받으면 missing 비움' "$out" "$(printf 'missing=\nmissing_all=')"
 grep -q "^tag .*ci-e2e:.* flow-check-e2e:ci$" "$tmp/log" && echo "ok   받은 이미지를 검사용 이름으로 태그" || { echo "FAIL 태그"; cat "$tmp/log"; fail=1; }
 
 out="$(run FAKE_MISS=e2e bash scripts/ci/pr-images.sh pull test e2e api-e2e 2>/dev/null)"
-ok '못 받은 것만 missing' "$out" "missing=e2e"
+ok '못 받은 것만 missing' "$out" "$(printf 'missing=e2e\nmissing_all=e2e')"
 out="$(run FAKE_MISS=api-e2e bash scripts/ci/pr-images.sh pull api-e2e 2>/dev/null)"
-ok '검사용 이름 = E2E_BACKEND_IMAGE 규칙(없으면 -backend-e2e)' "$out" "missing=api-e2e"
+ok 'api-e2e 이름 규칙' "$out" "$(printf 'missing=api-e2e\nmissing_all=api-e2e')"
+out="$(run FAKE_MISS=e2e-db bash scripts/ci/pr-images.sh pull e2e e2e-db 2>/dev/null)"
+ok 'e2e-db 는 bake 대상이 아니라 올리기 목록에만' "$out" "$(printf 'missing=\nmissing_all=e2e-db')"
+[ "$(run bash scripts/ci/pr-images.sh ref e2e-db)" != "$(run bash scripts/ci/pr-images.sh ref api-e2e)" ] && echo "ok   e2e-db 주소는 따로" || { echo "FAIL e2e-db 주소"; fail=1; }
 
 : > "$tmp/log"
 run bash scripts/ci/pr-images.sh push e2e 2>/dev/null

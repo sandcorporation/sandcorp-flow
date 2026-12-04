@@ -317,7 +317,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null 2>&1 || echo "ghcr 로그인 못 함 — 받지 않고 굽는다"
-          bash scripts/ci/pr-images.sh pull fake-llm api-e2e admin-e2e widget-e2e e2e
+          bash scripts/ci/pr-images.sh pull fake-llm api-e2e admin-e2e widget-e2e e2e e2e-db
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         if: steps.images.outputs.missing != ''
         with:
@@ -333,15 +333,19 @@ jobs:
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
             widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
             e2e.cache-from=type=gha,scope=flow-e2e
+      # 마이그레이션까지 구운 DB 이미지(A10): 마이그레이션·의존성 목록이 같으면 받은 것을 쓰고, 달라졌을 때만 여기서 굽는다.
+      - name: e2e DB 이미지 굽기
+        if: contains(steps.images.outputs.missing_all, 'e2e-db')
+        run: bash scripts/ci/e2e-db-bake.sh
       - name: 구운 이미지 올리기(배경)
-        if: steps.images.outputs.missing != ''
+        if: steps.images.outputs.missing_all != ''
         env:
           PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
-        run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
+        run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing_all }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
       - name: 올리기 끝 기다리기
-        if: always() && steps.images.outputs.missing != ''
+        if: always() && steps.images.outputs.missing_all != ''
         env:
           PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
         run: bash scripts/ci/pr-images.sh wait; cat "$RUNNER_TEMP/pr-images-push.log" 2>/dev/null || true
