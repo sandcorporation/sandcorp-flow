@@ -1,7 +1,9 @@
+# 기본 이미지는 digest 로 고정한다(B10) — 태그 확인 왕복이 없고 기본 이미지가 바뀌어 층 캐시가 깨지지 않는다. 올릴 때는 `docker buildx imagetools inspect <태그>` 로 새 digest 를 받는다.
+# 기본 이미지는 digest 로 고정한다(B10) — 태그 확인 왕복이 없고 기본 이미지가 바뀌어 층 캐시가 깨지지 않는다. 올릴 때는 `docker buildx imagetools inspect <태그>` 로 새 digest 를 받는다.
 # e2e 는 dev 서버가 아니라 빌드본을 서빙한다(#280). dev 는 화면을 처음 열 때 모듈을 변환해 시험 시간을 부풀린다.
 # 멀티스테이지(#708): npm ci·vite build 는 빌드 단계에서만 하고, 마지막 이미지는 정적 산출물 + nginx 다(node_modules 없음 — 이미지 적재도 작다).
 # nginx 는 vite preview 의 server.proxy(/api, changeOrigin)와 같게 /api 를 api-e2e 로 넘기고 Host 를 바꾼다. 압축은 끈다(#686: 컨테이너 사이에선 압축·해제가 전송보다 비싸다).
-FROM node:20-alpine AS build
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -10,7 +12,7 @@ ARG VITE_ACCOUNT_URL=""
 ENV VITE_ACCOUNT_URL=$VITE_ACCOUNT_URL
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
 COPY --from=build /app/dist /usr/share/nginx/html/admin-ui
 COPY e2e/default.conf.template /etc/nginx/templates/default.conf.template
 ENV API_UPSTREAM=api-e2e:8000
