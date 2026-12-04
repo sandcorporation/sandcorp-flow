@@ -2,31 +2,22 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import CreatedNotice from './components/CreatedNotice'
 import { MANY_TENANTS_KEY } from './lib/tenantMark'
 import { useAgentRole } from './lib/useAgentRole'
-import { useState, useEffect, useRef, useMemo, type ComponentProps, type ReactNode } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
 import TenantLogin from './pages/TenantLogin'
-import TryPage from './pages/TryPage'
 import TrySignupPage from './pages/TrySignupPage'
 import TryClaimPage from './pages/TryClaimPage'
-import TryFlowPage, { TryViewRedirect } from './pages/TryFlowPage'
-import PublicFlowPage from './pages/PublicFlowPage'
 import NotFoundPage from './pages/NotFoundPage'
 import EmbedHelpPage from './pages/EmbedHelpPage'
 import TrialBanner from './components/TrialBanner'
 import DashboardLayout, { NavItem } from './components/DashboardLayout'
 import DocumentsTab from './components/DocumentsTab'
-import KnowledgeGraphTab from './components/KnowledgeGraphTab'
 import VisitorsTab from './components/VisitorsTab'
-import SessionDetailPage from './components/SessionDetailPage'
 import ConfigTab from './components/ConfigTab'
 import AgentsTab from './components/AgentsTab'
-import HitlTab from './components/HitlTab'
 import FlowsTab from './components/FlowsTab'
-import FlowEditorPage from './components/FlowEditorPage'
-import TenantUsageTab from './components/TenantUsageTab'
-import OperatorUsageTab from './components/OperatorUsageTab'
 import { getAccess, bootSilentRefresh, refreshEndCode } from './auth'
 import { setRole, reloadRole } from './roleStore'
 import { SESSION_ENDED } from './mutator'
@@ -40,6 +31,22 @@ import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 import { SCREEN } from './lib/screenNames'
+
+// 무거운 화면(recharts·xyflow·force-graph·markdown)은 쪽을 열 때만 받는다 — 로그인·표 화면이 번들 전체를 파싱하지 않게 한다.
+const TryPage = lazy(() => import('./pages/TryPage'))
+const TryFlowPage = lazy(() => import('./pages/TryFlowPage'))
+const TryViewRedirect = lazy(() => import('./pages/TryFlowPage').then((m) => ({ default: m.TryViewRedirect })))
+const PublicFlowPage = lazy(() => import('./pages/PublicFlowPage'))
+const SessionDetailPage = lazy(() => import('./components/SessionDetailPage'))
+const HitlTab = lazy(() => import('./components/HitlTab'))
+const FlowEditorPage = lazy(() => import('./components/FlowEditorPage'))
+const TenantUsageTab = lazy(() => import('./components/TenantUsageTab'))
+const OperatorUsageTab = lazy(() => import('./components/OperatorUsageTab'))
+const KnowledgeGraphTab = lazy(() => import('./components/KnowledgeGraphTab'))
+
+function Later({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<div aria-busy="true" />}>{children}</Suspense>
+}
 
 const ICON = 'h-4 w-4'
 const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'
@@ -240,38 +247,38 @@ export default function App() {
       <Route path="/" element={<Navigate to="/tenant" replace />} />
 
       {/* 로그인 없는 체험(#37): 인증 게이트·대시보드 셸 밖이다 */}
-      <Route path="/try" element={<TryPage />} />
-      <Route path="/try/flow/:id" element={<TryFlowPage />} />
+      <Route path="/try" element={<Later><TryPage /></Later>} />
+      <Route path="/try/flow/:id" element={<Later><TryFlowPage /></Later>} />
       {/* 「흐름 가져오기」(#42): 고객 로그인 뒤 체험 사본을 내 테넌트로 옮긴다 */}
       {/* 세션 없이 「흐름 가져오기」(#198): 세션을 만든 뒤 로그인으로 — 색인 제외 */}
       <Route path="/try/signup" element={<TrySignupPage />} />
       <Route path="/try/claim" element={<TryClaimPage onLogin={handleTenantLogin} />} />
       {/* 예전 「흐름 보기」 주소(#199): 같은 템플릿 편집기로 */}
-      <Route path="/try/view/:id" element={<TryViewRedirect />} />
+      <Route path="/try/view/:id" element={<Later><TryViewRedirect /></Later>} />
       {/* 공개 흐름 보기(#39): 테넌트가 켠 공개 흐름의 배포 버전, 읽기 전용(:id = 테넌트 slug) */}
-      <Route path="/flows/:id" element={<PublicFlowPage />} />
+      <Route path="/flows/:id" element={<Later><PublicFlowPage /></Later>} />
       <Route path="/help/embed" element={<EmbedHelpPage />} />
 
       <Route path="/operator" element={operatorEl}>
         <Route index element={<Navigate to="tenants" replace />} />
         <Route path="tenants" element={<OperatorTenants />} />
-        <Route path="usage" element={<OperatorUsageTab />} />
+        <Route path="usage" element={<Later><OperatorUsageTab /></Later>} />
       </Route>
 
       <Route path="/tenant" element={tenantEl}>
         <Route index element={<TenantHome />} />
         <Route path="documents" element={<DocumentsTab />} />
-        <Route path="graph" element={<KnowledgeGraphTab />} />
+        <Route path="graph" element={<Later><KnowledgeGraphTab /></Later>} />
         <Route path="visitors" element={<VisitorsTab />} />
         <Route path="visitors/:visitorId" element={<VisitorsTab />} />
-        <Route path="sessions/:sessionId" element={<SessionDetailPage />} />
+        <Route path="sessions/:sessionId" element={<Later><SessionDetailPage /></Later>} />
         <Route path="config" element={<AdminOnly><ConfigTab /></AdminOnly>} />
         <Route path="agents" element={<AdminOnly><AgentsTab /></AdminOnly>} />
-        <Route path="hitl" element={<HitlTab />} />
-        <Route path="hitl/:escalationId" element={<HitlTab />} />
+        <Route path="hitl" element={<Later><HitlTab /></Later>} />
+        <Route path="hitl/:escalationId" element={<Later><HitlTab /></Later>} />
         <Route path="flows" element={<FlowsTab />} />
-        <Route path="flows/:id" element={<FlowEditorPage />} />
-        <Route path="usage" element={<TenantUsageTab />} />
+        <Route path="flows/:id" element={<Later><FlowEditorPage /></Later>} />
+        <Route path="usage" element={<Later><TenantUsageTab /></Later>} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

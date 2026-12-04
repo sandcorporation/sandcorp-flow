@@ -6,13 +6,16 @@
 
 from __future__ import annotations
 
+import importlib
+from types import SimpleNamespace
+
 import pytest
 from django.apps import apps
 from django.conf import settings
 from django.core import mail
 from django.core.checks import run_checks
 from django.core.management import call_command
-from django.db import connection
+from django.db import connection, migrations
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, override_settings
 
@@ -160,19 +163,24 @@ def test_kit_tables_unchanged_by_flow_smoke(signer, clock, settings, monkeypatch
     assert after == before
 
 
-@pytest.mark.django_db(transaction=True)
-def test_kit_core_migration_creates_global_ops_row() -> None:
-    def migrate(target: str) -> None:
-        executor = MigrationExecutor(connection)
-        executor.migrate([("kit_core", target)])
+def _ops_migration():
+    return importlib.import_module("sandcorp_kit.core.migrations.0003_ops_settings")
 
-    try:
-        migrate("0002_outbox")
-        assert "kit_core_opssettings" not in connection.introspection.table_names()
-        migrate("0003_ops_settings")
-        rows = list(OpsSettings.objects.values_list("scope_key", "values", "version"))
-        assert rows == [("*", {}, 0)]
-    finally:
-        # 이 앱만 끝까지 되돌린다 — 전체 migrate 는 모든 앱의 계획·post_migrate 를 다시 돌려 마이그레이션이 늘수록 시험이 느려진다
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes("kit_core"))
+
+@pytest.mark.django_db
+def test_kit_core_migration_creates_global_ops_row() -> None:
+    # 0003 이 만드는 전역 ops 행(`scope_key="*"`)을 그 RunPython 함수로 직접 확인한다. 0002 로 되돌렸다 다시 올리면 마이그레이션 8건이
+    # 각자 모델 상태를 다시 그려 CPU 가 한도(1.0초, 로컬 0.3초·CI 약 3.3배)에 붙는다. 전체 적용은 시험 DB 생성과 PR 검사의 migrate 잡이 본다.
+    migration = _ops_migration()
+    schema_editor = SimpleNamespace(connection=connection)
+    OpsSettings.objects.filter(scope_key="*").delete()
+    migration.create_global_row(apps, schema_editor)
+    migration.create_global_row(apps, schema_editor)  # 멱등: 두 번 불러도 한 행
+    assert list(OpsSettings.objects.values_list("scope_key", "values", "version")) == [("*", {}, 0)]
+
+
+def test_kit_core_migration_runs_the_global_row_function() -> None:
+    # 마이그레이션이 위 함수를 실제로 부른다(RunPython 연결) — 함수만 따로 시험해도 연결이 끊기면 여기서 잡힌다
+    migration = _ops_migration()
+    codes = [op.code for op in migration.Migration.operations if isinstance(op, migrations.RunPython)]
+    assert codes == [migration.create_global_row]
