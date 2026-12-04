@@ -2,7 +2,7 @@
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
 # 시간: flow 는 job 하나 4분 안(timeout-minutes, 대표 2026-12-04) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
-# 읽기 권한(잡마다 실패 시 실행 취소용 actions: write 만 더한다)만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
+# 읽기 권한만(실패 시 실행 취소 잡만 actions: write 를 더한다), secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
 
 on:
@@ -70,7 +70,6 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소
       issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
     steps:
       - name: exp/ 갈래 PR 차단
@@ -88,13 +87,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}  # 이 저장소 이슈를 읽기만 한다 — 저장소 secret 이 아니다
           WAIVER_ISSUES: require
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   split-lint:
     name: 시험 쪼개기 금지 검사
@@ -102,20 +94,12 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # matrix 샤드·xdist·--shard 를 잡는다(#561, #590). 검사기는 저장소 안에 고정해 둔다(#621).
       - run: python3 scripts/ci/split-lint.py .
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck
@@ -125,7 +109,6 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,13 +123,6 @@ jobs:
             widget/package-lock.json
       - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=vitest bash scripts/ci/check.sh
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   nginx:
     name: ⑤ nginx 계약 시험
@@ -156,19 +132,11 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: CHECK_ONLY=nginx bash scripts/ci/check.sh
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   migrate:
     name: 파괴적 migrate 검사
@@ -178,7 +146,6 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,13 +153,6 @@ jobs:
           fetch-depth: 2
       # pull_request 는 머지 커밋을 받는다 — 첫 부모가 기준 브랜치다.
       - run: bash scripts/ci/migrate-guard.sh HEAD^1
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   backend:
     name: ② 백엔드 pytest
@@ -202,7 +162,6 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,13 +189,6 @@ jobs:
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
@@ -246,7 +198,6 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -280,13 +231,6 @@ jobs:
             widget/package-lock.json
       - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   e2e:
     name: ⑥ e2e(Playwright)
@@ -296,7 +240,6 @@ jobs:
     timeout-minutes: 5  # 4분 한도의 예외(잡 전체 약 233초라 4분에 붙어 있다, 3분 20초 이하 셋 연속이면 4로, 후속 #648) — docs/deployment.md 「PR 검사」
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -329,13 +272,6 @@ jobs:
             e2e.cache-from=type=gha,scope=flow-e2e
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
 
   build:
     name: vite build (${{ matrix.app }})
@@ -348,7 +284,6 @@ jobs:
         app: [admin, widget]
     permissions:
       contents: read
-      actions: write  # 실패하면 실행 취소(gh run cancel)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -363,13 +298,118 @@ jobs:
       - working-directory: ${{ matrix.app }}
         if: needs.plan.outputs.full == 'true'
         run: npm ci --no-audit --no-fund --loglevel=error && npm run build
-      - name: 실패하면 실행 취소
-        if: failure()
-        continue-on-error: true  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 그때는 나머지가 끝까지 돈다
-        env:
+
+  # 첫 실패 취소 — 시험 잡마다 하나. 성공한 실행에서는 skipped 라 실행기를 쓰지 않는다. 잡 안의 단계로 넣으면 실패한 잡 자신이
+  # cancelled 로 닫혀 `--log-failed`·「처음 실패」 요약이 그 잡을 놓친다. always() 는 취소가 시작된 뒤에도 이 잡이 끝까지 가게 한다.
+  # release.yml 이 부른 실행(push)에는 안 돈다 — 스스로 취소하면 알림·승격 판정이 거짓 실패로 끝난다. 포크 PR 은 토큰이 읽기 전용이라 취소가 403 — 경고만 남기고 나머지는 끝까지 돈다.
+  cancel-lint:
+    name: "취소: lint"
+    needs: lint
+    if: ${{ always() && needs.lint.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh run cancel ${{ github.run_id }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-split-lint:
+    name: "취소: split-lint"
+    needs: split-lint
+    if: ${{ always() && needs.split-lint.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-vitest:
+    name: "취소: vitest"
+    needs: vitest
+    if: ${{ always() && needs.vitest.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-nginx:
+    name: "취소: nginx"
+    needs: nginx
+    if: ${{ always() && needs.nginx.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-migrate:
+    name: "취소: migrate"
+    needs: migrate
+    if: ${{ always() && needs.migrate.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-backend:
+    name: "취소: backend"
+    needs: backend
+    if: ${{ always() && needs.backend.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-openapi:
+    name: "취소: openapi"
+    needs: openapi
+    if: ${{ always() && needs.openapi.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-e2e:
+    name: "취소: e2e"
+    needs: e2e
+    if: ${{ always() && needs.e2e.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
+  cancel-build:
+    name: "취소: build"
+    needs: build
+    if: ${{ always() && needs.build.result == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }} || echo "::warning::실행을 취소하지 못했다"
 
   # 결과 잡 하나(#694) — 브랜치 보호의 필수 검사로 걸 이름 하나. 취소·실패를 통과로 읽지 않는다(거짓 초록 금지):
   # 돌아야 할 잡은 success, 계획이 건너뛰게 한 잡만 skipped 여야 한다. 실행이 취소돼도(잡별 취소 단계·새 push) 돈다 — 필수 검사가

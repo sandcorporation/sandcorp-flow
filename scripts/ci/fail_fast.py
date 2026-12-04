@@ -2,7 +2,7 @@
 
     python3 scripts/ci/fail_fast.py summary --skip pr-check   # 처음 실패한 잡 · 취소된 잡
 
-실패하면 나머지를 멈추는 일은 이 스크립트가 아니라 잡마다 끝에 있는 `if: failure()` 단계(`gh run cancel`)가 한다.
+실패하면 나머지를 멈추는 일은 이 스크립트가 아니라 잡마다 뒤따르는 취소 잡(`cancel-<잡>`, `gh run cancel`)이 한다.
 이 스크립트는 판정하지 않는다 — 판정은 pr-check 가 needs 로만 한다. 요약은 알림일 뿐이다.
 이 실행의 잡 목록(`filter=latest`)을 읽어 `--skip` 밖의 잡 가운데 failure·timed_out 으로 끝난 가장 이른 것을 첫 줄로 낸다.
 토큰은 `GITHUB_TOKEN`(`actions: read`). 조회가 실패하면 경고로 끝낸다.
