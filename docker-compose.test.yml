@@ -4,7 +4,7 @@ services:
   # 임베딩은 기본이 결정적 가짜(fake-llm /v1/embeddings, #260)라 ollama는 기본 실행에 뜨지 않는다.
   # 실제 bge-m3를 쓰는 real_embedding 마커 시험만 profile `real-embedding`으로 띄운다(TEST_REAL_EMBEDDING=1 bash scripts/test.sh).
   ollama-test:
-    image: ollama/ollama
+    image: ollama/ollama@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     profiles: ["real-embedding"]
     environment:
       - OLLAMA_FLASH_ATTENTION=0
@@ -18,7 +18,7 @@ services:
       start_period: 5s
 
   ollama-test-init:
-    image: ollama/ollama
+    image: ollama/ollama@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     profiles: ["real-embedding"]
     volumes:
       - ollama_test_data:/root/.ollama
@@ -33,7 +33,7 @@ services:
     restart: "no"
 
   db-test:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       POSTGRES_DB: sandcorp_flow
       POSTGRES_USER: postgres
@@ -55,7 +55,7 @@ services:
       start_interval: 500ms  # 뜨는 동안은 자주 본다 — 첫 확인을 2초 뒤로 미루면 의존 사슬마다 그만큼 늦는다(#561)
 
   redis-test:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     tmpfs:
       - /data
     healthcheck:
@@ -281,7 +281,7 @@ services:
   # 운영 설정을 그대로 올리고 api 이름을 api-e2e 로 잇는다(links 별칭 — 동적 resolver 가 푼다). 위젯 본문은 작은 고정 페이지다
   # (CSP 헤더와 iframe 막힘만 본다 — 위젯 동작은 widget-e2e 가 본다).
   nginx-e2e:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
     links:
       - "api-e2e:api"
     environment:
