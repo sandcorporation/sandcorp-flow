@@ -73,6 +73,10 @@ case "$cmd" in
     for name in $missing; do [ "$name" = e2e-db ] || bake="${bake:+$bake }$name"; done
     emit missing "$bake"          # bake 가 구울 것(이미지 이름 = bake 대상)
     emit missing_all "$missing"   # 올릴 것(e2e-db 포함)
+    # docker/bake-action 의 targets 는 줄바꿈으로 나눈다(공백으로 이으면 이름 하나로 읽는다)
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then
+      { echo "targets<<PR_IMAGES_EOF"; for name in $bake; do echo "$name"; done; echo "PR_IMAGES_EOF"; } >>"$GITHUB_OUTPUT"
+    fi
     ;;
   push)
     [ "${PR_IMAGES_PUSH:-}" = 1 ] || { echo "올리기 끔(포크 PR 등)" >&2; exit 0; }

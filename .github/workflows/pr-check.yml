@@ -203,7 +203,7 @@ jobs:
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: ${{ steps.images.outputs.missing }}
+          targets: ${{ steps.images.outputs.targets }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
@@ -262,7 +262,7 @@ jobs:
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: ${{ steps.images.outputs.missing }}
+          targets: ${{ steps.images.outputs.targets }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
@@ -328,7 +328,7 @@ jobs:
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: ${{ steps.images.outputs.missing }}
+          targets: ${{ steps.images.outputs.targets }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
