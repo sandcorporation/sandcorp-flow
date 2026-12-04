@@ -169,9 +169,11 @@ services:
     environment:
       VITE_PROXY_TARGET: http://api-e2e:8000
     depends_on:
-      - api-e2e
+      api-e2e:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5174/ || true"]
+      # vite preview 는 IPv4(0.0.0.0)에만 뜬다 — localhost 는 ::1 로 먼저 풀려 실패하므로 127.0.0.1. `|| true` 없이 실패 코드를 그대로 낸다(#698).
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:5174/"]
       interval: 2s
       timeout: 5s
       retries: 25
@@ -186,9 +188,11 @@ services:
     environment:
       VITE_PROXY_TARGET: http://api-e2e:8000
     depends_on:
-      - api-e2e
+      api-e2e:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ || true"]
+      # vite preview 는 IPv4(0.0.0.0)에만 뜬다 — localhost 는 ::1 로 먼저 풀려 실패하므로 127.0.0.1. `|| true` 없이 실패 코드를 그대로 낸다(#698).
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:5173/"]
       interval: 2s
       timeout: 5s
       retries: 25
