@@ -14,6 +14,13 @@ concurrency:
   group: build-cache-${{ github.sha }}
   cancel-in-progress: false
 
+env:
+  # 검사 이미지 고정 이름(docker-compose.ci.yml, #521) — pr-check.yml 의 env 와 같다. bake 가 이 값이 없으면 compose 를 못 읽는다
+  FLOW_CHECK_IMG: flow-check
+  E2E_BACKEND_IMAGE: flow-check-backend-e2e:ci
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+
 jobs:
   build-cache:
     name: 빌드 캐시 저장
