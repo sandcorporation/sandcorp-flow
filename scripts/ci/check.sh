@@ -72,6 +72,7 @@ if want lint; then
   bash scripts/ci/test-plan.sh
   bash scripts/ci/test-verdict.sh
   bash scripts/ci/test-release-skip.sh
+  bash scripts/ci/test-pr-images.sh
   python3 scripts/ci/test_fail_fast.py
   python3 scripts/ci/test_ci_tools.py
   bash scripts/ci/test-check-public-names.sh

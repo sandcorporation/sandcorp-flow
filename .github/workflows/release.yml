@@ -15,7 +15,7 @@
 #
 # 보안 규칙(공개 저장소):
 #   - push: main만. pull_request·pull_request_target 없음. GitHub 호스팅 실행기만. 액션은 SHA 고정. 다른 secrets 없음.
-#   - 워크플로 기본 권한은 없음. check는 contents: read·issues: read(pr-check 잡 권한 ⊆ 이 목록 — scripts/ci/test-actions-only-pipeline.sh), image는 packages: write, contents: write는 promote 잡에만.
+#   - 워크플로 기본 권한은 없음. check는 contents: read·issues: read·packages: write(pr-check 잡 권한 ⊆ 이 목록 — scripts/ci/test-actions-only-pipeline.sh; packages 는 내용 해시 검사 이미지 올리기용), image는 packages: write, contents: write는 promote 잡에만.
 #   - GITHUB_TOKEN의 push는 다른 워크플로를 깨우지 않는다(production push로 Actions가 다시 돌지 않는다).
 #     저장소 웹훅(Jenkins githubPush)은 깨운다.
 name: release
@@ -54,6 +54,7 @@ jobs:
     permissions:
       contents: read
       issues: read  # pr-check 의 lint 잡이 요구한다 — 재사용 워크플로 잡 권한은 부른 쪽보다 넓을 수 없다(#522)
+      packages: write  # pr-check 의 이미지 올리기(내용 해시 태그, B8)가 요구한다 — 같은 이유로 부른 쪽보다 넓을 수 없다
       actions: write  # pr-check 의 취소 잡(write)·pr-check 잡(읽기)이 요구한다 — 재사용 워크플로 잡 권한은 부른 쪽보다 넓을 수 없다. push 로 불리면 취소 잡은 돌지 않는다(#694)
 
   build-cache:

@@ -2,7 +2,7 @@
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
 # 시간: flow 는 job 하나 4분 안(timeout-minutes, 대표 2026-12-04) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
-# 읽기 권한만(실패 시 실행 취소 잡만 actions: write 를 더한다), secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
+# 읽기 권한만(실패 시 실행 취소 잡만 actions: write, 이미지를 굽는 세 잡만 packages: write — 내용 해시 이미지 올리기, 포크 PR 은 읽기로 낮춰진다), secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
 
 on:
@@ -42,7 +42,7 @@ jobs:
   # 행렬 잡(vite build)은 건너뛰면 이름이 안 펼쳐져 필수 검사가 안 뜨므로 잡은 늘 돌고 단계만 건너뛴다.
   plan:
     name: 검사 계획
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim  # git·bash 뿐이라 가벼운 러너로(F5)
     timeout-minutes: 2
     outputs:
       docs_only: ${{ steps.plan.outputs.docs_only }}
@@ -167,6 +167,7 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
+      packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,19 +184,39 @@ jobs:
           { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
           sudo mv "$f.new" "$f" && sudo systemctl restart docker
           docker info -f '{{.DriverStatus}}'
+      # 내용 해시 이미지(B8): 빌드 문맥 트리가 같으면 ghcr 에 올라 있는 이미지를 받고, 없는 것만 아래 bake 가 굽는다.
+      # 인증은 GITHUB_TOKEN(packages 권한)뿐이다 — 받기·올리기가 실패하면(포크 PR 등) 전부 굽는 옛 길로 간다(scripts/ci/pr-images.sh).
+      - name: 내용 해시 이미지 받기
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null 2>&1 || echo "ghcr 로그인 못 함 — 받지 않고 굽는다"
+          bash scripts/ci/pr-images.sh pull test fake-llm
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        if: steps.images.outputs.missing != ''
         with:
           source: .
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: test,fake-llm
+          targets: ${{ steps.images.outputs.missing }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
+      - name: 구운 이미지 올리기(배경)
+        if: steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
+      - name: 올리기 끝 기다리기
+        if: always() && steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: bash scripts/ci/pr-images.sh wait; cat "$RUNNER_TEMP/pr-images-push.log" 2>/dev/null || true
       - name: 느린 시험 상위(요약)
         if: always()
         run: python3 scripts/ci/slowest.py backend/.junit/backend.xml >> "$GITHUB_STEP_SUMMARY"
@@ -208,6 +229,7 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
+      packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,16 +243,31 @@ jobs:
           { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
           sudo mv "$f.new" "$f" && sudo systemctl restart docker
           docker info -f '{{.DriverStatus}}'
+      # 내용 해시 이미지(B8): 빌드 문맥 트리가 같으면 ghcr 에 올라 있는 이미지를 받고, 없는 것만 아래 bake 가 굽는다.
+      # 인증은 GITHUB_TOKEN(packages 권한)뿐이다 — 받기·올리기가 실패하면(포크 PR 등) 전부 굽는 옛 길로 간다(scripts/ci/pr-images.sh).
+      - name: 내용 해시 이미지 받기
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null 2>&1 || echo "ghcr 로그인 못 함 — 받지 않고 굽는다"
+          bash scripts/ci/pr-images.sh pull test
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        if: steps.images.outputs.missing != ''
         with:
           source: .
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: test
+          targets: ${{ steps.images.outputs.missing }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
+      - name: 구운 이미지 올리기(배경)
+        if: steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
       # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -241,6 +278,11 @@ jobs:
             widget/package-lock.json
       - run: echo "FLOW_NPM_CACHE=$(npm config get cache)" >> "$GITHUB_ENV"
       - run: CHECK_ONLY=openapi bash scripts/ci/check.sh
+      - name: 올리기 끝 기다리기
+        if: always() && steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: bash scripts/ci/pr-images.sh wait; cat "$RUNNER_TEMP/pr-images-push.log" 2>/dev/null || true
 
   e2e:
     name: ⑥ e2e(Playwright)
@@ -250,6 +292,7 @@ jobs:
     timeout-minutes: 5  # e2e 는 5분(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분) — PR 실측 셋 최댓값 245초, docs/deployment.md 「PR 검사」
     permissions:
       contents: read
+      packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,13 +309,23 @@ jobs:
       # 스택이 쓰는 받아 쓰는 이미지는 bake 와 나란히 미리 받는다(#561). 실패해도 check.sh 의 compose 가 다시 받는다.
       - name: 인프라 이미지 미리 받기(배경)
         run: nohup docker compose -f docker-compose.test.yml pull -q db-test redis-test nginx-e2e >/tmp/pull.log 2>&1 &
+      # 내용 해시 이미지(B8): 빌드 문맥 트리가 같으면 ghcr 에 올라 있는 이미지를 받고, 없는 것만 아래 bake 가 굽는다.
+      # 인증은 GITHUB_TOKEN(packages 권한)뿐이다 — 받기·올리기가 실패하면(포크 PR 등) 전부 굽는 옛 길로 간다(scripts/ci/pr-images.sh).
+      - name: 내용 해시 이미지 받기
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null 2>&1 || echo "ghcr 로그인 못 함 — 받지 않고 굽는다"
+          bash scripts/ci/pr-images.sh pull fake-llm api-e2e admin-e2e widget-e2e e2e
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        if: steps.images.outputs.missing != ''
         with:
           source: .
           files: |
             docker-compose.test.yml
             docker-compose.ci.yml
-          targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          targets: ${{ steps.images.outputs.missing }}
           set: |
             *.output=type=docker,compression=zstd,compression-level=1
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
@@ -280,8 +333,18 @@ jobs:
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
             widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
             e2e.cache-from=type=gha,scope=flow-e2e
+      - name: 구운 이미지 올리기(배경)
+        if: steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+      - name: 올리기 끝 기다리기
+        if: always() && steps.images.outputs.missing != ''
+        env:
+          PR_IMAGES_PUSH: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}"
+        run: bash scripts/ci/pr-images.sh wait; cat "$RUNNER_TEMP/pr-images-push.log" 2>/dev/null || true
       - name: 느린 시험 상위(요약)
         if: always()
         run: python3 scripts/ci/slowest.py e2e/test-results/report.json >> "$GITHUB_STEP_SUMMARY"
