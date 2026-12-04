@@ -9,6 +9,8 @@ on:
   pull_request:
     # staging은 기능을 모으는 갈래라 검사하지 않는다(#367) — 회귀는 staging→main PR의 전체 검사가 맡는다.
     branches-ignore: [staging]
+    # 초안 PR 은 가벼운 칸만 돌고, ready_for_review 에서 전체가 돈다(#694) — 기본 types 에 ready_for_review 를 더한다.
+    types: [opened, synchronize, reopened, ready_for_review]
   # 손으로 돌린다(#520) — PR 없이 갈래 하나에 검사를 돌려 캐시 적중 같은 것을 본다. 쓰기 권한이 있어야 부를 수 있다.
   workflow_dispatch:
   # main push에서는 release.yml이 workflow_call로 부른다(#340) — 통과해야 이미지·production 승격으로 간다.
@@ -33,8 +35,9 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
-  # 계획(#691): PR 에서 바뀐 파일이 전부 문서면 docs_only=true — 무거운 잡은 건너뛴다. 정의는 scripts/ci/changed.sh 한 곳.
-  # push(main)·workflow_dispatch·workflow_call(release)은 늘 false(전체). workflow 에 paths-ignore 를 걸지 않는다 —
+  # 계획(#691·#694): scripts/ci/plan.sh 한 곳이 어느 잡을 돌릴지 정한다 — docs_only(전부 문서: 무거운 잡 건너뜀),
+  # 초안 PR(가벼운 칸만: lint·split-lint·바뀐 앱의 시험 — vitest·backend 출력), 그 밖에는 full.
+  # push(main)·workflow_dispatch·workflow_call(release)은 늘 전체. workflow 에 paths-ignore 를 걸지 않는다 —
   # 필수 검사가 아예 안 떠 병합이 막힌다. 건너뛴 잡(job 수준 if)은 필수 검사에서 성공으로 센다.
   # 행렬 잡(vite build)은 건너뛰면 이름이 안 펼쳐져 필수 검사가 안 뜨므로 잡은 늘 돌고 단계만 건너뛴다.
   plan:
@@ -43,6 +46,9 @@ jobs:
     timeout-minutes: 2
     outputs:
       docs_only: ${{ steps.plan.outputs.docs_only }}
+      vitest: ${{ steps.plan.outputs.vitest }}
+      backend: ${{ steps.plan.outputs.backend }}
+      full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,10 +58,11 @@ jobs:
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          if [ "$EVENT" = pull_request ]; then v="$(bash scripts/ci/changed.sh HEAD^1 HEAD)"; else v=false; fi
-          echo "docs_only=$v" >> "$GITHUB_OUTPUT"
-          echo "docs_only=$v"
+          if [ "$EVENT" = pull_request ]; then out="$(bash scripts/ci/plan.sh HEAD^1 HEAD)"; else out="$(bash scripts/ci/plan.sh - </dev/null)"; fi
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out"
 
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
@@ -95,7 +102,7 @@ jobs:
   vitest:
     name: ③ admin·widget vitest + widget typecheck
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.vitest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
     steps:
@@ -116,7 +123,7 @@ jobs:
   nginx:
     name: ⑤ nginx 계약 시험
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -128,7 +135,7 @@ jobs:
   migrate:
     name: 파괴적 migrate 검사
     needs: plan
-    if: github.event_name == 'pull_request' && needs.plan.outputs.docs_only != 'true'
+    if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -142,7 +149,7 @@ jobs:
   backend:
     name: ② 백엔드 pytest
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
     steps:
@@ -176,7 +183,7 @@ jobs:
   openapi:
     name: ④ OpenAPI·orval 드리프트
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -216,7 +223,7 @@ jobs:
   e2e:
     name: ⑥ e2e(Playwright)
     needs: plan
-    if: needs.plan.outputs.docs_only != 'true'
+    if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5  # 3분 예외 5분(대표 결정 2026-12-03, 후속 #648) — docs/deployment.md 「PR 검사」
     steps:
@@ -252,46 +259,6 @@ jobs:
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
 
-  # 빌드 캐시 저장(#686): 시험 잡은 복원만 하고 저장은 여기서 한다 — 식은 캐시를 올리는 데 e2e 이미지 하나가 35초를 써 시험 잡의 한도를 넘겼다.
-  # PR 이 아닌 실행(release 의 workflow_call = main push, 손으로 돌린 실행)에서만 돌고, 실패해도 검사·승격을 막지 않는다.
-  build-cache:
-    name: 빌드 캐시 저장
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: docker containerd 이미지 저장소 켜기
-        run: |
-          f=/etc/docker/daemon.json
-          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
-          sudo mv "$f.new" "$f" && sudo systemctl restart docker
-          docker info -f '{{.DriverStatus}}'
-      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
-        with:
-          source: .
-          files: |
-            docker-compose.test.yml
-            docker-compose.ci.yml
-          targets: test,fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
-          set: |
-            *.output=type=cacheonly
-            test.cache-from=type=gha,scope=flow-test
-            test.cache-to=type=gha,scope=flow-test,mode=max,compression=zstd,compression-level=1
-            fake-llm.cache-from=type=gha,scope=flow-fake-llm
-            fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max,compression=zstd,compression-level=1
-            api-e2e.cache-from=type=gha,scope=flow-backend
-            api-e2e.cache-to=type=gha,scope=flow-backend,mode=max,compression=zstd,compression-level=1
-            admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
-            admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max,compression=zstd,compression-level=1
-            widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
-            widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max,compression=zstd,compression-level=1
-            e2e.cache-from=type=gha,scope=flow-e2e
-            e2e.cache-to=type=gha,scope=flow-e2e,mode=max,compression=zstd,compression-level=1
-
   build:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
@@ -306,12 +273,104 @@ jobs:
         with:
           persist-credentials: false
       - name: setup-node
-        if: needs.plan.outputs.docs_only != 'true'
+        if: needs.plan.outputs.full == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - working-directory: ${{ matrix.app }}
-        if: needs.plan.outputs.docs_only != 'true'
+        if: needs.plan.outputs.full == 'true'
         run: npm ci --no-audit --no-fund --loglevel=error && npm run build
+
+  # 잡 하나가 실패하면 실행을 취소한다(#694, laurio #1139 방식) — 가장 긴 잡(e2e·backend)을 기다리지 않고 pr-check 가 곧바로 실패로 난다.
+  # pr-check 의 needs 가 아니다: 판정에 끼지 않는다(죽어도 느려질 뿐 틀리지 않는다). needs 가 없다 — plan 과 함께 실행 첫머리에 뜬다.
+  # 포크 PR 은 토큰이 읽기 전용이라 취소가 403 이다 — 그때는 지금처럼 끝까지 돈다. release 의 workflow_call 에서는
+  # 잡 이름에 「check / 」 머리가 붙고, 감시는 그 머리의 잡만 본다(fail_fast.py). 취소는 이 실행 전체다.
+  fail-fast:
+    name: 빨리 멈춤
+    runs-on: ubuntu-latest
+    timeout-minutes: 8  # 가장 긴 잡(5분)보다 길게 — 이 잡이 먼저 끝나면 빨라지지 않을 뿐이다
+    permissions:
+      contents: read
+      actions: write  # 실행 취소 — 시험 코드를 돌리지 않는 잡이고 스크립트 하나만 체크아웃한다
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/fail_fast.py
+          sparse-checkout-cone-mode: false
+      - name: 실패를 보면 실행 취소
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: timeout 420 python3 scripts/ci/fail_fast.py watch --skip pr-check --skip "빨리 멈춤" || [ $? = 124 ]
+
+  # 결과 잡 하나(#694) — 브랜치 보호의 필수 검사로 걸 이름 하나. 취소·실패를 통과로 읽지 않는다(거짓 초록 금지):
+  # 돌아야 할 잡은 success, 계획이 건너뛰게 한 잡만 skipped 여야 한다. 실행이 취소돼도(빨리 멈춤·새 push) 돈다 — 필수 검사가
+  # 「기다리는 중」으로 남지 않는다. 단계도 always() 다(취소된 실행에서 success() 단계가 건너뛰어져 초록이 되지 않게).
+  pr-check:
+    name: pr-check
+    needs: [plan, lint, split-lint, vitest, nginx, migrate, backend, openapi, e2e, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read  # 처음 실패한 잡 찾기(fail_fast.py summary)
+    steps:
+      - if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+          sparse-checkout-cone-mode: false
+      # 처음 실패한 잡을 첫 줄에 — 취소된 잡들에 묻히지 않게. 알림일 뿐 판정은 아래 단계가 needs 로만 한다.
+      - name: 처음 실패한 잡
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          lines=$(python3 scripts/ci/fail_fast.py summary --skip pr-check --skip "빨리 멈춤")
+          [ -n "$lines" ] || exit 0
+          echo "$lines"
+          echo "::error::$(head -n1 <<<"$lines")"
+          { echo "### $(head -n1 <<<"$lines")"; tail -n +2 <<<"$lines" | sed 's/^/- /'; } >>"$GITHUB_STEP_SUMMARY"
+      - name: 돌아야 할 잡이 success 인가
+        if: always()
+        env:
+          EVENT: ${{ github.event_name }}
+          PLAN: ${{ needs.plan.result }}
+          VITEST_ON: ${{ needs.plan.outputs.vitest == 'true' && 'run' || 'skip' }}
+          BACKEND_ON: ${{ needs.plan.outputs.backend == 'true' && 'run' || 'skip' }}
+          FULL_ON: ${{ needs.plan.outputs.full == 'true' && 'run' || 'skip' }}
+          LINT: ${{ needs.lint.result }}
+          SPLIT_LINT: ${{ needs.split-lint.result }}
+          VITEST: ${{ needs.vitest.result }}
+          NGINX: ${{ needs.nginx.result }}
+          MIGRATE: ${{ needs.migrate.result }}
+          BACKEND: ${{ needs.backend.result }}
+          OPENAPI: ${{ needs.openapi.result }}
+          E2E: ${{ needs.e2e.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          # migrate 는 PR 에서만 돈다(push·release 에서는 늘 건너뜀)
+          migrate_on=skip; [ "$EVENT" = pull_request ] && migrate_on="$FULL_ON"
+          bash scripts/ci/verdict.sh "plan=$PLAN:run" "lint=$LINT:run" "split-lint=$SPLIT_LINT:run" "build=$BUILD:run" \
+            "vitest=$VITEST:$VITEST_ON" "backend=$BACKEND:$BACKEND_ON" \
+            "nginx=$NGINX:$FULL_ON" "openapi=$OPENAPI:$FULL_ON" "e2e=$E2E:$FULL_ON" "migrate=$MIGRATE:$migrate_on"
+      # 이 실행이 전체(full)로 통과한 병합 결과 트리를 남긴다 — release 가 같은 트리면 검사를 건너뛴다(#694, scripts/ci/release-skip.sh).
+      # 스쿼시 병합이라 sha 는 다르고 트리가 같은지로 본다. PR 에서만 남기고(push 에서는 검사 대상이 병합 커밋 자신), 기준이 움직였으면 트리가 달라 남지 않는다.
+      - name: 통과한 트리 기록
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true' && success()
+        run: |
+          tree="$(git rev-parse "HEAD^{tree}")"  # 체크아웃한 HEAD 가 PR 머지 커밋(GITHUB_SHA)이다
+          echo "$tree" > tested-tree.txt
+          echo "TESTED_TREE=$tree" >> "$GITHUB_ENV"
+      - name: 통과한 트리 올리기
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true' && success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-tree-${{ env.TESTED_TREE }}
+          path: tested-tree.txt
+          retention-days: 7

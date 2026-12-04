@@ -1,0 +1,53 @@
+# 빌드 캐시 저장(#686·#694): 시험 잡(pr-check)은 복원만 하고 저장은 여기서 한다 — 식은 캐시를 올리는 데 e2e 이미지 하나가 35초를 써 시험 잡의 한도를 넘겼다.
+# release 가 main push 마다 부른다. release 가 같은 트리를 이미 통과한 PR 검사를 이유로 check 를 건너뛰어도(#694) 캐시 저장은 그와 무관하게 돈다.
+# 실패해도 검사·승격을 막지 않는다. 손으로도 돌릴 수 있다(workflow_dispatch).
+name: 빌드 캐시 저장
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-cache-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build-cache:
+    name: 빌드 캐시 저장
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker containerd 이미지 저장소 켜기
+        run: |
+          f=/etc/docker/daemon.json
+          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f" && sudo systemctl restart docker
+          docker info -f '{{.DriverStatus}}'
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: test,fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          set: |
+            *.output=type=cacheonly
+            test.cache-from=type=gha,scope=flow-test
+            test.cache-to=type=gha,scope=flow-test,mode=max,compression=zstd,compression-level=1
+            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+            fake-llm.cache-to=type=gha,scope=flow-fake-llm,mode=max,compression=zstd,compression-level=1
+            api-e2e.cache-from=type=gha,scope=flow-backend
+            api-e2e.cache-to=type=gha,scope=flow-backend,mode=max,compression=zstd,compression-level=1
+            admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
+            admin-e2e.cache-to=type=gha,scope=flow-admin-e2e,mode=max,compression=zstd,compression-level=1
+            widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
+            widget-e2e.cache-to=type=gha,scope=flow-widget-e2e,mode=max,compression=zstd,compression-level=1
+            e2e.cache-from=type=gha,scope=flow-e2e
+            e2e.cache-to=type=gha,scope=flow-e2e,mode=max,compression=zstd,compression-level=1
