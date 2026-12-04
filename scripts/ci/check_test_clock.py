@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""시험이 현재 시각을 새로 부르지 못하게 막는다(정본 C4, 본보기 portfolio scripts/ci/check_test_clock.py).
+"""시험이 현재 시각을 새로 부르지 못하게 막는다(CI 기법 정본 C4).
 
 `backend/tests/`(도우미·conftest 포함)에서 `timezone.now()`·`datetime.now(`·`datetime.utcnow(`·`date.today()`·`time.time()` 호출 수를
 파일마다 센다. 지금 있는 것은 BASELINE(scripts/ci/test_clock_baseline.json)에 적혀 있고, 늘면 실패한다
