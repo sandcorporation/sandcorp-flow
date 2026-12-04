@@ -1,6 +1,6 @@
 # PR 검사(GitHub 호스팅 Actions, #317·#320) — scripts/ci/check.sh 전 단계 + 파괴적 migrate 검사.
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
-# 시간: job 하나는 3분 안(timeout-minutes) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, 예외는 docs/deployment.md 「PR 검사」).
+# 시간: flow 는 job 하나 4분 안(timeout-minutes, 대표 2026-12-04) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
 # 읽기 권한(잡마다 실패 시 실행 취소용 actions: write 만 더한다)만, secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
@@ -67,7 +67,7 @@ jobs:
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소
@@ -99,7 +99,7 @@ jobs:
   split-lint:
     name: 시험 쪼개기 금지 검사
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -122,7 +122,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.vitest == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4  # 3분 예외(#625 일꾼 1, 후속 #649) — docs/deployment.md 「PR 검사」
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -153,7 +153,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -175,7 +175,7 @@ jobs:
     needs: plan
     if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -199,7 +199,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4  # 3분 예외(#561, 후속 #563) — docs/deployment.md 「PR 검사」
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -243,7 +243,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -293,7 +293,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5  # 3분 예외 5분(대표 결정 2026-12-03, 후속 #648) — docs/deployment.md 「PR 검사」
+    timeout-minutes: 5  # 4분 한도의 예외(잡 전체 약 233초라 4분에 붙어 있다, 3분 20초 이하 셋 연속이면 4로, 후속 #648) — docs/deployment.md 「PR 검사」
     permissions:
       contents: read
       actions: write  # 실패하면 실행 취소(gh run cancel)
@@ -340,7 +340,7 @@ jobs:
   build:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     needs: plan
     strategy:
       fail-fast: false
