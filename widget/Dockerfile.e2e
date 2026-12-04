@@ -1,6 +1,7 @@
+# 기본 이미지는 digest 로 고정한다(B10) — 태그 확인 왕복이 없고 기본 이미지가 바뀌어 층 캐시가 깨지지 않는다. 올릴 때는 `docker buildx imagetools inspect <태그>` 로 새 digest 를 받는다.
 # e2e는 dev 서버가 아니라 빌드본을 `vite preview`로 서빙한다(#280). dev는 화면을 처음 열 때 모듈을 변환해 시험 시간을 부풀린다.
 # preview는 vite.config.js의 server.proxy(/api, changeOrigin)와 allowedHosts를 그대로 물려받는다 — 프록시 동작이 dev와 같다.
-FROM node:20-alpine
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci

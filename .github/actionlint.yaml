@@ -1,0 +1,5 @@
+# actionlint(F9)가 아직 모르는 GitHub 호스팅 러너 라벨.
+self-hosted-runner:
+  labels:
+    - ubuntu-slim
+    - ubuntu-24.04-arm

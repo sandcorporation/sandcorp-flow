@@ -12,6 +12,12 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^(e2e/tests/|adm
   bash scripts/lint-fixed-waits.sh || exit 1
 fi
 
+# 워크플로 문법·잡 시간 한도 검사(F9·E4) — 워크플로가 스테이징됐을 때만, push 전에 잡는다.
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^\.github/(workflows|actionlint)'; then
+  python3 scripts/ci/check_timeouts.py || exit 1
+  docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -no-color || exit 1
+fi
+
 # 백엔드 스키마에 영향 줄 수 있는 변경이 스테이징됐는가?
 #  - admin/orval.config.ts
 #  - backend 비테스트·비마이그레이션 .py 중 이름이 api/schema(s)로 끝나거나(예: api.py, schemas.py),

@@ -14,4 +14,10 @@ services:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-widget-e2e:ci
   e2e:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-e2e:ci
+    # 시험별 시간 요약(E3·D8)과 실패 시험의 trace 를 잡 끝에서 읽는다 — json 리포트와 test-results 를 호스트에 둔다.
+    command: ["npx", "playwright", "test", "--reporter=list,json"]
+    environment:
+      PLAYWRIGHT_JSON_OUTPUT_NAME: /app/test-results/report.json
+    volumes:
+      - ./e2e/test-results:/app/test-results
   # api-e2e·worker-e2e·chat-worker-e2e·events-e2e 의 backend 이미지는 E2E_BACKEND_IMAGE(= ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-backend-e2e:ci)

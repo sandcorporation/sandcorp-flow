@@ -73,6 +73,7 @@ if want lint; then
   bash scripts/ci/test-verdict.sh
   bash scripts/ci/test-release-skip.sh
   python3 scripts/ci/test_fail_fast.py
+  python3 scripts/ci/test_ci_tools.py
   bash scripts/ci/test-check-public-names.sh
   bash scripts/ci/check-public-names.sh  # 내부 이름·운영 사정이 공개 저장소에 다시 들어오면 실패(#524)
   bash scripts/ci/test-check-playwright-version.sh

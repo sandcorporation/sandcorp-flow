@@ -45,6 +45,15 @@ async function startTry(page, width) {
   await expect(page.locator('.react-flow__node').first()).toBeVisible()
 }
 
+/** 고친 사본 세션을 화면이 아니라 API 로 만든다(#708). 쿠키(sf_try)는 context 가 받아 다음 방문에 싣는다. */
+async function seedTrySession(context, template, rename) {
+  const { graph } = await (await context.request.get(`${ADMIN_URL}/api/try/templates/${template}/`)).json()
+  if (rename) graph.nodes[1].name = rename
+  const res = await context.request.post(`${ADMIN_URL}/api/try/sessions/`, { data: { template, graph }, headers: { Origin: ADMIN_URL } })
+  expect(res.ok(), `${res.status()} ${await res.text()}`).toBeTruthy()
+  return (await res.json()).flow_id
+}
+
 for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark', 390, 'dark']]) {
   test(`가입 전: 편집 없이는 세션이 없고 가입 링크는 /try/signup 으로 간다(${label})`, async ({ page }) => {
     await page.addInitScript((th) => localStorage.setItem('admin_theme', th), scheme)
@@ -99,13 +108,9 @@ for (const [label, width, scheme] of [['1600-light', 1600, 'light'], ['390-dark'
 }
 
 test('고친 뒤 가입: 첫 쓰기로 세션이 생긴 뒤에는 중간 페이지 없이 곧바로 로그인으로, 고친 이름이 옮겨진다', async ({ page, context }) => {
+  await seedTrySession(context, 'shop_support', 'E2E 고친 단계') // 고치는 일은 try-flow 시험 몫 — 여기선 고친 사본에서 시작한다
   await startTry(page, 1600)
-  const second = page.locator('.react-flow__node').nth(1)
-  await second.click()
-  const name = page.locator('aside#editor-panel #node-name')
-  await name.fill('E2E 고친 단계')
-  await name.blur()
-  await expect(page.getByText('초안 저장됨')).toBeVisible()
+  await expect(page.getByText('E2E 고친 단계').first()).toBeVisible()
   await expect(signupControl(page)).toHaveAttribute('href', /\/api\/auth\/authorize\/member\?then=try_claim$/)
   const ticket = await takeOnboardingTicket()
   await signUpVia(page, () => context.addCookies([
@@ -141,12 +146,11 @@ test('기존 Admin 조직에 추가: 「기존 조직에 추가」를 골라 그
 })
 
 test('체험에서 시험 대화를 한 뒤 옮기면 머리 「배포」 확인에 「시험 기록 없음」 경고가 없다(#601)', async ({ page, context }) => {
+  const flowId = await seedTrySession(context, 'shop_support') // 시험 대화 한 턴은 화면 대신 API 로 치른다(#708)
+  const turn = await context.request.post(`${ADMIN_URL}/api/try/flows/${flowId}/test/`, { data: { message: '안녕하세요' }, headers: { Origin: ADMIN_URL } })
+  expect(turn.ok()).toBeTruthy()
+  expect(await turn.text()).toContain('event: done')
   await startTry(page, 1600)
-  const aside = page.locator('aside#editor-panel')
-  await aside.getByRole('tab', { name: '시험 대화' }).click()
-  await aside.getByLabel('시험 메시지').fill('안녕하세요')
-  await aside.getByRole('button', { name: '보내기' }).click()
-  await expect(aside.getByRole('region', { name: '시험 대화' }).locator('li').first().locator('[data-reply], [data-handoff-bubble]').first()).toBeVisible({ timeout: 90_000 })
   const ticket = await takeOnboardingTicket()
   await signUpVia(page, () => context.addCookies([
     { name: 'member_ticket', value: ticket, domain: new URL(ADMIN_URL).hostname, path: '/api/auth/member' },
