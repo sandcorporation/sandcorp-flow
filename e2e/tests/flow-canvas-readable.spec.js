@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
+const { NIGHTLY } = require('./nightly')
 const { settled } = require('./settle')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
@@ -28,7 +29,7 @@ async function openShowcase(page, width, height) {
 }
 
 for (const [label, width, height] of [['1366', 1366, 768], ['390', 390, 844]]) {
-  test(`${label}: 단계 카드의 글자는 화면에서 12px 이상이다`, async ({ page }) => {
+  test(`${label}: 단계 카드의 글자는 화면에서 12px 이상이다${label === '390' ? NIGHTLY : ''}`, async ({ page }) => {
     await openShowcase(page, width, height)
     const small = await page.evaluate(() => {
       const scale = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.react-flow__viewport')).transform).a

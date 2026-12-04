@@ -1,0 +1,65 @@
+# 밤 e2e(D5): PR 검사가 건너뛴 폭·기기 변형(제목에 @nightly)까지 전부 돈다. 매일 한 번, main 의 머리에서. 손으로도 돌린다.
+# PR 검사와 같은 스택·같은 시험 한도(시험당 3초)이고 쪼개지 않는다. 실패하면 이 실행이 빨갛게 남는다 — 병합을 막지는 않는다.
+name: 밤 e2e
+
+on:
+  schedule:
+    - cron: "17 18 * * *"  # 03:17 KST — 한가한 시간
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly
+  cancel-in-progress: false
+
+env:
+  FLOW_CHECK_IMG: flow-check
+  E2E_BACKEND_IMAGE: flow-check-backend-e2e:ci
+  FLOW_IMAGES_PREBUILT: "1"
+  DOCKER_BUILD_SUMMARY: "false"
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  E2E_GREP_INVERT: "^$"  # 아무 제목과도 안 맞는다 — @nightly 도 걸러지지 않는다
+
+jobs:
+  e2e:
+    name: 밤 e2e(Playwright, 전체 폭)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker containerd 이미지 저장소 켜기
+        run: |
+          f=/etc/docker/daemon.json
+          { [ -s "$f" ] && sudo cat "$f" || echo '{}'; } | jq '.features["containerd-snapshotter"] = true' | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f" && sudo systemctl restart docker
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: |
+            docker-compose.test.yml
+            docker-compose.ci.yml
+          targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
+          set: |
+            *.output=type=docker,compression=zstd,compression-level=1
+            fake-llm.cache-from=type=gha,scope=flow-fake-llm
+            api-e2e.cache-from=type=gha,scope=flow-backend
+            admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
+            widget-e2e.cache-from=type=gha,scope=flow-widget-e2e
+            e2e.cache-from=type=gha,scope=flow-e2e
+      - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+      - name: 느린 시험 상위(요약)
+        if: always()
+        run: python3 scripts/ci/slowest.py e2e/test-results/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: 실패한 시험의 결과 올리기
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-nightly-results
+          path: e2e/test-results
+          retention-days: 3
