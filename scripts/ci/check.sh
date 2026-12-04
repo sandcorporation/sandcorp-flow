@@ -108,7 +108,10 @@ if want backend; then
   mkdir -p backend/.junit  # 시험별 시간(junit)을 호스트에 남긴다(docker-compose.ci.yml 의 마운트)
   # --random-order(E2): 모듈 순서와 모듈 안 순서를 섞는다 — 시험끼리 상태를 안 밟는지 본다. 시드는 로그 머리(`Using --random-order-seed=…`)에 찍히고,
   # 실패하면 같은 시드로 다시 돌린다(`--random-order-seed=<값>`). FLOW_TEST_DEADLINE: 잡이 시작할 때 정한 시험 마감(E1, 아래 conftest).
-  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e FLOW_TEST_DEADLINE test python -m pytest -p no:cacheprovider tests/ -q --tb=short --durations=15 --durations-min=0.3 \
+  # FLOW_BACKEND_TESTS: PR 검사 계획(scripts/ci/plan.sh)이 고른 pytest 대상. 비면 전체(#712).
+  read -ra targets <<< "${FLOW_BACKEND_TESTS:-tests/}"
+  echo "대상: ${targets[*]}"
+  "${T[@]}" run --rm -e TEST_CPU_LIMIT -e FLOW_TEST_DEADLINE test python -m pytest -p no:cacheprovider "${targets[@]}" -q --tb=short --durations=15 --durations-min=0.3 \
     --random-order --junitxml=/app/.junit/backend.xml
   lap ②
 fi

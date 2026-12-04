@@ -10,8 +10,8 @@
 #
 # 사용법:
 #   ./scripts/test.ps1
-#   ./scripts/test.ps1 tests/test_rag.py
-#   ./scripts/test.ps1 tests/test_rag.py::test_pdf_normal_text_skips_ocr
+#   ./scripts/test.ps1 tests/by_app/rag/test_rag.py
+#   ./scripts/test.ps1 tests/by_app/rag/test_rag.py::test_pdf_normal_text_skips_ocr
 
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -28,7 +28,7 @@ if ($real) {
 }
 # @(...)로 강제 배열화: 단일 인자일 때 if 블록이 스칼라로 풀려 @splat이 문자 단위로
 # 쪼개지는 것을 막는다.
-$default = if ($real) { 'tests/test_real_embedding.py' } else { 'tests/' }
+$default = if ($real) { 'tests/shared/test_real_embedding.py' } else { 'tests/' }
 $pytestTarget = if ($args.Count -gt 0) { @($args) } else { @($default) }
 $code = 0
 

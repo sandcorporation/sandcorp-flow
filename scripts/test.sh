@@ -15,8 +15,8 @@
 #
 # 사용법:
 #   bash scripts/test.sh                  (전체)
-#   bash scripts/test.sh tests/test_rag.py
-#   bash scripts/test.sh tests/test_rag.py::test_pdf_normal_text_skips_ocr
+#   bash scripts/test.sh tests/by_app/rag/test_rag.py
+#   bash scripts/test.sh tests/by_app/rag/test_rag.py::test_pdf_normal_text_skips_ocr
 #   TEST_REAL_EMBEDDING=1 bash scripts/test.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +30,7 @@ if [ "${TEST_REAL_EMBEDDING:-0}" = "1" ]; then
     COMPOSE_FILES+=(--profile real-embedding)
     INFRA+=(ollama-test ollama-test-init)
     PYTEST_MARK=(-m real_embedding)
-    TARGET=("${@:-tests/test_real_embedding.py}")
+    TARGET=("${@:-tests/shared/test_real_embedding.py}")
     echo "[test.sh] 실제 bge-m3(real_embedding 마커)로 실행 — ollama를 띄운다" >&2
 else
     TARGET=("${@:-tests/}")

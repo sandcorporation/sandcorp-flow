@@ -49,6 +49,7 @@ jobs:
       vitest: ${{ steps.plan.outputs.vitest }}
       backend: ${{ steps.plan.outputs.backend }}
       full: ${{ steps.plan.outputs.full }}
+      backend_tests: ${{ steps.plan.outputs.backend_tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,6 +216,8 @@ jobs:
         run: nohup bash scripts/ci/pr-images.sh push ${{ steps.images.outputs.missing }} >"$RUNNER_TEMP/pr-images-push.log" 2>&1 &
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
+        env:
+          FLOW_BACKEND_TESTS: ${{ needs.plan.outputs.backend_tests }}
       - name: 올리기 끝 기다리기
         if: always() && steps.images.outputs.missing != ''
         env:
@@ -223,6 +226,14 @@ jobs:
       - name: 느린 시험 상위(요약)
         if: always()
         run: python3 scripts/ci/slowest.py backend/.junit/backend.xml >> "$GITHUB_STEP_SUMMARY"
+      # 시험별 시간(앱별 고르기의 효과를 새 실행 없이 셈한다, #712)
+      - name: junit 올리기
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-junit
+          path: backend/.junit/backend.xml
+          retention-days: 7
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
