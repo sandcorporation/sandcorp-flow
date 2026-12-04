@@ -24,6 +24,8 @@ module.exports = defineConfig({
     // 영상은 기본으로 끈다 — retain-on-failure 도 모든 시험을 녹화(인코딩)한 뒤 버려서 4 vCPU 실행기에서 CPU 를 먹고,
     // CI 는 test-results 를 올리지 않아 아무도 보지 않았다(#343). 실패를 영상으로 볼 때만 E2E_VIDEO=retain-on-failure.
     video: process.env.E2E_VIDEO || 'off',
+    // 실패한 시험의 trace 만 남긴다(D2). 스크린샷·소스는 빼 CPU 를 아낀다 — 끝난 시험의 trace 는 버린다. CI 는 실패 때 test-results 를 올린다.
+    trace: { mode: 'retain-on-failure', screenshots: false, snapshots: true, sources: false },
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
