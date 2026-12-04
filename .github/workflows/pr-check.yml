@@ -100,6 +100,9 @@ jobs:
           persist-credentials: false
       # matrix 샤드·xdist·--shard 를 잡는다(#561, #590). 검사기는 저장소 안에 고정해 둔다(#621).
       - run: python3 scripts/ci/split-lint.py .
+      # 워크플로 문법 오류를 push 뒤가 아니라 이 잡에서 잡는다(F9, .github/actionlint.yaml). 잡마다 시간 한도가 있나·한도 안인가도 본다(E4).
+      - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -no-color
+      - run: python3 scripts/ci/check_timeouts.py
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck
@@ -189,6 +192,9 @@ jobs:
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=backend bash scripts/ci/check.sh
+      - name: 느린 시험 상위(요약)
+        if: always()
+        run: python3 scripts/ci/slowest.py backend/.junit/backend.xml >> "$GITHUB_STEP_SUMMARY"
 
   openapi:
     name: ④ OpenAPI·orval 드리프트
@@ -272,6 +278,16 @@ jobs:
             e2e.cache-from=type=gha,scope=flow-e2e
       - run: echo "실행기 vCPU=$(nproc)"
       - run: CHECK_ONLY=e2e bash scripts/ci/check.sh
+      - name: 느린 시험 상위(요약)
+        if: always()
+        run: python3 scripts/ci/slowest.py e2e/test-results/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: 실패한 시험의 trace 올리기
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-test-results
+          path: e2e/test-results
+          retention-days: 3
 
   build:
     name: vite build (${{ matrix.app }})
