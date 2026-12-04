@@ -263,7 +263,8 @@ START → local_search → call_llm ─(context_sufficient=False)─→ source_s
 | `TRY_SESSION_TURNS` / `TRY_SESSIONS_PER_IP_PER_DAY` / `TRY_DAILY_BUDGET_USD` | Try Session 한도: 세션당 턴 / IP당 하루 세션 / 전체 하루 비용(USD) | `20` / `3` / `5`(기본) |
 | `TRY_QUOTA_TIMEZONE` / `TRY_ALLOWED_ORIGINS` | 한도의 「하루」 시간대 / `/api/try` 쓰기에 허용할 다른 Origin(쉼표, 같은 호스트는 항상 허용) | `Asia/Seoul` / 빈 값 |
 | `TENANT_CREATE_LIMIT_PER_USER` / `ONBOARDING_RATE_LIMIT_PER_HOUR` / `TRUSTED_PROXY_COUNT` | 온보딩 남용 방지: 계정당 조직 수 / IP당 시간당 시도 / XFF 프록시 단수 | `3` / `10` / `1`(prod `2`) |
-| `CHAT_RATE_LIMIT_PER_VISITOR` / `CHAT_RATE_LIMIT_PER_TENANT` | 공개 URL 레이트리밋(분당) | `20` / `300` |
+| `CHAT_RATE_LIMIT_PER_VISITOR` / `CHAT_RATE_LIMIT_PER_IP` / `CHAT_RATE_LIMIT_PER_TENANT` | 공개 URL 레이트리밋(분당). IP 는 (조직, 클라이언트 IP)당 — `TRUSTED_PROXY_COUNT` 로 XFF 끝에서 고른다(visitor_id 를 바꿔 가며 보내도 막힌다, #696) | `20` / `60` / `300` |
+| `DB_STATEMENT_TIMEOUT_MS` | prod 웹·워커의 DB 문장 시간 한도(ms), `0`이면 끔. `manage.py`(migrate·관리 명령)는 기본 `0`이라 걸리지 않는다(#696) | `30000` |
 | `OCR_MAX_PAGES` | 스캔 PDF의 vision OCR 페이지 상한(비용 통제) | `30` |
 | `DEBUG` | 디버그 모드 | `False`(운영) |
 | `AUTH_ISSUER` | sandcorp-auth 발급자(`iss` 정확히 일치). **운영 필수 — 기본값 없음**(#465) | `https://auth.sandcorp.co.kr` |

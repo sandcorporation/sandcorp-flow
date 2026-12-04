@@ -207,16 +207,16 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
     if await sync_to_async(_flow_not_ready)(session):
         return 403, {"detail": "아직 준비 중인 상담입니다.", "code": "flow_not_ready"}  # 배포 전 흐름 — 위젯은 「아직 준비 중입니다」를 보이고 입력을 막는다(#463)
 
-    if not await sync_to_async(allow_message)(
-        str(session.tenant_id),
-        session.visitor_id,
+    from apps.tenants.onboarding import client_ip
+
+    limits = dict(
         per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR,
         per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
-    ):
-        wait = await sync_to_async(retry_after)(
-            str(session.tenant_id), session.visitor_id,
-            per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR, per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
-        )
+        per_ip=settings.CHAT_RATE_LIMIT_PER_IP,
+        ip=client_ip(request),  # visitor_id 는 클라이언트가 정한다 — 프록시 뒤 실제 IP 로도 센다(#696)
+    )
+    if not await sync_to_async(allow_message)(str(session.tenant_id), session.visitor_id, **limits):
+        wait = await sync_to_async(retry_after)(str(session.tenant_id), session.visitor_id, **limits)
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "메시지를 너무 빨리 보내고 있어요.")}
 

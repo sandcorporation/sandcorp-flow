@@ -93,6 +93,8 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 # Chat 레이트리밋 (공개 /chatbot/{slug}/ 남용·비용 고갈 가드)
 CHAT_RATE_LIMIT_PER_VISITOR = int(os.environ.get("CHAT_RATE_LIMIT_PER_VISITOR", "20"))
 CHAT_RATE_LIMIT_PER_TENANT = int(os.environ.get("CHAT_RATE_LIMIT_PER_TENANT", "300"))
+# (조직, 클라이언트 IP)당 분당 메시지 수 — visitor_id 를 바꿔 가며 보내는 폭주를 막는다(#696). 사무실 한 IP 의 여러 방문자도 넉넉하게.
+CHAT_RATE_LIMIT_PER_IP = int(os.environ.get("CHAT_RATE_LIMIT_PER_IP", "60"))
 # 공개 흐름 보기(#39, 익명 읽기 전용 GET) — IP당 분당 요청 수. 응답은 60초 캐시되므로 사람이 보는 데는 넉넉하다.
 PUBLIC_FLOW_RATE_LIMIT_PER_MINUTE = int(os.environ.get("PUBLIC_FLOW_RATE_LIMIT_PER_MINUTE", "60"))
 
