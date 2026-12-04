@@ -131,7 +131,7 @@ e2e 는 5분이다(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 
 | E2 ★ | 씀 | `scripts/ci/check.sh:112` `--random-order`, `pytest.ini:10` `--assert=plain`. 순서 의존이던 `test_observability` 는 고쳤다 |
 | E3 | 씀 | `pr-check.yml:225` 느린 시험 요약 |
 | E4 | 씀 | `pr-check.yml:105` `check_timeouts.py` |
-| E5 | 씀 | 잡 4분, 예외는 e2e 하나(위 표) |
+| E5 | 씀 | 잡 4분, 예외는 e2e 하나(위 표) — 실측 230·207·192초, 대표 결정(기법을 다 넣고도 225초를 넘으면 5분)으로 e2e 5분 |
 | F1 | 씀 | `pr-check.yml:38` plan 잡(`scripts/ci/plan.sh`) |
 | F2 | 씀 | `pr-check.yml:61` 초안은 가벼운 칸만 |
 | F3 | 씀 | `pr-check.yml:507` `pr-check` 결과 잡(`verdict.sh`) |
