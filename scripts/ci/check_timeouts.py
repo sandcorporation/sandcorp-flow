@@ -9,7 +9,7 @@ from pathlib import Path
 
 LIMIT = 4
 # 대표가 정한 예외: (워크플로 파일, 잡 id) -> 분. 늘리려면 대표 결정이 먼저다.
-EXCEPTIONS: dict[tuple[str, str], int] = {("pr-check.yml", "e2e"): 5}  # 대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분(실측 뒤 4분이면 비운다)
+EXCEPTIONS: dict[tuple[str, str], int] = {("pr-check.yml", "e2e"): 5}  # 대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분
 
 
 def jobs(text: str) -> dict[str, dict[str, str]]:

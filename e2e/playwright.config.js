@@ -24,7 +24,7 @@ module.exports = defineConfig({
     // 영상은 기본으로 끈다 — retain-on-failure 도 모든 시험을 녹화(인코딩)한 뒤 버려서 4 vCPU 실행기에서 CPU 를 먹고,
     // CI 는 test-results 를 올리지 않아 아무도 보지 않았다(#343). 실패를 영상으로 볼 때만 E2E_VIDEO=retain-on-failure.
     video: process.env.E2E_VIDEO || 'off',
-    // trace 는 기본으로 끈다 — retain-on-failure 도 모든 시험을 기록한 뒤 버려서 315개 시험이 CI 에서 +50초 느려졌다(실측 246·256초, 끄면 204~210초).
+    // trace 는 기본으로 끈다 — retain-on-failure 도 모든 시험을 기록한 뒤 버려서 315개 시험이 CI 에서 느려졌다(시험 단계 186·209초, 끄면 137·152·188초).
     // 실패를 trace 로 볼 때만 E2E_TRACE=retain-on-failure(D2 는 CPU 비용 때문에 기본으로는 넣지 않는다).
     trace: process.env.E2E_TRACE || 'off',
   },
