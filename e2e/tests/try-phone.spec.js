@@ -2,11 +2,12 @@
 // SHOTS_DIR 이 있으면 라이트·다크 390폭 증거 사진과 데스크톱 한 장을 남긴다.
 const fs = require('fs')
 const path = require('path')
-const { test, expect } = require('@playwright/test')
+const { test, expect, request } = require('@playwright/test')
 const { provisionTenant, openMemberSession } = require('./memberToken')
 const { settled } = require('./settle')
 
 const ADMIN_URL = process.env.ADMIN_URL || 'http://localhost:5174'
+const API_URL = process.env.API_URL || 'http://localhost:8000'
 const SHOTS = process.env.SHOTS_DIR
 const shot = async (page, name) => {
   if (!SHOTS) return
@@ -139,10 +140,11 @@ test.describe('폰 모드 — 실제 스택', () => {
 
   test('로그인 편집기도 같은 규칙: 폰 폭에서 팔레트가 없고 끌기·연결이 꺼진다 / PC 폭은 그대로', async ({ page }) => {
     const tenant = await provisionTenant(`Phone ${Date.now()}`)
-    await openMemberSession(page, ADMIN_URL, tenant.token, 'tenant/flows')
-    await page.getByLabel('새 흐름 이름').fill('폰 규칙')
-    await page.getByRole('button', { name: '만들기' }).click()
-    await page.waitForURL(/\/tenant\/flows\/[0-9a-f-]{36}$/)
+    // 흐름은 API 로 만들고 편집기를 곧바로 연다(목록에서 만들기는 flow-editor 시험 몫, #257)
+    const api = await request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${tenant.token}` } })
+    const made = await (await api.post('/api/tenant/flows/', { data: { name: '폰 규칙' } })).json()
+    await api.dispose()
+    await openMemberSession(page, ADMIN_URL, tenant.token, `tenant/flows/${made.id}`)
     // 새 흐름은 시작 단계로 시작한다(#492) — 따로 더하지 않는다
     await expect(page.locator('.react-flow__node')).toHaveCount(1)
     await expect(page.getByText('초안 저장됨')).toBeVisible()
