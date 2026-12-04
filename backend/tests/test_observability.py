@@ -95,7 +95,7 @@ def test_settings_turn_sdk_on_for_every_process(monkeypatch):
     """
     import importlib
 
-    import config.settings.base as base
+    base = importlib.import_module("config.settings.base")  # `import a.b as c` 는 sys.modules 에서 빠졌어도 상위 패키지 속성을 줘 reload 가 깨진다(시험 순서 무작위)
 
     monkeypatch.setenv("SENTRY_DSN", FAKE_DSN)
     monkeypatch.setenv("SENTRY_RELEASE", SHA)

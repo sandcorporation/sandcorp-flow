@@ -3,3 +3,5 @@ pytest>=8.0,<9.0
 pytest-django>=4.8,<5.0
 pytest-asyncio>=1.4,<2.0  # loop_factories 훅(#452) — 0.x 는 이벤트 루프 정책(DefaultEventLoopPolicy, 3.16 제거 예정)을 써야 했다
 factory-boy>=3.3,<4.0
+pytest-timeout>=2.3,<3.0  # 시험 하나가 멈춰 있는 것을 벽시계 10초에 끊는다(E1, pytest.ini)
+pytest-random-order>=1.1,<2.0  # CI 백엔드 시험은 무작위 순서로 돈다(E2, scripts/ci/check.sh) — 시험끼리 상태를 안 밟는지

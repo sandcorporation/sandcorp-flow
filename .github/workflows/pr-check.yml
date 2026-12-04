@@ -103,6 +103,8 @@ jobs:
       # 워크플로 문법 오류를 push 뒤가 아니라 이 잡에서 잡는다(F9, .github/actionlint.yaml). 잡마다 시간 한도가 있나·한도 안인가도 본다(E4).
       - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -no-color
       - run: python3 scripts/ci/check_timeouts.py
+      # 시험이 현재 시각을 새로 부르는 곳이 늘면 실패한다(C4) — 지금 있는 호출은 scripts/ci/test_clock_baseline.json 에 두고 줄이기만 한다.
+      - run: python3 scripts/ci/check_test_clock.py
 
   vitest:
     name: ③ admin·widget vitest + widget typecheck
@@ -169,6 +171,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 시험 마감(E1): 잡 한도(4분)보다 25초 앞의 유닉스 시각 — 넘으면 pytest 가 지금 시험을 마치고 멈춰 junit·느린 시험 목록이 남는다(tests/conftest.py).
+      - run: echo "FLOW_TEST_DEADLINE=$(( $(date +%s) + 215 ))" >> "$GITHUB_ENV"
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
       # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).

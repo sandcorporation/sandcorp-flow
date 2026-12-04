@@ -6,6 +6,9 @@
 services:
   test:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-test:ci
+    # 시험별 시간 요약(E3)을 잡 끝에서 읽는다 — check.sh 가 pytest 에 준 --junitxml 을 호스트에 둔다.
+    volumes:
+      - ./backend/.junit:/app/.junit
   fake-llm:
     image: ${FLOW_CHECK_IMG:?FLOW_CHECK_IMG}-fake-llm:ci
   admin-e2e:
