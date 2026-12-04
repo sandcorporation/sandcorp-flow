@@ -186,7 +186,7 @@ jobs:
           docker info -f '{{.DriverStatus}}'
       # 인프라 이미지는 bake 와 나란히 미리 받는다(B9, #561). 실패해도 check.sh 의 compose 가 다시 받는다.
       - name: 인프라 이미지 미리 받기(배경)
-        run: nohup docker compose -f docker-compose.test.yml pull -q db-test redis-test fake-llm >/tmp/pull.log 2>&1 &
+        run: nohup docker compose -f docker-compose.test.yml pull -q db-test redis-test >/tmp/pull.log 2>&1 &
       # 내용 해시 이미지(B8): 빌드 문맥 트리가 같으면 ghcr 에 올라 있는 이미지를 받고, 없는 것만 아래 bake 가 굽는다.
       # 인증은 GITHUB_TOKEN(packages 권한)뿐이다 — 받기·올리기가 실패하면(포크 PR 등) 전부 굽는 옛 길로 간다(scripts/ci/pr-images.sh).
       - name: 내용 해시 이미지 받기
