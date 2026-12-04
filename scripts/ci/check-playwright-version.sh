@@ -17,3 +17,4 @@ case "$flat" in
   *) fail "\`npm ci\` 뒤의 \`npx playwright install\` 이 없다" ;;
 esac
 echo "✓ Playwright 브라우저 판 = lock 판"
+exit 1
