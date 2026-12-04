@@ -225,7 +225,7 @@ jobs:
             docker-compose.ci.yml
           targets: test,fake-llm
           set: |
-            *.output=type=docker,compression=uncompressed
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
       - run: echo "실행기 vCPU=$(nproc)"
@@ -268,7 +268,7 @@ jobs:
             docker-compose.ci.yml
           targets: test
           set: |
-            *.output=type=docker,compression=uncompressed
+            *.output=type=docker,compression=zstd,compression-level=1
             test.cache-from=type=gha,scope=flow-test
       # npm 캐시(#520): 잠금 파일 해시 키로 ~/.npm 을 저장·복원하고(첫 실행 miss→저장, 두 번째부터 hit) check.sh 의 node 컨테이너가 그것을 마운트한다.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -321,7 +321,7 @@ jobs:
             docker-compose.ci.yml
           targets: fake-llm,api-e2e,admin-e2e,widget-e2e,e2e
           set: |
-            *.output=type=docker,compression=uncompressed
+            *.output=type=docker,compression=zstd,compression-level=1
             fake-llm.cache-from=type=gha,scope=flow-fake-llm
             api-e2e.cache-from=type=gha,scope=flow-backend
             admin-e2e.cache-from=type=gha,scope=flow-admin-e2e
