@@ -49,8 +49,10 @@ def _value(node: ast.expr) -> Value:
     return Value(LITERAL, node.value) if isinstance(node, ast.Constant) else Value(OTHER)
 
 
-def _model(name):
-    found = [m for m in django_apps.get_models() if m.__name__ == name and m.__module__.startswith("apps.")]
+def _model(name, aliases=()):
+    """flow 모델은 이름으로, 설치된 패키지의 모델을 별칭으로 들여온 것은 그 import 로 찾는다."""
+    module, name = dict(aliases).get(name, ("apps", name))
+    found = [m for m in django_apps.get_models() if m.__name__ == name and f"{m.__module__}.".startswith(f"{module}.")]
     assert len(found) == 1, f"모델 {name} 을(를) 하나로 찾지 못했다: {found}"
     return found[0]
 
@@ -148,6 +150,13 @@ def scan_source(label: str, source: str) -> list[Finding]:
     """한 소스 파일의 위반 목록."""
     findings: list[Finding] = []
     tree = ast.parse(source)
+    aliases = {
+        a.asname: (node.module, a.name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and not node.module.startswith("apps.")
+        for a in node.names
+        if a.asname
+    }
 
     # 1. get_or_create·update_or_create
     for node in ast.walk(tree):
@@ -158,7 +167,7 @@ def scan_source(label: str, source: str) -> list[Finding]:
                 findings.append(Finding(where, "?", "모델이나 조회 키를 소스에서 읽을 수 없다(**kwargs 등)"))
                 continue
             lookup = {k.arg: _value(k.value) for k in node.keywords if k.arg not in NOT_LOOKUP}
-            if not _covered(_model(root), lookup):
+            if not _covered(_model(root, aliases), lookup):
                 findings.append(Finding(where, root, f"{root}{sorted(lookup)} 를 덮는 유일 제약이 없다(조건부 제약은 값까지)"))
 
     # 2. 손으로 쓴 조회 → 만들기(한 함수 안에서 같은 모델, 조회가 앞)
@@ -179,7 +188,7 @@ def scan_source(label: str, source: str) -> list[Finding]:
         for look_line, model_name, lookup in looks:
             if any(model == model_name and line > look_line for line, model in creates):
                 where = f"{label}::{fn.name}"
-                if not _covered(_model(model_name), lookup):
+                if not _covered(_model(model_name, aliases), lookup):
                     findings.append(Finding(where, model_name, f"조회 {model_name}{sorted(lookup)} 뒤 create — 덮는 유일 제약이 없다"))
     return list(dict.fromkeys(findings))  # 같은 자리를 두 번 세지 않는다
 
@@ -250,6 +259,14 @@ def test_conditional_constraint_needs_the_condition_value_not_just_the_name() ->
     assert len(_scan(wrong_value)) == 1
     assert len(_scan(unknown_value)) == 1
     assert len(_scan(name_only)) == 1
+
+
+def test_aliased_model_from_an_installed_package_is_checked_by_its_own_keys() -> None:
+    # 키트 모델은 flow 모델과 이름이 같아 별칭으로 들여온다(#714). slug 는 유일, name 은 아니다.
+    imported = "from sandcorp_kit.core.models import Tenant as KitTenant\n"
+
+    assert _scan(imported + "KitTenant.objects.get_or_create(slug=s)\n") == []
+    assert len(_scan(imported + "KitTenant.objects.get_or_create(name=s)\n")) == 1
 
 
 def test_isnull_form_of_the_condition_also_counts() -> None:
