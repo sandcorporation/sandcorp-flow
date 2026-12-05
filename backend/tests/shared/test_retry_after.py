@@ -11,6 +11,7 @@ from apps.core.retry import format_wait, format_wait_approx, retry_message
 from tests.by_app.tenants.test_onboarding import _client_for, _create, _member, clear_onboarding_rate_limit  # noqa: F401 — 픽스처
 from tests.by_app.flows.test_public_flow import _get, planted  # noqa: F401 — 픽스처
 from tests.shared.test_try_session_api import _session, _start
+from tests.usage_rows import set_limit
 
 
 def test_wait_wording_uses_seconds_minutes_hours():
@@ -39,7 +40,7 @@ def _retry_header(response) -> int:
 def test_chat_message_429_tells_how_long(client, tenant_with_key, settings):
     from apps.chat.models import ChatSession
 
-    settings.CHAT_RATE_LIMIT_PER_VISITOR = 1
+    set_limit(settings, "chat.visitor", 1)
     tenant, _ = tenant_with_key
     session = ChatSession.objects.create(tenant_id=tenant.id, visitor_id=f"v-{uuid.uuid4().hex[:8]}")
     payload = {"session_id": str(session.id), "content": "x"}

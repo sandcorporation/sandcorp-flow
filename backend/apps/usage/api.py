@@ -1,17 +1,20 @@
 """사용량 조회 API — 테넌트는 자기 것, 오퍼레이터는 전체(PRD-langfuse-token-tracking).
 
-우리 DB 롤업(TokenUsage)을 집계해 인앱 화면에 제공한다. 호출 상세·디버깅은 Langfuse가 담당.
+kit_usage 일 버킷(#714)을 집계해 인앱 화면에 제공한다. 호출 상세·디버깅은 Langfuse가 담당.
+키트 테넌트를 가로질러 읽으므로 ``_base_manager`` 를 쓰고, 읽는 범위는 항상 slug 로 좁힌다.
 """
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import F, QuerySet, Sum
+from django.utils import timezone
 from ninja import Router, Schema
+from sandcorp_kit.usage.models import UsageBucket as KitBucket
+from sandcorp_kit.usage.windows import local_date
 
 from apps.tenants.auth import operator_auth, member_auth
-from .models import TokenUsage
+from .kit import TENANT_PREFIX, find_tenant, flow_tenant_id, tenant_slug
 from .pricing import is_priced
-from .recording import usage_today
 
 tenant_usage_router = Router(tags=["usage"], auth=member_auth)
 operator_usage_router = Router(tags=["usage"], auth=operator_auth)
@@ -64,7 +67,14 @@ class OperatorUsageOut(Schema):
 
 
 def _since(days: int):
-    return usage_today() - timedelta(days=max(1, days))
+    return local_date(timezone.now()) - timedelta(days=max(1, days))
+
+
+_TOKENS = F("input_tokens") + F("output_tokens") + F("cached_tokens")
+
+
+def _buckets(days: int) -> QuerySet:
+    return KitBucket._base_manager.filter(date__gte=_since(days))
 
 
 def _fmt(cost) -> str:
@@ -78,7 +88,7 @@ def _cost_and_unpriced(qs, key: str | None = None) -> dict:
     """
     out: dict = {}
     for r in qs.values(*([key] if key else []), "model").annotate(
-        c=Sum("cost_usd"), u=Sum("unpriced_requests"), n=Sum("request_count"),
+        c=Sum("cost_usd"), u=Sum("unpriced_requests"), n=Sum("requests"),
     ):
         slot = out.setdefault(r[key] if key else None, {"cost": Decimal(0), "models": set(), "requests": 0})
         slot["cost"] += r["c"] or 0
@@ -94,7 +104,7 @@ _NONE = {"cost_usd": _fmt(0), "unpriced_models": [], "unpriced_requests": 0}
 
 
 def _daily(qs) -> list[dict]:
-    rows = qs.values("date").annotate(total_tokens=Sum("total_tokens"), c=Sum("cost_usd")).order_by("date")
+    rows = qs.values("date").annotate(total_tokens=Sum(_TOKENS), c=Sum("cost_usd")).order_by("date")
     unpriced: set = set()
     for r in qs.values("date", "model").annotate(u=Sum("unpriced_requests")):
         if r["u"] or not is_priced(r["model"]):
@@ -105,11 +115,14 @@ def _daily(qs) -> list[dict]:
 
 def tenant_usage_report(tenant_id, days: int = 30) -> dict:
     """테넌트의 토큰 사용량·비용(기간·call_type별·일별). 사용량 화면 API와 MCP `get_usage`가 같이 쓴다."""
-    qs = TokenUsage.objects.filter(tenant_id=tenant_id, date__gte=_since(days))
+    kit_tenant = find_tenant(tenant_id)
+    qs = _buckets(days).filter(tenant=kit_tenant) if kit_tenant else KitBucket._base_manager.none()
     by_call = list(qs.values("call_type").annotate(
-        input_tokens=Sum("input_tokens"), output_tokens=Sum("output_tokens"),
-        total_tokens=Sum("total_tokens"), request_count=Sum("request_count"),
+        total_tokens=Sum(_TOKENS), request_count=Sum("requests"),
+        input=Sum("input_tokens"), output=Sum("output_tokens"),
     ).order_by("call_type"))
+    for b in by_call:
+        b["input_tokens"], b["output_tokens"] = b.pop("input"), b.pop("output")
     costs = _cost_and_unpriced(qs, "call_type")
     for b in by_call:
         b.update(costs.get(b["call_type"], _NONE))
@@ -135,20 +148,24 @@ def operator_usage(request, days: int = 30):
     from apps.tenants.try_tenant import HIDDEN_KINDS
 
     # 체험·도서관 테넌트(#134)의 사용량은 운영 집계에서 뺀다(Try Session 비용은 다음 층이 따로 센다).
-    hidden = Tenant.objects.filter(kind__in=HIDDEN_KINDS).values("id")
-    qs = TokenUsage.objects.filter(date__gte=_since(days)).exclude(tenant_id__in=hidden)
-    rows = list(qs.values("tenant_id").annotate(
-        total_tokens=Sum("total_tokens"), request_count=Sum("request_count"),
+    hidden = [tenant_slug(i) for i in Tenant.objects.filter(kind__in=HIDDEN_KINDS).values_list("id", flat=True)]
+    # 접두 필터가 체험 전체의 비용 한도용 공용 문맥(flow-try)도 뺀다 — 같은 호출이 두 번 잡히지 않게.
+    qs = _buckets(days).filter(tenant__slug__startswith=TENANT_PREFIX).exclude(tenant__slug__in=hidden)
+    rows = list(qs.values("tenant__slug").annotate(
+        total_tokens=Sum(_TOKENS), request_count=Sum("requests"),
     ).order_by("-total_tokens"))
-    costs = _cost_and_unpriced(qs, "tenant_id")
+    costs = _cost_and_unpriced(qs, "tenant__slug")
     names = {str(t.id): t.name for t in Tenant.objects.all()}
-    by_tenant = [{
-        "tenant_id": str(r["tenant_id"]),
-        "tenant_name": names.get(str(r["tenant_id"]), "(unknown)"),
-        "total_tokens": r["total_tokens"] or 0,
-        "request_count": r["request_count"] or 0,
-        **costs.get(r["tenant_id"], _NONE),
-    } for r in rows]
+    by_tenant = []
+    for r in rows:
+        tenant_id = str(flow_tenant_id(r["tenant__slug"]))
+        by_tenant.append({
+            "tenant_id": tenant_id,
+            "tenant_name": names.get(tenant_id, "(unknown)"),
+            "total_tokens": r["total_tokens"] or 0,
+            "request_count": r["request_count"] or 0,
+            **costs.get(r["tenant__slug"], _NONE),
+        })
     return {
         "total_tokens": sum(r["total_tokens"] for r in by_tenant),
         **_cost_and_unpriced(qs).get(None, _NONE),

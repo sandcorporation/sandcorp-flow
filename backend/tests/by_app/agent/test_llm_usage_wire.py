@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from asgiref.sync import sync_to_async
 from tests.utils import capture_ai_publishes
+from tests.usage_rows import buckets
 
 adb = sync_to_async
 
@@ -25,6 +26,7 @@ PROMPT_TOKENS = 1000
 COMPLETION_TOKENS = 200
 EMBED_TOKENS = 3  # 대역 임베딩 응답의 usage
 GPT_4O_MINI_COST = Decimal("0.00027")  # 1000*0.15/1M + 200*0.60/1M
+EMBED_COST = Decimal("0.000001")  # 질의 임베딩 3 토큰 — 6자리 올림(kit_usage)
 
 
 def _answer_for(body: dict) -> str:
@@ -179,7 +181,6 @@ def _session(tenant):
 async def _assert_widget_turn_counts_tokens(tenant) -> None:
     from apps.flows.chat_turn import run_chat_turn_async
     from apps.flows.models import DecisionTrace
-    from apps.usage.models import TokenUsage
 
     session = await adb(_session)(tenant)
     await run_chat_turn_async(session, "배송은 얼마나 걸려요?")
@@ -192,15 +193,15 @@ async def _assert_widget_turn_counts_tokens(tenant) -> None:
     assert Decimal(answer["cost_usd"]) == GPT_4O_MINI_COST
     search = next(e for e in row.entries if e["kind"] == "knowledge_search")
     assert (search["input_tokens"], search["output_tokens"]) == (EMBED_TOKENS, 0)  # 질의 임베딩도 노드 기록에 남는다
-    assert row.input_tokens == PROMPT_TOKENS + EMBED_TOKENS and row.cost_usd == GPT_4O_MINI_COST
-    buckets = await adb(list)(TokenUsage.objects.filter(tenant_id=tenant.id, call_type="chat"))
-    assert [(b.input_tokens, b.output_tokens, b.cost_usd) for b in buckets] == [
+    assert row.input_tokens == PROMPT_TOKENS + EMBED_TOKENS and row.cost_usd == GPT_4O_MINI_COST + EMBED_COST
+    rows = await adb(list)(buckets(tenant.id).filter(call_type="chat"))
+    assert [(b.input_tokens, b.output_tokens, b.cost_usd) for b in rows] == [
         (PROMPT_TOKENS, COMPLETION_TOKENS, GPT_4O_MINI_COST)]
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_platform_key_widget_turn_counts_tokens_and_cost(platform_tenant):
-    """플랫폼 키 체험 테넌트의 위젯 한 턴: 판단 기록 노드 calls·토큰·비용과 token_usage chat 롤업이 채워진다."""
+    """플랫폼 키 체험 테넌트의 위젯 한 턴: 판단 기록 노드 calls·토큰·비용과 kit_usage chat 롤업이 채워진다."""
     await _assert_widget_turn_counts_tokens(platform_tenant)
 
 
@@ -226,7 +227,7 @@ async def test_platform_key_test_turn_counts_tokens_and_cost(platform_tenant):
     answer = next(t for t in result.trace if t["kind"] == "ai_answer")
     assert answer["input_tokens"] == PROMPT_TOKENS and answer["cost_usd"] == str(GPT_4O_MINI_COST)
     row = await adb(DecisionTrace.objects.get)(session_id=result.session_id)
-    assert row.is_test is True and row.cost_usd == GPT_4O_MINI_COST
+    assert row.is_test is True and row.cost_usd == GPT_4O_MINI_COST + EMBED_COST
 
 
 @pytest.fixture
@@ -239,12 +240,11 @@ def wired_tenant(request):
 @pytest.mark.parametrize("streaming", [True, False], ids=["stream", "oneshot"])
 @pytest.mark.parametrize("wired_tenant", ["platform", "byok"], indirect=True)
 async def test_llm_boundary_reports_usage(wired_tenant, real_llm_boundary, streaming):
-    """LLM 경계 단위: 플랫폼 키·BYOK × 스트리밍·비스트리밍 모두 token_usage 행이 생긴다."""
+    """LLM 경계 단위: 플랫폼 키·BYOK × 스트리밍·비스트리밍 모두 kit_usage 행이 생긴다."""
     from apps.agent.nodes import PlainResponse
     from apps.agent.providers import chat_provider
     from apps.tenants.models import TenantConfig
     from apps.usage.context import set_usage_context
-    from apps.usage.models import TokenUsage
 
     tenant, boundary = wired_tenant, real_llm_boundary
     config = await adb(TenantConfig.objects.get)(tenant=tenant)
@@ -260,17 +260,16 @@ async def test_llm_boundary_reports_usage(wired_tenant, real_llm_boundary, strea
         result = await boundary.acomplete_structured(provider, messages, PlainResponse)
         assert result.response
 
-    bucket = await adb(TokenUsage.objects.get)(tenant_id=tenant.id, call_type="chat")
+    bucket = await adb(buckets(tenant.id).get)(call_type="chat")
     assert (bucket.input_tokens, bucket.output_tokens) == (PROMPT_TOKENS, COMPLETION_TOKENS)
     assert bucket.cost_usd == GPT_4O_MINI_COST
 
 
 @pytest.mark.django_db(transaction=True)
 async def test_classify_node_turn_counts_tokens_and_cost_through_the_real_boundary(platform_tenant):
-    """AI 분류 노드도 실제 LLM 경계를 거쳐 노드 토큰·비용과 token_usage 롤업이 잡힌다(#86 교훈)."""
+    """AI 분류 노드도 실제 LLM 경계를 거쳐 노드 토큰·비용과 kit_usage 롤업이 잡힌다(#86 교훈)."""
     from apps.chat.models import ChatSession
     from apps.flows.executor import run_flow_turn_async
-    from apps.usage.models import TokenUsage
 
     def node(i, kind, n, config=None):
         return {"id": i, "kind": kind, "code": f"N-{n:02d}", "name": i, "position": {"x": 0, "y": 0},
@@ -286,8 +285,8 @@ async def test_classify_node_turn_counts_tokens_and_cost_through_the_real_bounda
     assert entry["input_tokens"] == PROMPT_TOKENS and entry["output_tokens"] == COMPLETION_TOKENS
     assert Decimal(entry["cost_usd"]) == GPT_4O_MINI_COST
     assert entry["record"]["output"]["label"] == "refund"
-    buckets = await adb(list)(TokenUsage.objects.filter(tenant_id=platform_tenant.id))
-    assert sum(b.input_tokens for b in buckets) == PROMPT_TOKENS
+    rows = await adb(list)(buckets(platform_tenant.id))
+    assert sum(b.input_tokens for b in rows) == PROMPT_TOKENS
 
 
 @pytest.mark.django_db(transaction=True)
@@ -298,7 +297,6 @@ def test_embedding_call_inside_a_node_is_reported_to_the_node_and_rollup_once(op
 
     from apps.rag.ingesters import get_embeddings
     from apps.usage.context import collect_calls, set_usage_context
-    from apps.usage.models import TokenUsage
     from apps.usage.pricing import cost_usd
 
     tenant_id = uuid.uuid4()
@@ -310,7 +308,7 @@ def test_embedding_call_inside_a_node_is_reported_to_the_node_and_rollup_once(op
 
     assert [(c.model, c.input_tokens, c.output_tokens) for c in calls] == [("text-embedding-3-small", 3, 0)]
     assert cost_usd(calls[0].model, 3, 0) is not None
-    rows = list(TokenUsage.objects.filter(tenant_id=tenant_id))
+    rows = list(buckets(tenant_id))
     assert [(r.call_type, r.total_tokens, r.request_count) for r in rows] == [("embedding", 3, 1)]
 
 
@@ -318,7 +316,6 @@ async def _fallback_turn_counts(tenant, monkeypatch) -> tuple[int, int, int, lis
     """근거가 모자란 위젯 한 턴을 돌려 (Provider 챗 요청 수, ai_answer calls 수, chat 롤업 request_count, 흘린 토큰)을 센다."""
     from apps.flows.chat_turn import run_chat_turn_async
     from apps.flows.models import DecisionTrace
-    from apps.usage.models import TokenUsage
 
     tokens: list[str] = []
 
@@ -329,9 +326,9 @@ async def _fallback_turn_counts(tenant, monkeypatch) -> tuple[int, int, int, lis
 
     row = await adb(DecisionTrace.objects.get)(session=session)
     answer = next(e for e in row.entries if e["kind"] == "ai_answer")
-    buckets = await adb(list)(TokenUsage.objects.filter(tenant_id=tenant.id, call_type="chat"))
+    rows = await adb(list)(buckets(tenant.id).filter(call_type="chat"))
     chat_calls = [c for c in answer["calls"] if c["model"].startswith("gpt-4o-mini")]  # 원문 폴백의 질의 임베딩은 뺀다
-    return len(_OpenAIStub.bodies), len(chat_calls), sum(b.request_count for b in buckets), tokens
+    return len(_OpenAIStub.bodies), len(chat_calls), sum(b.request_count for b in rows), tokens
 
 
 @pytest.mark.django_db(transaction=True)

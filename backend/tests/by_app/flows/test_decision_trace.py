@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 from asgiref.sync import sync_to_async
+from tests.usage_rows import buckets
 
 adb = sync_to_async
 
@@ -113,7 +114,6 @@ async def test_unknown_model_leaves_cost_null_but_keeps_tokens(tenant_with_key, 
 @pytest.mark.django_db(transaction=True)
 async def test_token_usage_rollup_gets_cost_column(tenant_with_key, fake_chat_llm):
     from apps.flows.chat_turn import run_chat_turn_async
-    from apps.usage.models import TokenUsage
 
     tenant, _ = tenant_with_key
     fake_chat_llm.usage = ("gpt-4o-mini", 1000, 200)
@@ -121,7 +121,7 @@ async def test_token_usage_rollup_gets_cost_column(tenant_with_key, fake_chat_ll
 
     await run_chat_turn_async(session, "안녕")
 
-    bucket = await adb(TokenUsage.objects.get)(tenant_id=tenant.id, call_type="chat", model="gpt-4o-mini")
+    bucket = await adb(buckets(tenant.id).get)(call_type="chat", model="gpt-4o-mini")
     assert bucket.input_tokens == 1000 and bucket.cost_usd == Decimal("0.00027")
 
 

@@ -61,7 +61,7 @@ def module_mailers():
 
 def test_kit_apps_ready(module_mailers) -> None:
     labels = {config.label for config in apps.get_app_configs()}
-    assert {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp"} <= labels
+    assert {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp", "kit_usage"} <= labels
 
     found = run_checks()
 
@@ -87,7 +87,7 @@ def test_mail_guard_configured(module_mailers) -> None:
 def test_kit_apps_migrate() -> None:
     executor = MigrationExecutor(connection)
     targets = [key for key in executor.loader.graph.leaf_nodes() if key[0].startswith("kit_")]
-    assert {app for app, _ in targets} >= {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp"}
+    assert {app for app, _ in targets} >= {"kit_core", "kit_audit", "kit_perm", "kit_auth", "kit_mcp", "kit_usage"}
     assert executor.migration_plan(targets) == []  # 전부 적용됨
 
     call_command("makemigrations", "--check", "--dry-run", verbosity=0)  # 모델과 마이그레이션이 같다
@@ -102,7 +102,7 @@ def test_trusted_issuer_config_reads() -> None:
     assert issuer.jwks_uri == settings.AUTH_JWKS_URL
     assert issuer.audience == settings.AUTH_MCP_RESOURCE
     assert issuer.algorithms == ("EdDSA",)
-    assert issuer.typ == "jwt"
+    assert issuer.typ == ("jwt",)
 
 
 def test_mcp_resource_config_reads() -> None:

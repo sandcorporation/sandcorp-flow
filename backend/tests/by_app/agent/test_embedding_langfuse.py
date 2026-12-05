@@ -1,11 +1,12 @@
 """임베딩→Langfuse 계측 (PRD-embedding-langfuse-observability, issue 203).
 
 임베딩 호출마다 Langfuse generation을 발행한다(LLM과 대칭). Langfuse는 비결정 외부 경계라 Fake
-client로 교체해 발행 payload를 검증한다(CLAUDE.md). TokenUsage(DB)는 실제로 검증한다.
+client로 교체해 발행 payload를 검증한다(CLAUDE.md). 사용량 버킷(DB)은 실제로 검증한다.
 """
 import pytest
 
 from tests.provider_http_fake import patch_provider_http
+from tests.usage_rows import buckets
 
 
 class _FakeGenCtx:
@@ -98,11 +99,10 @@ def test_input_masked_when_capture_content_off(monkeypatch):
 
 @pytest.mark.django_db
 def test_get_embeddings_emits_both_sinks(monkeypatch, tenant_with_key):
-    """get_embeddings 1회 → TokenUsage 1행 + Langfuse generation 1개(이중 sink)."""
+    """get_embeddings 1회 → 사용량 버킷 1행 + Langfuse generation 1개(이중 sink)."""
     import httpx
     from apps.usage import langfuse_client
     from apps.usage.context import set_usage_context
-    from apps.usage.models import TokenUsage
     from apps.rag.ingesters import get_embeddings
 
     tenant, _ = tenant_with_key
@@ -121,7 +121,7 @@ def test_get_embeddings_emits_both_sinks(monkeypatch, tenant_with_key):
     set_usage_context(str(tenant.id), "chat")
     get_embeddings(["테스트 문장"])  # provider=None → 플랫폼 기본(httpx mock으로 결정적)
 
-    assert TokenUsage.objects.filter(tenant_id=tenant.id, call_type="embedding").count() == 1
+    assert buckets(tenant.id).filter(call_type="embedding").count() == 1
     assert len(fake.generations) == 1
     assert fake.generations[0]["usage_details"] == {"input": 5}
 
@@ -140,10 +140,9 @@ class _ProbeResp:
 
 @pytest.mark.django_db
 def test_validate_embed_probe_records_both_sinks(monkeypatch, tenant_with_key):
-    """validate_provider("embed", tenant_id=...) → 검증 임베딩이 TokenUsage + Langfuse에 기록된다."""
+    """validate_provider("embed", tenant_id=...) → 검증 임베딩이 사용량 버킷 + Langfuse에 기록된다."""
     from apps.agent import provider_models
     from apps.usage import langfuse_client
-    from apps.usage.models import TokenUsage
 
     tenant, _ = tenant_with_key
     patch_provider_http(monkeypatch, post=lambda *a, **k: _ProbeResp())
@@ -153,7 +152,7 @@ def test_validate_embed_probe_records_both_sinks(monkeypatch, tenant_with_key):
     provider_models.validate_provider(
         "embed", "openai", "https://x/v1", "sk", "text-embedding-3-small", tenant_id=str(tenant.id))
 
-    assert TokenUsage.objects.filter(tenant_id=tenant.id, call_type="embedding").count() == 1
+    assert buckets(tenant.id).filter(call_type="embedding").count() == 1
     assert len(fake.generations) == 1
 
 

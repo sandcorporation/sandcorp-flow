@@ -6,13 +6,13 @@
   둔다(``TrySession.token_hash``). 쿠키 → 세션 → 체험 테넌트가 정해지고, 나머지 범위 검사는 테넌트 단위 기존 것이 한다.
 - **IP당 하루 세션 수**: ``admit_ip`` — ``INSERT … ON CONFLICT DO UPDATE … WHERE count < 한도 RETURNING``. 한 문장이라
   동시 요청이 몰려도 한도를 넘지 않는다. IP는 ``SECRET_KEY`` HMAC으로만 둔다.
-- **전체 하루 비용**: ``TrySpendDay``(하루 한 행). 시험 대화 전에 ``budget_open``(누적 < 상한)을 보고, 턴 뒤
-  ``add_spend``로 그 턴의 판단 기록 비용을 원자적으로 더한다 — 그래서 상한은 **진행 중인 턴들만큼 넘을 수 있다**
-  (보통 한 턴). 체험 테넌트 정리(TokenUsage 삭제)와 무관하게 남는다.
+- **전체 하루 비용**: kit_usage 규칙 ``try.daily_cost``(#714). 시험 대화 전에 ``budget_open``(누적 < 상한)을 보고,
+  턴 뒤 ``record_turn_spend``로 그 턴의 호출을 센다 — 그래서 상한은 **진행 중인 턴들만큼 넘을 수 있다**
+  (보통 한 턴). 체험 공용 키트 테넌트에 세므로 체험 테넌트 정리와 무관하게 남는다.
 - **세션당 턴**: 체험 테넌트의 ``trial_turns_remaining``을 ``TRY_SESSION_TURNS``(20)로 두고 기존 ``trial.admit_turn``을
   그대로 탄다(dev 폴백 ``PLATFORM_DEFAULT_PROVIDERS_ENABLED``이면 세지 않는다 — 운영은 꺼져 있다).
 
-날짜는 ``TRY_QUOTA_TIMEZONE``(기본 Asia/Seoul)의 하루다.
+IP당 세션 수의 날짜는 ``TRY_QUOTA_TIMEZONE``(기본 Asia/Seoul), 비용의 날짜는 ``USAGE["TZ"]``(Asia/Seoul)의 하루다.
 """
 from __future__ import annotations
 
@@ -28,12 +28,17 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
+from sandcorp_kit.usage import service
+from sandcorp_kit.usage.errors import UsageLimitExceeded
+from sandcorp_kit.usage.values import Amounts, Usage
 
 from apps.core.retry import format_wait_approx
 from apps.flows import services
 from apps.flows.schema import JSON
 from apps.flows.services import DraftResult, FlowServiceError
-from apps.tenants.models import Tenant, TryIpDay, TrySession, TrySpendDay
+from apps.tenants.models import Tenant, TryIpDay, TrySession
+from apps.usage.kit import in_try_pool
+from apps.usage.pricing import canonical_model
 
 COOKIE_NAME = "sf_try"
 COOKIE_PATH = "/api/try/"
@@ -161,53 +166,31 @@ def resolve(raw: str | None, *, now: dt.datetime | None = None) -> TrySession:
 
 # ── 전체 하루 비용 ───────────────────────────────────────────────────────────
 
-def spent_today(*, now: dt.datetime | None = None) -> Decimal:
-    row = TrySpendDay.objects.filter(day=quota_day(now)).values_list("cost_usd", flat=True).first()
-    return Decimal(row or 0)
+BUDGET_CALL_TYPE = "try_turn"  # USAGE["RULES"] 의 try.daily_cost 가 세는 call_type
+_ONE_MICRO_USD = Decimal("0.000001")
 
 
 def budget_open(*, now: dt.datetime | None = None) -> bool:
-    """오늘 누적이 상한 미만이면 True(이 턴을 들인다)."""
-    return spent_today(now=now) < Decimal(settings.TRY_DAILY_BUDGET_USD)
+    """오늘 체험 누적이 상한(``try.daily_cost``) 미만이면 True(이 턴을 들인다)."""
+    with in_try_pool() as who:
+        try:  # 가장 작은 금액 하나가 더 들어갈 자리가 있는가 = 누적 < 상한
+            service.check(who, call_type=BUDGET_CALL_TYPE, amounts=Amounts(cost_usd=_ONE_MICRO_USD), at=now or timezone.now())
+        except UsageLimitExceeded:
+            return False
+    return True
 
 
-def add_spend(amount: Decimal, *, now: dt.datetime | None = None) -> None:
-    """오늘 누적에 원자적으로 더한다(동시 호출에도 손실 없음)."""
-    if amount <= 0:
-        return
-    table = TrySpendDay._meta.db_table
-    with connection.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {table} (day, cost_usd) VALUES (%s, %s)
-            ON CONFLICT (day) DO UPDATE SET cost_usd = {table}.cost_usd + EXCLUDED.cost_usd
-            """,
-            [quota_day(now), amount],
-        )
-
-
-def turn_cost(trace: Sequence[Mapping[str, object]]) -> Decimal:
-    """한 턴의 판단 기록 비용(``TestTurnResult.trace`` 항목). 단가를 아는 호출은 기록된 비용, 모르는 모델의 호출은
-    ``PLATFORM_LLM_MODEL`` 단가로 센다(체험은 그 모델로만 돈다)."""
-    from apps.usage.pricing import cost_usd
-
-    total = Decimal(0)
-    for entry in trace:
-        calls = entry.get("calls")
-        if isinstance(calls, list) and calls:
-            for call in calls:
-                total += _call_cost(call.get("cost_usd"), _int(call.get("input_tokens")), _int(call.get("output_tokens")), cost_usd)
-            continue
-        total += _call_cost(entry.get("cost_usd"), _int(entry.get("input_tokens")), _int(entry.get("output_tokens")), cost_usd)
-    return total
-
-
-def _call_cost(cost: object, tokens_in: int, tokens_out: int, price) -> Decimal:
-    if isinstance(cost, str):
-        return Decimal(cost)
-    if tokens_in or tokens_out:
-        return price(settings.PLATFORM_LLM_MODEL, tokens_in, tokens_out) or Decimal(0)
-    return Decimal(0)
+def record_turn_spend(trace: Sequence[Mapping[str, object]], *, now: dt.datetime | None = None) -> None:
+    """한 턴의 판단 기록(``TestTurnResult.trace``)에 있는 LLM 호출을 체험 공용 문맥에 센다. 단가를 모르는 모델의
+    호출은 ``PLATFORM_LLM_MODEL`` 로 센다(체험은 그 모델로만 돈다)."""
+    with in_try_pool() as who:
+        for entry in trace:
+            calls = entry.get("calls")
+            for call in calls if isinstance(calls, list) and calls else [entry]:
+                usage = Usage(_int(call.get("input_tokens")), _int(call.get("output_tokens")))
+                if usage.tokens:
+                    model = canonical_model(str(call.get("model") or "")) or settings.PLATFORM_LLM_MODEL
+                    service.record(who, call_type=BUDGET_CALL_TYPE, model=model, usage=usage, at=now or timezone.now())
 
 
 def _int(value: object) -> int:

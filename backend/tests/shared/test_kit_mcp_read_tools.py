@@ -9,7 +9,6 @@ import json
 import re
 import secrets as pysecrets
 import uuid
-from datetime import date
 
 import pytest
 
@@ -23,7 +22,7 @@ from apps.rag.models import Document
 from apps.tenants import tenant_secrets
 from apps.tenants.members import create_invite
 from apps.tenants.models import Membership, Tenant
-from apps.usage.models import TokenUsage
+from apps.usage.recording import record_usage
 from authkit_fakes import Signer
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
     error_code,
@@ -98,9 +97,7 @@ class World:
             tenant_id=tenant.id, session=self.session, entries=[{"node_id": "answer", "kind": "ai_answer"}], input_tokens=3
         )
         VisitorMemory.objects.create(tenant_id=tenant.id, visitor_id="alice", key="이름", value="앨리스")
-        TokenUsage.objects.create(
-            tenant_id=tenant.id, call_type="chat", model="gpt-x", date=date.today(), input_tokens=10, output_tokens=5, total_tokens=15, request_count=1
-        )
+        record_usage(tenant.id, "chat", "gpt-x", input_tokens=10, output_tokens=5)
         McpAuditEvent.objects.create(tenant=tenant, tool="create_flow", token_sub="x", client_id="c", jti="j", result_code="ok")
 
         other = make_tenant("other")

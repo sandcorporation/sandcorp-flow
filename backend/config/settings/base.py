@@ -90,11 +90,6 @@ USE_TZ = True
 # Redis
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
-# Chat 레이트리밋 (공개 /chatbot/{slug}/ 남용·비용 고갈 가드)
-CHAT_RATE_LIMIT_PER_VISITOR = int(os.environ.get("CHAT_RATE_LIMIT_PER_VISITOR", "20"))
-CHAT_RATE_LIMIT_PER_TENANT = int(os.environ.get("CHAT_RATE_LIMIT_PER_TENANT", "300"))
-# (조직, 클라이언트 IP)당 분당 메시지 수 — visitor_id 를 바꿔 가며 보내는 폭주를 막는다(#696). 사무실 한 IP 의 여러 방문자도 넉넉하게.
-CHAT_RATE_LIMIT_PER_IP = int(os.environ.get("CHAT_RATE_LIMIT_PER_IP", "60"))
 # 공개 흐름 보기(#39, 익명 읽기 전용 GET) — IP당 분당 요청 수. 응답은 60초 캐시되므로 사람이 보는 데는 넉넉하다.
 PUBLIC_FLOW_RATE_LIMIT_PER_MINUTE = int(os.environ.get("PUBLIC_FLOW_RATE_LIMIT_PER_MINUTE", "60"))
 
@@ -146,7 +141,6 @@ TRY_TENANT_TTL_HOURS = int(os.environ.get("TRY_TENANT_TTL_HOURS", "24"))
 # Try Session 공개 API 한도(#135, ADR-0030). 날짜는 TRY_QUOTA_TIMEZONE(기본 Asia/Seoul) 기준 하루.
 TRY_SESSION_TURNS = int(os.environ.get("TRY_SESSION_TURNS", "20"))  # 세션(체험 테넌트)당 시험 대화 턴
 TRY_SESSIONS_PER_IP_PER_DAY = int(os.environ.get("TRY_SESSIONS_PER_IP_PER_DAY", "3"))
-TRY_DAILY_BUDGET_USD = Decimal(os.environ.get("TRY_DAILY_BUDGET_USD", "5"))  # 체험 전체 하루 비용 상한
 TRY_QUOTA_TIMEZONE = os.environ.get("TRY_QUOTA_TIMEZONE", "Asia/Seoul")
 # 쿠키로 쓰는 요청(POST·PUT·PATCH)의 Origin 허용 목록(쉼표). 비어 있어도 같은 호스트 Origin은 허용한다.
 TRY_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("TRY_ALLOWED_ORIGINS", "").split(",") if o.strip()]
@@ -203,9 +197,10 @@ AUTH_WEBHOOK_SECRET = os.environ.get("AUTH_WEBHOOK_SECRET", "")
 
 # ── sandcorp-kit(#428) ──────────────────────────────────────────────────────────
 # 단계 A: 키트는 MCP Bearer 검증기와 Origin 허용 목록만 쓴다. 사람 로그인·세션·refresh·쿠키는 그대로(IdP + sandcorp-authkit).
-# 키트 앱은 flow 표를 건드리지 않는다 — Tenant·Membership·FederatedSubject 투영 없음. kit_mcp 는 MCP 엔진(단계 B, F05)이 쓴다.
+# 키트 앱은 flow 표를 건드리지 않는다 — Membership·FederatedSubject 투영 없음. kit_mcp 는 MCP 엔진(단계 B, F05)이 쓴다.
+# kit_usage(#714)는 사용량·한도의 정본이다. 행이 붙는 키트 Tenant 는 apps/usage/kit.py 가 처음 셀 때 만든다.
 # kit_auth 가 kit_perm 모델을 import 하므로 perm 도 켠다(PERM 설정은 두지 않는다 — 키트 역할을 쓰지 않는다).
-INSTALLED_APPS += ["sandcorp_kit.core", "sandcorp_kit.audit", "sandcorp_kit.perm", "sandcorp_kit.auth", "sandcorp_kit.mcp"]
+INSTALLED_APPS += ["sandcorp_kit.core", "sandcorp_kit.audit", "sandcorp_kit.perm", "sandcorp_kit.auth", "sandcorp_kit.mcp", "sandcorp_kit.usage"]
 
 
 def env_list(name: str, default: list[str]) -> list[str]:
@@ -230,7 +225,37 @@ MAILERS = {"default": {"BACKEND": "sandcorp_kit.core.mail.GuardedBackend"}}
 
 from apps.mcp.server_info import INSTRUCTIONS as _MCP_INSTRUCTIONS, SERVER_INFO as _MCP_SERVER_INFO  # noqa: E402
 
+# ── 사용량·한도(kit_usage, #714) ──────────────────────────────────────────────
+# 분 창 요청 수 규칙은 redis 로 센다(REQUESTS_BACKEND=cache).
+KIT_STATE_BACKENDS = {"cache": "redis"}
+KIT_STATE_REDIS_URL = REDIS_URL
+
+
+def _chat_per_minute(key: str, env: str, default: str, scope: str) -> dict:
+    return {
+        "key": key, "limit": int(os.environ.get(env, default)), "scope": scope,
+        "window": "minute", "entry": "http", "call_types": ["chat_message"],
+    }
+
+
+USAGE_RULES = [
+    # 공개 챗 메시지(/chatbot/{slug}/ 남용·비용 고갈 가드) — 방문자·조직·(조직, IP)당 분당 수.
+    _chat_per_minute("chat.visitor", "CHAT_RATE_LIMIT_PER_VISITOR", "20", "key:visitor"),
+    _chat_per_minute("chat.tenant", "CHAT_RATE_LIMIT_PER_TENANT", "300", "tenant"),
+    # visitor_id 를 바꿔 가며 보내는 폭주를 막는다(#696). 사무실 한 IP 의 여러 방문자도 넉넉하게.
+    _chat_per_minute("chat.ip", "CHAT_RATE_LIMIT_PER_IP", "60", "key:ip"),
+    # 체험 전체의 하루 비용 상한(ADR-0030). limit 단위는 마이크로달러.
+    {
+        "key": "try.daily_cost", "measure": "cost_usd", "window": "day", "call_types": ["try_turn"],
+        "limit": int(Decimal(os.environ.get("TRY_DAILY_BUDGET_USD", "5")) * 1_000_000),
+    },
+]
+
+from apps.usage.price_table import load_prices  # noqa: E402
+
 SANDCORP_KIT = {
+    # 사용량의 하루는 한국의 하루다(#596). 돈은 USD 로 저장한다.
+    "USAGE": {"TZ": "Asia/Seoul", "PRICES": load_prices(), "REQUESTS_BACKEND": "cache", "RULES": USAGE_RULES},
     "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",  # Django 기본값 그대로
     "TENANCY": "multi",  # 키트 TenantMiddleware 는 넣지 않으므로 키트 테넌트 문맥은 늘 없다
     "AUDIT": {"IP_STORAGE": "truncate"},  # 보안 기록의 IP 는 IPv4 /24·IPv6 /48 로 줄여 남긴다

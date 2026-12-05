@@ -446,11 +446,11 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | `TRY_TENANT_TTL_HOURS` | `24` | Try Session 체험 테넌트의 수명(ADR-0030). 첫 쓰기(세션 생성)부터 잰다(ADR-0032). 지나면 `prune_try_tenants`가 테넌트째 지운다. |
     | `TRY_SESSION_TURNS` | `20` | Try Session(체험 테넌트)당 시험 대화 턴(#135). 체험 테넌트의 `trial_turns_remaining`으로 두고 `admit_turn`이 깎는다(dev 폴백 켜짐이면 세지 않음). |
     | `TRY_SESSIONS_PER_IP_PER_DAY` | `3` | IP당 하루 체험 세션 수(첫 쓰기 때 센다, ADR-0032 — 진입·새로고침은 안 센다). IP는 `TRUSTED_PROXY_COUNT` 규칙(XFF 끝에서 N번째)으로 정하고 HMAC으로만 저장. |
-    | `TRY_DAILY_BUDGET_USD` | `5` | 체험 전체 하루 비용 상한(판단 기록 비용 합). 누적이 상한 미만일 때만 시험 대화를 들이고 턴 뒤 더한다 — 진행 중인 턴들만큼(보통 한 턴) 넘을 수 있다. 넘으면 LLM 없이 `try_daily_budget`(「내일 다시」). |
+    | `TRY_DAILY_BUDGET_USD` | `5` | 체험 전체 하루 비용 상한(판단 기록 호출의 비용, 사용량 규칙 `try.daily_cost`). 누적이 상한 미만일 때만 시험 대화를 들이고 턴 뒤 더한다 — 진행 중인 턴들만큼(보통 한 턴) 넘을 수 있다. 넘으면 LLM 없이 `try_daily_budget`(「내일 다시」). |
     | `PRICE_ALERT_WEBHOOK_URL` | (빈 값) | 모델 단가 일일 대조(#236)가 문제를 찾았을 때만 보내는 웹훅 주소. 비면 stdout·로그·종료 코드만. 전송 실패는 로그만 남기고 종료 코드는 대조 결과를 따른다. |
     | `PRICE_ALERT_WEBHOOK_TYPE` | `generic` | 위 웹훅 종류: `discord`(`content`)·`slack`(`text`)·`generic`(`summary`·`problems`·`checked_at` JSON). |
     | `PRICE_CHECK_RECENT_DAYS` / `PRICE_CHECK_TOLERANCE` | `7` / `0.01` | (선택) 「표에 없는 모델」을 보는 최근 일수 / 표와 LiteLLM의 단가 차이 허용 비율(큰 쪽 기준 1%). |
-    - **단가 대조 알림을 받으면(#236)**: 명령은 표를 고치지 않는다. 사람이 공식 가격 페이지(OpenAI·Anthropic)를 확인하고 `backend/apps/usage/model_prices.toml`을 고쳐(기준일 갱신) 배포한다. LiteLLM이 틀렸을 수도 있다. `대조 실패`(종료 2)는 LiteLLM 파일을 못 받았거나 형식이 바뀐 것이라 명령(`price_check.py`)을 손본다. 표에 모델을 더한 배포 뒤에는 `reprice_usage`(옵션 없이 dry-run → 확인 → `--apply`)를 한 번 돈다 — 모르는 모델일 때 쌓인 `unpriced_requests` 행(「일부 미포함」)을 지금 단가로 다시 계산하고 플래그를 0으로 만든다(#244). 단가 값을 고쳐 옛 행까지 새 단가로 맞추고 싶을 때만 `--fix-mismatch`(작게 기록된 행만 고치고, 단가가 내려간 경우는 고치지 않는다).
+    - **단가 대조 알림을 받으면(#236)**: 명령은 표를 고치지 않는다. 사람이 공식 가격 페이지(OpenAI·Anthropic)를 확인하고 `backend/apps/usage/model_prices.toml`을 고쳐(기준일 갱신) 배포한다. LiteLLM이 틀렸을 수도 있다. `대조 실패`(종료 2)는 LiteLLM 파일을 못 받았거나 형식이 바뀐 것이라 명령(`price_check.py`)을 손본다. 표에 모델을 더한 배포 전에 「일부 미포함」으로 쌓인 버킷은 `manage.py kit_usage recompute --tenant t-<테넌트 uuid hex>`로 지금 단가로 다시 계산한다(#714 에서 옮겨 온 버킷은 제외).
     | `TRY_QUOTA_TIMEZONE` | `Asia/Seoul` | 위 「하루」의 날짜 기준. |
     | `TRY_ALLOWED_ORIGINS` | (빈 값) | `/api/try` 쓰기 요청(POST·PUT·PATCH)에 허용할 Origin(쉼표). 비어 있어도 API와 같은 호스트의 Origin은 허용 — `/try` 화면을 다른 도메인(예: sandcorp.co.kr)에서 띄울 때만 넣는다. |
     | `PLATFORM_OPENAI_BASE_URL` | `https://api.openai.com/v1` | 바꿀 일 없음(시험·프록시용). |
@@ -478,7 +478,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     3. **공개 API 확인(#135)**: `curl -s https://flow.sandcorp.co.kr/api/try/templates/`가 예제 셋을 돌려주고,
        `curl -si -X POST https://flow.sandcorp.co.kr/api/try/sessions/ -H 'Content-Type: application/json' -d '{"template":"shop_support"}'`
        (Origin 없음)가 403 `try_bad_origin`인지 본다. 본문에 `graph`(선택, 지역 편집 그래프)를 실어도 같다. 브라우저에서 같은 호스트로 만든 세션은 `Set-Cookie: sf_try=…; HttpOnly; Secure; SameSite=Strict; Path=/api/try/`.
-       하루 비용 누적은 `try_spend_days` 표(정리에 지워지지 않음), IP 하루 세션 수는 `try_ip_days`(이틀 지난 행은 정리 때 삭제).
+       하루 비용 누적은 `kit_usage` 공용 테넌트 `flow-try`의 일 버킷(정리에 지워지지 않음, #714), IP 하루 세션 수는 `try_ip_days`(이틀 지난 행은 정리 때 삭제).
     4. **확인 기록**: 2026-10-25 build 52·53(3e8bff5·c3cf15f) — 0012·0013 적용, seed_try_library 문서 9건·도서관 숨김 확인, prune 수동 1회 0건, 공개 API templates 200·Origin 없음 403 try_bad_origin·세션 201+Set-Cookie(HttpOnly·Secure·SameSite=Strict·Path=/api/try/)·deploy 403 try_restricted·시험 대화 SSE 정상·turns 20→19.
 
 13. [x] **Sandcorp 공개 위젯·공개 흐름 보기(#39)** — 10번 `PLATFORM_OPENAI_API_KEY`가 들어간 뒤, 이번 배포 직후 한 번.
@@ -529,7 +529,7 @@ docker compose -f docker-compose.langfuse.yml --env-file langfuse.env up -d
     | 14 | 팀 도구 미리보기(확정하지 않는다) | `change_member_role`·`deactivate_member`·`cancel_invite`를 미리보기까지만. 자기 강등·자기 비활성화는 `warning`, 마지막 Admin은 `last_admin`, `cancel_invite` 응답에 토큰·링크 없음 | 새 대화에서 확인 |
     | 15 | 설정 화면 HITL 저장(#223) | 관리 화면 설정에서 상담 시간대를 잘못된 값(`Asia/Seoul2`)으로 저장 → 400 문구가 저장 실패로 보이고, 올바른 IANA 이름·시간표는 저장된다 | 화면에서 확인 |
     | 16 | 모델 단가 일일 대조(#236) | root crontab 매일 05:00 `docker compose -f docker-compose.prod.yml exec -T api python manage.py check_model_prices >> /var/log/sandcorp-flow-cron.log 2>&1`. 수동 실행(`... exec -T api python manage.py check_model_prices; echo exit=$?`) 기대 출력: 한 줄 `모델 단가 대조: 문제 없음 (표 16개 모델)` + 종료 코드 0(`claude-haiku-5-5`의 `구간 단가 있음(대조 제외)` 줄은 정상). 문제가 있으면 `문제 있음`(종료 1: 표에 없는 모델·단가 차이 1% 초과·LiteLLM에 키 없음) 또는 `대조 실패`(종료 2: 파일 못 받음·형식 바뀜) 뒤에 줄별 내용이 붙고, 로그에 warning/error가 남는다. 선택 웹훅은 아래 env 2개를 `.env`에 넣고 재배포해야 켜진다 | 운영 담당 등록 전 |
-    | 17 | 사용량 비용 다시 계산(#244, 일회성) | `docker compose -f docker-compose.prod.yml exec -T api python manage.py reprice_usage --fix-mismatch`(dry-run, 아무것도 안 바뀜). 기대 출력: 바꿀 행마다 한 줄 `  id=266 tenant=… chat claude-haiku-5-5 2026-10-28 requests=4 cost 0.000374 -> 0.000869 unpriced 0 -> 0 (작게 기록됨)`과 끝 줄 `reprice_usage (dry-run): 바꿀 행 N개 — 쓰려면 --apply`. 확인할 것: id 266이 들어 있고 전·후 값이 이슈 표(0.000374 → 0.000869)와 같다, 다른 줄도 「토큰×지금 단가」로 납득된다(구간 단가 모델 `claude-haiku-5-5`는 낮은 구간 단가 기준 근사). 확인한 뒤 같은 명령에 `--apply`를 붙여 돌리면 줄은 같고 끝 줄이 `reprice_usage (apply): 바꾼 행 N개`. 다시 dry-run하면 `바꿀 행 0개`. 큰 쪽으로 어긋난 행·지금도 단가 없는 모델 행은 건드리지 않는다. 사용량 화면에서 id 266 비용 확인 | 운영 담당 실행 전 |
+    | 17 | 사용량 비용 다시 계산(#244, 일회성) | `reprice_usage`는 #714 에서 없앴다. 아직 안 돌렸다면 #714 를 배포하기 **전** 이미지에서 dry-run → `--fix-mismatch --apply` 로 돌린다. #714 뒤에는 옛 행이 `import` 버킷이라 다시 계산되지 않는다 | 운영 담당 확인 |
     | 18 | 탈퇴 무료 대화 이력 정리(#600) | root crontab 매일 04:40 `docker compose -f docker-compose.prod.yml exec -T api python manage.py prune_trial_withdrawals >> /var/log/sandcorp-flow-cron.log 2>&1`. 수동 실행 출력 `pruned N trial withdrawal(s)`. 탈퇴 때 남긴 이메일 해시를 보관 1년 뒤 지운다(`tenants.0021` `trial_withdrawals` 새 표) | 운영 담당 등록 전 |
 
     - **호환 분기 걷기(#220) — 끝남**: `registry.py` 호환 절·`Tool.legacy_scope`, 두 도구의 `legacy_scope=`, `protocol.py` 분기·`notice`를 지웠다. 이제 `flow.write`만 가진 옛 커넥터의 `deploy_version`·`rollback_flow`는 403(`scope="flow.deploy"`)이고 재연결로 푼다. 감사 표 `legacy_scope` 칸은 지난 기록 보존용으로 남기며 늘 false다(칸 삭제 마이그레이션 없음). 5번 행(legacy 성공)은 더는 재현되지 않는다.

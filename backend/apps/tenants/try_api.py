@@ -250,4 +250,4 @@ async def try_test_conversation(request: HttpRequest, flow_id: str, body: TestTu
 async def _add_turn_spend(result: services.TestTurnResult) -> None:
     """돈 턴의 비용을 하루 체험 비용에 더한다 — 스트림과 따로 도는 턴 작업이 끝에 부른다(연결이 끊겨도 더한다)."""
     if result.ran:
-        await sync_to_async(try_session.add_spend)(try_session.turn_cost(result.trace))
+        await sync_to_async(try_session.record_turn_spend)(result.trace)

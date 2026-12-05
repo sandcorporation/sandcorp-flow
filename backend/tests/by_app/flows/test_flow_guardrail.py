@@ -13,6 +13,7 @@ from tests.by_app.agent.test_llm_usage_wire import (  # noqa: F401 — 실제 LL
     platform_tenant,
     real_llm_boundary,
 )
+from tests.usage_rows import buckets
 
 adb = sync_to_async
 
@@ -334,7 +335,6 @@ async def test_price_judgement_tokens_and_cost_are_counted_through_the_real_llm_
         platform_tenant, visitor_wire):
     from decimal import Decimal
 
-    from apps.usage.models import TokenUsage
 
     flow = {"nodes": [_node("s", "start", 1), _node("g", "guardrail", 2,
                                                     {"rules": ["price_promise"], "action": "block", "target": "input"})],
@@ -345,8 +345,8 @@ async def test_price_judgement_tokens_and_cost_are_counted_through_the_real_llm_
     entry = _guard(result)
     assert (entry["input_tokens"], entry["output_tokens"]) == (PROMPT_TOKENS, COMPLETION_TOKENS)
     assert Decimal(entry["cost_usd"]) == GPT_4O_MINI_COST
-    buckets = await adb(list)(TokenUsage.objects.filter(tenant_id=platform_tenant.id, call_type="chat"))
-    assert [(b.input_tokens, b.output_tokens) for b in buckets] == [(PROMPT_TOKENS, COMPLETION_TOKENS)]
+    rows = await adb(list)(buckets(platform_tenant.id).filter(call_type="chat"))
+    assert [(b.input_tokens, b.output_tokens) for b in rows] == [(PROMPT_TOKENS, COMPLETION_TOKENS)]
 
 
 # ── 검증 ───────────────────────────────────────────────────────────────────

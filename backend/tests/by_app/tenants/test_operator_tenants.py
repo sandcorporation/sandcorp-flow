@@ -1,5 +1,10 @@
 """Operator 테넌트 API(#369): 대화 있는 테넌트 삭제(D1)·같은 이름 허용(#402)·숨은 체험 테넌트(D12)."""
 import pytest
+import datetime as dt
+
+from apps.usage.kit import find_tenant
+from apps.usage.models import TokenUsage
+from tests.usage_rows import buckets
 
 
 def _auth(operator_token):
@@ -31,6 +36,10 @@ def _rows_left(tenant_id) -> dict[str, int]:
         n = model._default_manager.filter(tenant_id=tenant_id).count()
         if n:
             left[model._meta.db_table] = n
+    if find_tenant(tenant_id):
+        left["kit_tenant"] = 1
+    if buckets(tenant_id).exists():
+        left["kit_usage_bucket"] = buckets(tenant_id).count()
     with connection.cursor() as cur:
         cur.execute(
             "SELECT table_name FROM information_schema.columns "
@@ -67,6 +76,7 @@ def _fill(tenant, flow=None):
     VisitorMemory.objects.create(tenant_id=tenant.id, visitor_id="v-1", key="이름", value="모래")
     doc = Document.objects.create(tenant_id=tenant.id, name="안내.txt", mime_type="text/plain")
     record_usage(tenant.id, "chat", "m", input_tokens=3, output_tokens=2)
+    TokenUsage.objects.create(tenant_id=tenant.id, call_type="chat", model="m", date=dt.date(2026, 11, 1))  # #714 전의 행
     graph = GraphStore(str(tenant.id))
     graph.ensure_vector_index(dimensions=4)
     graph.upsert_text_unit("u1", "영업시간 안내", [0.1, 0.2, 0.3, 0.4], source_document_id=str(doc.id))
@@ -129,7 +139,7 @@ def test_try_tenant_delete_uses_the_same_cleanup():
     Flow.objects.filter(pk=created.flow_id).update(deployed_version=version)  # 배포 경로는 체험을 거부한다 — 행으로 직접 둔다
     _fill(tenant, Flow.objects.get(pk=created.flow_id))
     filled = _rows_left(tenant.id)
-    assert {"tenants", "flows", "chat_sessions", "documents", "visitor_memories", "token_usage", "kg_text_unit", "kg_text_unit_vec_d4"} <= filled.keys(), filled
+    assert {"tenants", "flows", "chat_sessions", "documents", "visitor_memories", "token_usage", "kit_tenant", "kit_usage_bucket", "kg_text_unit", "kg_text_unit_vec_d4"} <= filled.keys(), filled
     assert len(filled) >= 10, filled
 
     try_tenant.delete_try_tenant(created.tenant_id)

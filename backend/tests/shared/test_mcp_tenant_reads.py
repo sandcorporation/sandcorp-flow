@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import secrets as pysecrets
-from datetime import date
 
 import pytest
 from django.utils import timezone
@@ -22,7 +21,7 @@ from apps.tenants import tenant_secrets
 from apps.tenants.members import create_invite
 from apps.tenants.models import Membership, Tenant, TenantInvite
 from apps.tenants.permissions import AGENTS_MANAGE, FLOW_APPROVE, SETTINGS_ACCESS
-from apps.usage.models import TokenUsage
+from apps.usage.recording import record_usage
 from mcp_helpers import (  # noqa: F401 — clock·signer·flow_validator는 픽스처
     error_code,
     call,
@@ -249,9 +248,8 @@ def test_get_usage_matches_http_report_and_is_tenant_scoped(signer: Signer) -> N
 
     tenant = team()
     other = team("other", mine=False)
-    row = dict(call_type="chat", model="gpt-x", date=date.today(), input_tokens=10, output_tokens=5, total_tokens=15, request_count=1)
-    TokenUsage.objects.create(tenant_id=tenant.id, **row)
-    TokenUsage.objects.create(tenant_id=other.id, **{**row, "total_tokens": 9999})
+    record_usage(tenant.id, "chat", "gpt-x", input_tokens=10, output_tokens=5)
+    record_usage(other.id, "chat", "gpt-x", input_tokens=9999)
 
     got = ok(call(mcp_token(signer, scope="flow.read"), "get_usage", {"days": 7}))
 

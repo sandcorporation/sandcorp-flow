@@ -408,10 +408,8 @@ class TrialWithdrawal(models.Model):
 
 
 class TrySpendDay(models.Model):
-    """체험 전체의 하루(Asia/Seoul 날짜) 누적 비용(USD) — 원자적 upsert로만 더한다(``try_session.add_spend``).
-
-    토큰 사용량(TokenUsage)은 체험 테넌트 정리 때 함께 지워지므로 하루 비용 상한은 이 표로 센다(지우지 않는다).
-    """
+    """#714 전의 체험 하루 누적 비용(USD). 지금은 kit_usage 규칙 ``try.daily_cost`` 가 세며 이 표는 쓰지 않는다
+    (옛 행 보존·롤백용)."""
 
     day = models.DateField(primary_key=True)
     cost_usd = models.DecimalField(max_digits=14, decimal_places=6, default=0)

@@ -1,50 +1,29 @@
-"""토큰 사용량 기록 (deep module).
+"""토큰 사용량 기록 — flow 의 호출 경로를 kit_usage 에 잇는다(#714).
 
-record_usage가 TokenUsage 일 버킷 행을 원자적 upsert로 증분한다(ON CONFLICT, GraphStore 패턴).
-동시 호출에도 손실 없이 누적된다. 호출 상세는 Langfuse가, 이 집계는 인앱 뷰가 쓴다.
+일 버킷의 원자적 증분·단가·일 경계(``USAGE["TZ"]``, 한국 시간)는 키트가 맡는다. 호출 상세는 Langfuse가,
+이 집계는 인앱 뷰가 쓴다.
 """
-import datetime as dt
-from zoneinfo import ZoneInfo
-
-from django.db import connection
 from django.utils import timezone
+from sandcorp_kit.usage import service
+from sandcorp_kit.usage.models import MODEL_MAX
+from sandcorp_kit.usage.values import Usage
 
 from .context import LLMCall, note_call
-from .pricing import cost_usd
-
-# 사용량의 하루는 서비스 표준 시간대(한국)의 하루다 — UTC 날짜로 자르면 한국 오전 9시 전 대화가 어제로 나온다(#596).
-USAGE_TIMEZONE = ZoneInfo("Asia/Seoul")
-
-
-def usage_today(now: dt.datetime | None = None) -> dt.date:
-    """사용량 일 버킷의 오늘 — `USAGE_TIMEZONE` 의 날짜."""
-    return (now or timezone.now()).astimezone(USAGE_TIMEZONE).date()
+from .kit import in_tenant
+from .pricing import canonical_model
 
 
 def record_usage(tenant_id, call_type: str, model: str,
                  input_tokens: int = 0, output_tokens: int = 0) -> None:
-    input_tokens = int(input_tokens or 0)
-    output_tokens = int(output_tokens or 0)
-    total = input_tokens + output_tokens
-    priced = cost_usd(model, input_tokens, output_tokens)
-    cost = priced or 0  # 모르는 모델은 합계에 더하지 않고, 대신 「단가 모름 호출 수」를 센다
-    unpriced = 0 if priced is not None else 1
-    with connection.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO token_usage
-                (tenant_id, call_type, model, date,
-                 input_tokens, output_tokens, total_tokens, request_count, cost_usd, unpriced_requests)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s)
-            ON CONFLICT (tenant_id, call_type, model, date) DO UPDATE SET
-                input_tokens  = token_usage.input_tokens  + EXCLUDED.input_tokens,
-                output_tokens = token_usage.output_tokens + EXCLUDED.output_tokens,
-                total_tokens  = token_usage.total_tokens  + EXCLUDED.total_tokens,
-                request_count = token_usage.request_count + 1,
-                cost_usd      = token_usage.cost_usd      + EXCLUDED.cost_usd,
-                unpriced_requests = token_usage.unpriced_requests + EXCLUDED.unpriced_requests
-            """,
-            [str(tenant_id), call_type, model, usage_today(), input_tokens, output_tokens, total, cost, unpriced],
+    """호출 하나를 kit_usage 일 버킷에 더한다. 단가 표에 있는 모델은 표의 이름으로, 없으면 받은 이름으로
+    남는다(비용 0 이 아니라 「단가 모름」)."""
+    with in_tenant(tenant_id) as who:
+        service.record(
+            who,
+            call_type=call_type,
+            model=(canonical_model(model) or model or "unknown")[:MODEL_MAX],
+            usage=Usage(max(0, int(input_tokens or 0)), max(0, int(output_tokens or 0))),
+            at=timezone.now(),  # 사용량 화면·단가 대조가 보는 시계와 같게
         )
 
 

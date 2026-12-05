@@ -14,10 +14,11 @@ from decimal import Decimal, InvalidOperation
 import httpx
 from django.conf import settings
 from django.utils import timezone
+from sandcorp_kit.usage import pricing as kit_pricing
+from sandcorp_kit.usage.models import UsageBucket
+from sandcorp_kit.usage.windows import local_date
 
 from apps.usage import pricing
-from apps.usage.models import TokenUsage
-from apps.usage.recording import usage_today
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +110,8 @@ def _per_mtok(entry: dict, key: str, model: str) -> Decimal:
 
 
 def _recent_unpriced(days: int) -> list[str]:
-    since = usage_today() - timedelta(days=days)
-    names = TokenUsage.objects.filter(date__gte=since).values_list("model", flat=True).distinct()
+    since = local_date(timezone.now()) - timedelta(days=days)
+    names = UsageBucket._base_manager.filter(date__gte=since).values_list("model", flat=True).distinct()
     return sorted(n for n in names if pricing.canonical_model(n) is None)
 
 
@@ -135,12 +136,18 @@ def compare(table: dict[str, tuple[Decimal, Decimal]], data: dict, tolerance: De
     return report
 
 
+def _our_table() -> dict[str, tuple[Decimal, Decimal]]:
+    """키트 ``USAGE["PRICES"]`` 의 {모델: (input, output)}."""
+    units = {name: kit_pricing.price(name) for name in pricing.table()}
+    return {name: (unit.input, unit.output) for name, unit in units.items() if unit is not None}
+
+
 def run_check() -> Report:
     unpriced = _recent_unpriced(settings.PRICE_CHECK_RECENT_DAYS)
     try:
-        report = compare(pricing._table(), fetch_litellm(), settings.PRICE_CHECK_TOLERANCE)
+        report = compare(_our_table(), fetch_litellm(), settings.PRICE_CHECK_TOLERANCE)
     except FetchError as exc:
-        report = Report(checked=len(pricing._table()), fetch_error=str(exc))
+        report = Report(checked=len(pricing.table()), fetch_error=str(exc))
     report.unpriced_recent = unpriced
     return report
 
