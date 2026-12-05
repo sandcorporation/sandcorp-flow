@@ -18,6 +18,8 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from tests.by_app.flows.test_flow_http_tool import API, Net, _flow, _setup, _turn, net, tool_pki  # noqa: F401
+from apps.usage.kit import find_tenant
+from tests.usage_rows import buckets
 
 EXAMPLE_IDS = ["sandcorp_home", "shop_support", "academy_reservation"]
 PLATFORM_KEY = "sk-platform-test"
@@ -345,9 +347,7 @@ def test_prune_keeps_a_try_tenant_just_before_24h_and_deletes_it_just_after():
     assert not Flow.objects.filter(pk=created.flow_id).exists()
     assert not ChatSession.objects.filter(tenant_id=created.tenant_id).exists()
     assert not ChatMessage.objects.filter(session_id=session.id).exists()
-    from apps.usage.models import TokenUsage
-
-    assert not TokenUsage.objects.filter(tenant_id=created.tenant_id).exists()
+    assert find_tenant(created.tenant_id) is None and not buckets(created.tenant_id).exists()
     assert Tenant.objects.filter(pk__in=[standard.id, library]).count() == 2  # 일반·도서관은 그대로
 
 

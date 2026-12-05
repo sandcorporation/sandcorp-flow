@@ -153,7 +153,7 @@ def prune_expired(*, now: dt.datetime | None = None) -> int:
         delete_try_tenant(tenant_id)
     from apps.tenants.try_session import prune_ip_days
 
-    prune_ip_days(now=now)  # 하루 비용 누적(TrySpendDay)은 지우지 않는다(#135)
+    prune_ip_days(now=now)  # 하루 비용 누적(kit_usage 체험 공용 문맥)은 지우지 않는다(#135)
     return len(ids)
 
 

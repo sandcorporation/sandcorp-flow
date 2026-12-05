@@ -191,9 +191,8 @@ def _flow_not_ready(session: ChatSession) -> bool:
 
 @chat_router.post("/message", response={202: dict, 403: dict, 404: dict, 429: dict})
 async def send_message(request, body: MessageIn, response: HttpResponse):
-    from django.conf import settings
     from asgiref.sync import sync_to_async
-    from apps.chat.rate_limit import allow_message, retry_after
+    from apps.chat.rate_limit import over_limit
     from apps.core.retry import retry_message
 
     try:
@@ -209,14 +208,9 @@ async def send_message(request, body: MessageIn, response: HttpResponse):
 
     from apps.tenants.onboarding import client_ip
 
-    limits = dict(
-        per_visitor=settings.CHAT_RATE_LIMIT_PER_VISITOR,
-        per_tenant=settings.CHAT_RATE_LIMIT_PER_TENANT,
-        per_ip=settings.CHAT_RATE_LIMIT_PER_IP,
-        ip=client_ip(request),  # visitor_id 는 클라이언트가 정한다 — 프록시 뒤 실제 IP 로도 센다(#696)
-    )
-    if not await sync_to_async(allow_message)(str(session.tenant_id), session.visitor_id, **limits):
-        wait = await sync_to_async(retry_after)(str(session.tenant_id), session.visitor_id, **limits)
+    # visitor_id 는 클라이언트가 정한다 — 프록시 뒤 실제 IP 로도 센다(#696)
+    wait = await sync_to_async(over_limit)(session.tenant_id, session.visitor_id, client_ip(request))
+    if wait is not None:
         response["Retry-After"] = str(wait)
         return 429, {"detail": retry_message(wait, "메시지를 너무 빨리 보내고 있어요.")}
 

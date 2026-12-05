@@ -13,13 +13,14 @@ import datetime as dt
 import hashlib
 import json
 import threading
-from decimal import Decimal
 
 import pytest
 from django.test import Client
 from django.utils import timezone
 
+from apps.usage.pricing import cost_usd
 from tests.shared.test_flow_api import sse_events
+from tests.usage_rows import set_limit, try_pool_buckets
 
 BASE = "/api/try"
 ORIGIN = "http://testserver"
@@ -425,22 +426,25 @@ def test_concurrent_session_starts_never_exceed_the_ip_limit(graph):
 
 # ── 전체 하루 비용 $5 ────────────────────────────────────────────────────────
 
+def test_default_daily_budget_is_five_dollars(settings):
+    [rule] = [r for r in settings.SANDCORP_KIT["USAGE"]["RULES"] if r["key"] == "try.daily_cost"]
+    assert (rule["limit"], rule["measure"], rule["window"]) == (5_000_000, "cost_usd", "day")
+
+
 @pytest.mark.django_db(transaction=True)
 def test_turn_just_under_the_budget_runs_and_adds_its_cost_then_the_next_is_refused(
     prod_platform, fake_chat_llm, settings
 ):
-    from apps.tenants import try_session
-    from apps.usage.pricing import cost_usd
+    from apps.tenants import try_tenant
 
-    settings.TRY_DAILY_BUDGET_USD = Decimal("5")
+    set_limit(settings, "try.daily_cost", 1)  # 1 마이크로달러 — 첫 턴은 들이고, 그 비용으로 넘친다
     c, s = _session()
     _answer_only(c, s["flow_id"])
-    try_session.add_spend(Decimal("4.999999"))
 
     done = dict(sse_events(_turn(c, s["flow_id"])))["done"]
     assert done["ran"] is True
     one_turn = cost_usd("gpt-4o-mini", 120, 30)
-    assert one_turn and try_session.spent_today() >= Decimal("4.999999") + one_turn  # 한 턴만큼 넘을 수 있다
+    assert one_turn and sum(b.cost_usd for b in try_pool_buckets()) >= one_turn  # 한 턴만큼 넘을 수 있다
 
     fake_chat_llm.override = _no_llm
     remaining_before = c.get(f"{BASE}/session/").json()["turns_remaining"]
@@ -452,47 +456,7 @@ def test_turn_just_under_the_budget_runs_and_adds_its_cost_then_the_next_is_refu
     c2, s2 = _session(ip="198.51.100.200")
     assert dict(sse_events(_turn(c2, s2["flow_id"])))["done"]["code"] == "try_daily_budget"
 
-
-@pytest.mark.django_db(transaction=True)
-def test_spend_survives_the_try_tenant_prune(prod_platform, fake_chat_llm):
-    from apps.tenants import try_session, try_tenant
-
-    c, s = _session()
-    _answer_only(c, s["flow_id"])
-    assert dict(sse_events(_turn(c, s["flow_id"])))["done"]["ran"] is True
-    spent = try_session.spent_today()
-    assert spent > 0
-
-    try_tenant.prune_expired(now=timezone.now() + dt.timedelta(hours=25))
-    assert try_session.spent_today() == spent
-
-
-@pytest.mark.django_db
-def test_spend_day_follows_seoul_time():
+    try_tenant.prune_expired(now=timezone.now() + dt.timedelta(hours=25))  # 체험 테넌트를 지워도 누적은 남는다
     from apps.tenants import try_session
 
-    seoul_2359 = dt.datetime(2026, 10, 25, 14, 59, tzinfo=dt.timezone.utc)
-    try_session.add_spend(Decimal("3"), now=seoul_2359)
-
-    assert try_session.spent_today(now=seoul_2359) == Decimal("3")
-    assert try_session.spent_today(now=seoul_2359 + dt.timedelta(minutes=2)) == Decimal("0")
-
-
-@pytest.mark.django_db(transaction=True)
-def test_concurrent_spend_adds_are_not_lost():
-    from apps.tenants import try_session
-
-    def worker() -> None:
-        from django.db import connection
-
-        try:
-            try_session.add_spend(Decimal("0.01"))
-        finally:
-            connection.close()
-
-    threads = [threading.Thread(target=worker) for _ in range(10)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert try_session.spent_today() == Decimal("0.10")
+    assert try_session.budget_open() is False
