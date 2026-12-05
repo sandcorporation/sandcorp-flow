@@ -70,15 +70,9 @@ backend·openapi·e2e 잡은 이미지 레이어를 buildx 빌드 캐시 `type=g
 `sandcorp-authkit`은 공개 sandcorp-auth에서 git+https로 받으므로 자격이 필요 없다. 병합 조건은 **전 잡 초록**(`gh pr checks <PR> --watch`).
 로컬에서 `bash scripts/ci/check.sh`, 일부만 `CHECK_ONLY="backend vitest" bash scripts/ci/check.sh`.
 
-#### job 시간 4분
+#### job 시간 10분
 
-flow 는 job 하나가 4분 안이다(대표 2026-12-04, 규모가 커서 3분에서 올렸다). `timeout-minutes`가 지키고 plan(2분)·pr-check 판정(3분)만 짧다. matrix·샤드·xdist 로 쪼개 맞추지 않는다 — 한도에 닿으면 timeout 을 올리지 말고 시험·기동·이미지 자체를 줄인다(`vite build`의 matrix 는 서로 다른 앱 둘이라 해당 없다). 예외는 ⑥ e2e 하나다.
-
-| 예외 job | 한도 | 실행(2026-12-04) | 이슈 |
-| --- | --- | --- | --- |
-| ⑥ e2e(`e2e`) | 5분 | 잡 전체 230·207·192초(#710 실측, 시험 315건, 일꾼 1; 시험 본문 161~179초) | #561 · 후속 #648 |
-
-e2e 는 5분이다(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분). CI 기법 47개를 대조해 쓰지 않던 것을 한 PR 에 넣었고(#708: 느린 두 시험을 화면 대신 API 로 준비, admin 서빙을 vite preview 에서 nginx 로, 이미지 다이제스트 고정, `--assert=plain`, actionlint·잡 한도 검사·느린 시험 요약), #710 이 내용 해시 이미지(B8)·구운 DB(A10)·@nightly 폭 행렬(D5)을 더한 뒤 실측(같은 트리 PR 실행 셋, 첫 실행은 이미지 굽기 포함)은 230·207·192초로 첫 실행이 225초를 넘어 5분을 유지한다. 다른 잡은 모두 240초 안이다(최댓값 ③ vitest 192초, ② 백엔드 177초). trace 는 기본으로 끈다 — 켜면 시험 315건을 모두 기록해 시험 단계가 186·209초(끄면 137·152·188초)라 `E2E_TRACE=retain-on-failure` 로만 켠다. (이전 예외였던 ② backend·③ vitest 는 4분이 기준이 되어 예외가 아니다 — 후속 #563·#649.)
+flow 는 job 하나가 10분 안이다(대표 2026-12-05, 3분→4분→10분). `timeout-minutes`는 멈춘 잡만 끊는 안전선이고, 잡 시간으로 시험을 판정하거나 조이지 않는다. 시험은 효율적으로 짠다(스킬 `test-speed-budget` 「시험 짜는 법」). matrix·샤드·xdist 로 쪼개 맞추지 않는다(`vite build`의 matrix 는 서로 다른 앱 둘이라 해당 없다). 예외 없음. 시험 하나 한도(CPU 1.0초, e2e 3초)는 그대로다. 이전 실측(2026-12-04, #710): e2e 230·207·192초, 다른 잡 240초 안(③ vitest 192초, ② 백엔드 177초). trace 는 기본으로 끈다 — `E2E_TRACE=retain-on-failure` 로만 켠다.
 같은 sha 도 실행기에 따라 1.3배 남짓 흔들린다 — 한도 가까이 붙은 job 은 느린 실행기까지 본다.
 `staging` 대상 PR 은 전체 검사를 돌지 않아, 그 사이 늘어난 시험 시간은 staging→main PR 에서 처음 재진다(#686).
 
@@ -129,11 +123,11 @@ e2e 는 5분이다(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 
 | D9 | 해당 없음(b) | 공식 Playwright 이미지는 압축 929MB, 지금 러너 이미지는 330MB(2.8배 바이트) — 바이트 실측이고 초 실측은 아니다. #561 은 대표 결정이 아니라 설계 판단이었다 |
 | D10 | 해당 없음(a) | e2e 가 조각이 아니라 한 잡이다 |
 | D11 | 해당 없음(c) | 대표 결정 |
-| E1 ★ | 씀 | `backend/pytest.ini:13` 시험당 10초, `conftest.py:577` `FLOW_TEST_DEADLINE`(잡 시작 +215초 마감) |
+| E1 ★ | 씀 | `backend/pytest.ini:13` 시험당 10초, `conftest.py:577` `FLOW_TEST_DEADLINE`(잡 시작 +575초 마감) |
 | E2 ★ | 씀 | `scripts/ci/check.sh:112` `--random-order`, `pytest.ini:10` `--assert=plain`. 순서 의존이던 `test_observability` 는 고쳤다 |
 | E3 | 씀 | `pr-check.yml:225` 느린 시험 요약 |
 | E4 | 씀 | `pr-check.yml:105` `check_timeouts.py` |
-| E5 | 씀 | 잡 4분, 예외는 e2e 하나(위 표) — 실측 230·207·192초, 대표 결정(기법을 다 넣고도 225초를 넘으면 5분)으로 e2e 5분 |
+| E5 | 씀 | 잡 10분, 예외 없음(대표 2026-12-05) — 멈춘 잡만 끊는 안전선 |
 | F1 | 씀 | `pr-check.yml:38` plan 잡(`scripts/ci/plan.sh`) |
 | F2 | 씀 | `pr-check.yml:61` 초안은 가벼운 칸만 |
 | F3 | 씀 | `pr-check.yml:507` `pr-check` 결과 잡(`verdict.sh`) |
