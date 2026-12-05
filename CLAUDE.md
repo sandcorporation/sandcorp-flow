@@ -47,7 +47,7 @@
 
 ### Issue tracker
 
-이슈는 이 저장소의 `.scratch/<feature>/` 아래 로컬 마크다운 파일로 관리됩니다. `docs/agents/issue-tracker.md` 참조.
+이슈는 GitHub `sandcorporation/sandcorp-flow` 이슈로 관리합니다. `docs/agents/issue-tracker.md` 참조.
 
 ### Triage labels
 
@@ -56,3 +56,10 @@
 ### Domain docs
 
 단일 컨텍스트 구조 — 루트의 `CONTEXT.md` 하나 + `docs/adr/`. `docs/agents/domain.md` 참조.
+
+## Git
+
+이슈·명세·브랜치·커밋·PR 규칙은 project-bootstrap references/6-git-conventions.md 를 따른다.
+
+예외:
+- staging 병합 PR 의 Closes 는 이슈를 닫지 않으니 staging → main PR 본문에 Closes 를 모은다.
