@@ -15,9 +15,9 @@ Accepted (2026-12-02, #428 F10·#438).
   `FLOW_MCP_TOKEN`·`FLOW_MCP_ENGINE`·`env_choice`, authkit 기반 MCP 검증 분기, 옛 `dispatch`·`_call`·`_run`을 지웠다. 운영 `.env`에 남은 두 변수는 읽지 않는다.
 - **남기는 것**: 도구 등록부(`registry.register`)와 도구 처리기 43개, 멤버십·권한 비트(`access.py`), 2단계 확인(`confirm.py`·`McpConfirmUse`·`protocol.run_two_step`),
   사전 감사(`McpAuditEvent`·`FlowCallAudit`). 이들은 flow 의 도메인 규칙이라 키트가 아니라 flow 에 둔다.
-- **키트 앱 범위**: `INSTALLED_APPS` 에는 `core`·`audit`·`perm`·`auth`·`mcp` 만 올린다. flow 의 Tenant·Membership·사용자를 키트 표로 옮기지 않는다 — 키트 표는 flow 요청이 행을 만들지 않는다.
+- **키트 앱 범위**: `INSTALLED_APPS` 에는 `core`·`audit`·`perm`·`auth`·`mcp` 만 올린다. flow 의 Tenant·Membership·사용자를 키트 표로 옮기지 않는다 — 키트 표는 flow 요청이 행을 만들지 않는다(예외: ADR-0039 의 사용량 버킷과 그 열쇠 키트 테넌트).
   사람 로그인·세션·refresh·쿠키는 IdP + sandcorp-authkit 그대로다.
-- **버전은 커밋 SHA 로 고정**한다(`requirements.txt`, 옆 주석에 태그). 현재 `django-v0.4.0`. 올릴 때는 키트 CHANGELOG 의 「올릴 때」와 새 마이그레이션(INSTALLED_APPS 에 있는 앱의 것만 돈다)을 본다.
+- **버전은 커밋 SHA 로 고정**한다(`requirements.txt`, 옆 주석에 태그). 현재 `django-v0.9.0`(#714 에서 `usage` 를 더 올렸다, ADR-0039). 올릴 때는 키트 CHANGELOG 의 「올릴 때」와 새 마이그레이션(INSTALLED_APPS 에 있는 앱의 것만 돈다)을 본다.
 - 테스트: `[legacy]`/`[authkit]` 매개변수·`legacy_engine` 픽스처·legacy 골든을 걷고, 옛 MCP 시험은 키트 엔진 응답 모양(§4.2 D3–D16)으로 통과시킨다.
 
 ## Consequences
