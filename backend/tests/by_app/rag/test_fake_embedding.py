@@ -8,6 +8,7 @@ import math
 import pytest
 
 from apps.rag.ingesters import get_embeddings
+from tests.usage_rows import buckets
 
 
 def _dot(a, b):
@@ -41,10 +42,9 @@ def test_embedding_usage_is_recorded_like_the_real_path():
     import uuid
 
     from apps.usage.context import set_usage_context
-    from apps.usage.models import TokenUsage
 
     tid = uuid.uuid4()
     set_usage_context(tid, "embedding")
     get_embeddings(["푸시 알림 설정 방법"])
-    row = TokenUsage.objects.get(tenant_id=tid, call_type="embedding")
+    row = buckets(tid).get(call_type="embedding")
     assert row.total_tokens > 0 and row.request_count == 1

@@ -26,6 +26,7 @@ def purge_tenant(tenant_id: uuid.UUID | str) -> None:
     from apps.memory.models import VisitorMemory
     from apps.rag.graph_store import GraphStore
     from apps.rag.models import Document
+    from apps.usage.kit import forget_tenant
     from apps.usage.models import TokenUsage
 
     for attempt in range(PURGE_ATTEMPTS):
@@ -33,7 +34,8 @@ def purge_tenant(tenant_id: uuid.UUID | str) -> None:
             with transaction.atomic():
                 ChatSession.objects.filter(tenant_id=tenant_id).delete()
                 VisitorMemory.objects.filter(tenant_id=tenant_id).delete()
-                TokenUsage.objects.filter(tenant_id=tenant_id).delete()
+                TokenUsage.objects.filter(tenant_id=tenant_id).delete()  # #714 전의 행
+                forget_tenant(tenant_id)
                 Document.objects.filter(tenant_id=tenant_id).delete()
                 GraphStore(str(tenant_id)).delete_tenant()
                 # 배포 중 버전(Flow.deployed_version)도 PROTECT다 — 같은 연쇄 안에서도 Django가 막으니 먼저 푼다.

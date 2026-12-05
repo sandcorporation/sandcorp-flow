@@ -1,4 +1,4 @@
-"""「단가 모름」 기록(#235) — 이름 맞추기, 롤업의 unpriced_requests, 판단 기록의 일부 미포함, 기존 행 채우기."""
+"""「단가 모름」 기록(#235) — 이름 맞추기, 사용량 화면·MCP·판단 기록의 일부 미포함, #235 때의 기존 행 채우기."""
 import importlib
 import uuid
 from datetime import timedelta
@@ -6,14 +6,12 @@ from decimal import Decimal
 
 import pytest
 from django.utils import timezone
+from sandcorp_kit.usage.models import UsageBucket
 
+from apps.usage.kit import in_tenant
 from apps.usage.models import TokenUsage
 from apps.usage.recording import record_usage
-
-
-@pytest.fixture(autouse=True)
-def _clean_token_usage(db):
-    TokenUsage.objects.all().delete()
+from tests.usage_rows import try_pool_buckets
 
 
 # ── 이름 맞추기 ──────────────────────────────────────────────────────────────
@@ -45,30 +43,18 @@ def test_canonical_model_prefers_exact_and_leaves_unknown_none():
     assert canonical_model("") is None and canonical_model(None) is None
 
 
-# ── 롤업: 단가 모름 호출 수 ──────────────────────────────────────────────────
-
-
-@pytest.mark.django_db
-def test_record_usage_counts_unpriced_requests_only_for_unknown_models():
-    tid = uuid.uuid4()
-    record_usage(tid, "chat", "gpt-4o-mini", input_tokens=10, output_tokens=5)
-    record_usage(tid, "chat", "mystery-model", input_tokens=10)
-    record_usage(tid, "chat", "mystery-model", input_tokens=10)
-
-    known = TokenUsage.objects.get(tenant_id=tid, model="gpt-4o-mini")
-    unknown = TokenUsage.objects.get(tenant_id=tid, model="mystery-model")
-    assert known.unpriced_requests == 0
-    assert unknown.unpriced_requests == 2 and unknown.request_count == 2 and unknown.cost_usd == 0
+# ── 사용량 화면·MCP ─────────────────────────────────────────────────────────
 
 
 @pytest.mark.django_db
 def test_price_added_later_still_reports_partial_not_silent_zero(client, tenant_with_key, tenant_admin_token):
     """단가 모름으로 쌓은 행은 표에 단가가 생겨도 「일부 미포함」으로 남는다(조용한 0원 없음)."""
     tenant, _ = tenant_with_key
-    TokenUsage.objects.create(  # 단가가 없던 때 쌓인 행을 그대로 흉내 낸다
-        tenant_id=tenant.id, call_type="chat", model="claude-haiku-5-5", date=timezone.now().date() - timedelta(days=5),
-        input_tokens=1000, output_tokens=100, total_tokens=1100, request_count=3, unpriced_requests=3,
-    )
+    with in_tenant(tenant.id):  # 단가가 없던 때 쌓인 버킷을 그대로 흉내 낸다
+        UsageBucket.objects.create(
+            call_type="chat", model="claude-haiku-5-5", date=timezone.now().date() - timedelta(days=5),
+            input_tokens=1000, output_tokens=100, requests=3, unpriced_requests=3,
+        )
     record_usage(tenant.id, "chat", "gpt-4o-mini", input_tokens=1000, output_tokens=200)
 
     data = client.get("/api/tenant/usage/?days=60", HTTP_AUTHORIZATION=f"Bearer {tenant_admin_token}").json()
@@ -186,12 +172,15 @@ def test_trace_query_reads_legacy_rows_and_names_unpriced_models():
     assert turn["cost_usd"] == "0.001" and turn["unpriced_models"] == ["mystery-model"]
 
 
-def test_try_session_turn_cost_charges_platform_price_for_unpriced_calls_inside_partial_entry(settings):
-    from apps.tenants.try_session import turn_cost
+@pytest.mark.django_db
+def test_try_turn_spend_counts_unpriced_calls_at_the_platform_model(settings):
+    """체험 하루 비용: 단가를 모르는 모델의 호출은 ``PLATFORM_LLM_MODEL`` 단가로 센다."""
+    from apps.tenants.try_session import record_turn_spend
     from apps.usage.pricing import cost_usd
 
     settings.PLATFORM_LLM_MODEL = "gpt-4o-mini"
-    entry = _entry([_call("gpt-4o-mini", "0.001"), _call("mystery-model", None)])
-    entry["unpriced_models"] = ["mystery-model"]
-    expected = Decimal("0.001") + cost_usd("gpt-4o-mini", 100, 10)
-    assert turn_cost([entry]) == expected
+    record_turn_spend([_entry([_call("gpt-4o-mini", "0.001"), _call("mystery-model", None)])])
+
+    [row] = try_pool_buckets()
+    assert (row.model, row.request_count, row.unpriced_requests) == ("gpt-4o-mini", 2, 0)
+    assert row.cost_usd == 2 * cost_usd("gpt-4o-mini", 100, 10)

@@ -12,9 +12,10 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.utils import timezone
+from sandcorp_kit.usage.models import UsageBucket
 
-from apps.usage import price_check, pricing
-from apps.usage.models import TokenUsage
+from apps.usage import price_check, price_table, pricing
+from apps.usage.kit import in_tenant
 
 RECORDED = json.loads((Path(__file__).parents[2] / "fixtures" / "litellm_prices_recorded.json").read_text())
 ALERT_URL = "https://hooks.example.test/alert"
@@ -23,7 +24,7 @@ ALERT_URL = "https://hooks.example.test/alert"
 def _matching_payload() -> dict:
     """우리 표와 같은 단가를 가진 LiteLLM 형식 응답."""
     out = {}
-    for name, (inp, outp) in pricing._table().items():
+    for name, (inp, outp) in price_check._our_table().items():
         out[name] = {"input_cost_per_token": float(inp / 1_000_000), "output_cost_per_token": float(outp / 1_000_000)}
     return out
 
@@ -77,10 +78,10 @@ def _run():
 
 
 def _usage(model, days_ago=0):
-    return TokenUsage.objects.create(
-        tenant_id=uuid.uuid4(), call_type="chat", model=model,
-        date=timezone.localdate() - timedelta(days=days_ago), request_count=1,
-    )
+    """공급자가 준 이름 그대로의 버킷 하나(기록 길의 이름 맞추기를 거치지 않는다)."""
+    with in_tenant(uuid.uuid4()):
+        UsageBucket.objects.create(
+            call_type="chat", model=model, date=timezone.localdate() - timedelta(days=days_ago), requests=1)
 
 
 @pytest.mark.django_db
@@ -91,7 +92,7 @@ def test_clean_run_exits_zero_with_one_line_summary(wire, caplog):
         code, out = _run()
     assert code == 0
     assert len(out.strip().splitlines()) == 1
-    assert "문제 없음" in out and str(len(pricing._table())) in out
+    assert "문제 없음" in out and str(len(pricing.table())) in out
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert len(w.litellm_requests) == 1  # 바깥 호출은 그 주소 한 번
 
@@ -234,11 +235,11 @@ def test_webhook_failure_only_logs_and_exit_code_follows_the_check(wire, setting
 
 @pytest.mark.django_db
 def test_command_never_modifies_the_price_table(wire):
-    before = hashlib.sha256(pricing.TABLE_PATH.read_bytes()).hexdigest()
+    before = hashlib.sha256(price_table.TABLE_PATH.read_bytes()).hexdigest()
     bad = _matching_payload()
     bad["gpt-4o"]["input_cost_per_token"] *= 2
     wire(bad)
     _run()
     wire(500)
     _run()
-    assert hashlib.sha256(pricing.TABLE_PATH.read_bytes()).hexdigest() == before
+    assert hashlib.sha256(price_table.TABLE_PATH.read_bytes()).hexdigest() == before

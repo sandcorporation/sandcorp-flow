@@ -29,6 +29,7 @@ from asgiref.sync import sync_to_async as adb
 from tests.by_app.flows.test_flow_http_tool import API, _setup, net, tool_pki  # noqa: F401 — 픽스처
 from tests.by_app.flows.test_flow_http_tool import _flow as _http_graph
 from tests.shared.test_flow_loop_block import _flow, _kb_graph, _plain_graph, slow_embeddings  # noqa: F401
+from tests.usage_rows import buckets
 
 NEVER = 3.0
 """계약이 깨졌을 때 「사건이 오지 않음」을 판정하는 안전 한도(초). http_tool 총 한도(5초)보다 작다."""
@@ -118,15 +119,14 @@ async def test_plain_turn_does_not_wait_for_concurrent_http_tool_calls(tenant_wi
 
 
 def _embedding_rows(tenant_id) -> list[tuple[str, int, int]]:
-    from apps.usage.models import TokenUsage
 
-    return [(r.call_type, r.total_tokens, r.request_count) for r in TokenUsage.objects.filter(tenant_id=tenant_id)]
+    return [(r.call_type, r.total_tokens, r.request_count) for r in buckets(tenant_id)]
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("node_name", ["local_search_node", "source_search_node"])
 async def test_kb_node_records_embedding_usage_once(tenant_with_key, slow_embeddings, node_name):
-    """임베딩 HTTP를 스레드 밖으로 옮겨도 사용량은 그대로다 — TokenUsage 1행, 노드 수집기(판단 기록 토큰)에 1회."""
+    """임베딩 HTTP를 스레드 밖으로 옮겨도 사용량은 그대로다 — 사용량 버킷 1행, 노드 수집기(판단 기록 토큰)에 1회."""
     from asgiref.sync import sync_to_async as adb
 
     from apps.agent import nodes

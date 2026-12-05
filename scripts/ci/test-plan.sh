@@ -31,7 +31,7 @@ partial() { # 이름 "있어야 할 앱들" "없어야 할 앱들" 파일들…
 }
 full() { local name="$1"; shift; local got; got="$(tests_of "$@")"
   [ "$got" = tests/ ] && echo "ok   $name" || { echo "FAIL $name: $got"; fail=1; }; }
-partial 'usage 앱만'          'usage agent flows' 'chat events memory' backend/apps/usage/pricing.py
+partial 'usage 앱만'          'usage agent chat flows' 'events memory' backend/apps/usage/pricing.py
 partial 'mcp 앱만'            'mcp' 'chat flows tenants'            backend/apps/mcp/views.py admin/src/a.ts docs/a.md
 partial '두 앱은 합'          'mcp usage' ''                         backend/apps/mcp/views.py backend/apps/usage/api.py
 partial '앱 시험만'           'memory' 'chat usage'                  backend/tests/by_app/memory/test_memory.py

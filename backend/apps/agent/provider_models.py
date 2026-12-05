@@ -114,7 +114,7 @@ def validate_provider(kind: str, type: str, base_url: str, api_key: str, model: 
     연결+키를 확인한다. 특정 model 상장 여부는 강제하지 않는다(연결성만 검증).
 
     tenant_id가 주어지면(어드민 저장 경로) 검증 임베딩 프로브도 사용량으로 기록한다 — OpenAI엔
-    과금되지만 어디에도 안 잡히던 갭을 닫는다(TokenUsage + Langfuse, issue 204).
+    과금되지만 어디에도 안 잡히던 갭을 닫는다(사용량 DB + Langfuse, issue 204).
     """
     if type:  # type=""(플랫폼 기본)은 base_url을 쓰지 않는다 — 저장 검사는 update_config가 따로 한다
         ensure_provider_url(base_url)
