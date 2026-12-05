@@ -31,7 +31,7 @@ jobs:
       - run: echo
   slow:
     runs-on: ubuntu-latest
-    timeout-minutes: 9  # 주석
+    timeout-minutes: 11  # 주석
     steps:
       - run: echo
 """
@@ -44,7 +44,7 @@ class Timeouts(unittest.TestCase):
             found = check_timeouts.problems(Path(d))
         self.assertEqual(len(found), 2)
         self.assertTrue(any("open" in f and "없다" in f for f in found))
-        self.assertTrue(any("slow" in f and "9" in f for f in found))
+        self.assertTrue(any("slow" in f and "11" in f for f in found))
 
     def test_other_workflows_only_need_a_value(self) -> None:
         with tempfile.TemporaryDirectory() as d:

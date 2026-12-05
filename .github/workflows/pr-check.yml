@@ -1,6 +1,6 @@
 # PR 검사(GitHub 호스팅 Actions, #317·#320) — scripts/ci/check.sh 전 단계 + 파괴적 migrate 검사.
 # main push 에서는 release.yml 이 불러 승격 전 검사로 쓴다(#340). 옛 Jenkins PR 검사 잡이 하던 것과 같다(docs/deployment.md 「PR 검사」). sandcorp-authkit 은 공개 저장소에서 git+https 로 받는다.
-# 시간: flow 는 job 하나 4분 안(timeout-minutes, 대표 2026-12-04) — matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, docs/deployment.md 「PR 검사」).
+# 시간: job 한도는 10분(timeout-minutes, 대표 2026-12-05) — 멈춘 잡만 끊는 안전선이다. matrix·샤드·xdist 로 쪼개 맞추지 않는다(#561, docs/deployment.md 「PR 검사」).
 # 보안: 공개 저장소라 남의 PR 코드가 돈다 — pull_request 만(pull_request_target 금지), GitHub 호스팅 실행기만,
 # 읽기 권한만(실패 시 실행 취소 잡만 actions: write, 이미지를 굽는 세 잡만 packages: write — 내용 해시 이미지 올리기, 포크 PR 은 읽기로 낮춰진다), secrets 를 쓰지 않는다. 액션은 커밋 SHA 로 고정한다(옆 주석이 태그).
 name: PR 검사
@@ -43,7 +43,7 @@ jobs:
   plan:
     name: 검사 계획
     runs-on: ubuntu-slim  # git·bash 뿐이라 가벼운 러너로(F5)
-    timeout-minutes: 2
+    timeout-minutes: 10
     outputs:
       docs_only: ${{ steps.plan.outputs.docs_only }}
       vitest: ${{ steps.plan.outputs.vitest }}
@@ -68,7 +68,7 @@ jobs:
   lint:
     name: ① lint·deploy.sh·runtime-config 시험
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: read  # 미뤄 둔 면제가 기대는 이슈가 열려 있는지 본다(scripts/ci/check-waiver-issues.sh, #515)
@@ -92,7 +92,7 @@ jobs:
   split-lint:
     name: 시험 쪼개기 금지 검사
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -112,7 +112,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.vitest == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -135,7 +135,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -149,7 +149,7 @@ jobs:
     needs: plan
     if: github.event_name == 'pull_request' && needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -165,7 +165,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
@@ -173,8 +173,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 시험 마감(E1): 잡 한도(4분)보다 25초 앞의 유닉스 시각 — 넘으면 pytest 가 지금 시험을 마치고 멈춰 junit·느린 시험 목록이 남는다(tests/conftest.py).
-      - run: echo "FLOW_TEST_DEADLINE=$(( $(date +%s) + 215 ))" >> "$GITHUB_ENV"
+      # 시험 마감(E1): 잡 한도(10분)보다 25초 앞의 유닉스 시각 — 넘으면 pytest 가 지금 시험을 마치고 멈춰 junit·느린 시험 목록이 남는다(tests/conftest.py).
+      - run: echo "FLOW_TEST_DEADLINE=$(( $(date +%s) + 575 ))" >> "$GITHUB_ENV"
       # 빌드 캐시(gha): containerd 이미지 저장소를 켜면 기본 docker 드라이버도 type=gha 캐시를 쓴다(docker-container 빌더는
       # 맞혀도 이미지마다 레이어를 tarball 로 docker 에 보내 e2e 에서 194초가 들었다). bake 가 docker 의 빌드 캐시를 데우면
       # check.sh 의 compose build 가 같은 데몬에서 맞힌다. 이 잡은 복원만 한다 — 저장은 build-cache 잡(#686).
@@ -240,7 +240,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
@@ -303,7 +303,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5  # e2e 는 5분(대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분) — PR 실측 셋(#710) 최댓값 230초, docs/deployment.md 「PR 검사」
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write  # 내용 해시 이미지 올리기(GITHUB_TOKEN, 포크 PR 은 읽기로 낮춰진다)
@@ -377,7 +377,7 @@ jobs:
   build:
     name: vite build (${{ matrix.app }})
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     needs: plan
     strategy:
       fail-fast: false
@@ -408,7 +408,7 @@ jobs:
     needs: lint
     if: ${{ always() && needs.lint.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -420,7 +420,7 @@ jobs:
     needs: split-lint
     if: ${{ always() && needs.split-lint.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -432,7 +432,7 @@ jobs:
     needs: vitest
     if: ${{ always() && needs.vitest.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -444,7 +444,7 @@ jobs:
     needs: nginx
     if: ${{ always() && needs.nginx.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -456,7 +456,7 @@ jobs:
     needs: migrate
     if: ${{ always() && needs.migrate.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -468,7 +468,7 @@ jobs:
     needs: backend
     if: ${{ always() && needs.backend.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -480,7 +480,7 @@ jobs:
     needs: openapi
     if: ${{ always() && needs.openapi.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -492,7 +492,7 @@ jobs:
     needs: e2e
     if: ${{ always() && needs.e2e.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -504,7 +504,7 @@ jobs:
     needs: build
     if: ${{ always() && needs.build.result == 'failure' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-slim
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -520,7 +520,7 @@ jobs:
     needs: [plan, lint, split-lint, vitest, nginx, migrate, backend, openapi, e2e, build]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read  # 처음 실패한 잡 찾기(fail_fast.py summary)

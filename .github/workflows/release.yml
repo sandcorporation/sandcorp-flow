@@ -29,7 +29,7 @@ permissions: {}
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read  # PR 검사 실행·아티팩트를 읽는다(읽기만)
@@ -73,7 +73,7 @@ jobs:
     # check 가 건너뛰어진 것은 plan 이 「같은 트리를 이미 통과」로 판정한 때뿐이다 — 그 밖에 건너뜀·취소·실패는 승격하지 않는다.
     if: ${{ !cancelled() && needs.image.result == 'success' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.plan.outputs.skip == 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     # 승격이 겹치지 않게 저장소 전체에서 하나씩. 끊지 않고 줄 세운다 —

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""워크플로의 잡마다 timeout-minutes 가 있고, PR 검사 잡은 한도 안인지 본다(E4). 한도는 잡당 4분, 예외는 EXCEPTIONS 에만 둔다(대표 결정).
+"""워크플로의 잡마다 timeout-minutes 가 있고, PR 검사 잡은 한도 안인지 본다(E4). 한도는 잡당 10분(대표 2026-12-05, 멈춘 잡만 끊는 안전선), 예외는 EXCEPTIONS 에만 둔다.
 
     python3 scripts/ci/check_timeouts.py [워크플로 폴더]
 """
@@ -7,9 +7,9 @@ import re
 import sys
 from pathlib import Path
 
-LIMIT = 4
+LIMIT = 10
 # 대표가 정한 예외: (워크플로 파일, 잡 id) -> 분. 늘리려면 대표 결정이 먼저다.
-EXCEPTIONS: dict[tuple[str, str], int] = {("pr-check.yml", "e2e"): 5}  # 대표 2026-12-04: 기법을 다 넣고도 4분을 넘으면 5분
+EXCEPTIONS: dict[tuple[str, str], int] = {}
 
 
 def jobs(text: str) -> dict[str, dict[str, str]]:
@@ -34,7 +34,7 @@ def problems(root: Path) -> list[str]:
         for job_id, keys in jobs(path.read_text()).items():
             if "uses" in keys and "timeout-minutes" not in keys:
                 continue  # 다른 워크플로를 부르는 잡: 한도는 부른 쪽 잡들이 가진다
-            # 한도 4분은 PR 검사(pr-check.yml) 잡에만 건다 — 이미지 굽기·승격은 PR 검사가 아니다. 나머지는 값이 있는지만 본다.
+            # 한도 10분은 PR 검사(pr-check.yml) 잡에만 건다 — 이미지 굽기·승격은 PR 검사가 아니다. 나머지는 값이 있는지만 본다.
             limit = EXCEPTIONS.get((path.name, job_id), LIMIT) if path.name == "pr-check.yml" else 10**6
             minutes = keys.get("timeout-minutes")
             if minutes is None:

@@ -5,6 +5,7 @@
 
 # 테스트 작성시
 - **백엔드 시험 자리(#712)**: 한 앱만 보는 시험은 `backend/tests/by_app/<앱>/`, 여러 앱·배포·설정·kit 계약 시험은 `backend/tests/shared/`. 앱 자리의 시험은 그 앱의 코드가 참조하는 앱만 볼 수 있다(`python3 scripts/ci/backend_select.py --check`, ① lint 잡). 도우미·conftest·fixtures 는 `backend/tests/` 바로 아래.
+- 새 시험은 test-speed-budget 스킬 「시험 짜는 법」을 따른다: 단위는 DB·네트워크·sleep 없이, DB 는 꼭 필요한 시험만, 공용 데이터는 한 번만 만든다, e2e 는 핵심 흐름만.
 - RED/GREEN/REFACTOR 사이클을 따르세요.
 - 기본적으로 MOCK을 사용하지 마세요. 실제 객체를 사용하세요. (내부 협력자/우리 코드는 절대 mock하지 않음)
 - 예외: 비결정적인 외부 경계(예: LLM/OpenRouter 호출)는 결정적 Fake/Mock으로 교체하세요. 테스트는 외부 모델의 판단 품질이 아니라 우리 코드의 동작을 검증해야 합니다. 단, DB·SSE·HTTP 수신부 등 결정적으로 만들 수 있는 것은 실제 객체를 사용하세요. **임베딩은 기본 시험에서 결정적 가짜**(`fake_llm`의 `/v1/embeddings` — 같은 글이면 같은 1024차원 정규화 벡터, HTTP·사용량 기록 경로는 실제)를 쓰고, 실제 bge-m3(ollama)는 `real_embedding` 마커 시험에서 **수동으로만** 돌립니다(`TEST_REAL_EMBEDDING=1 bash scripts/test.sh`).

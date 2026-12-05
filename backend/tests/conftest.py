@@ -571,7 +571,7 @@ def pytest_runtest_makereport(
 
 
 # ── 시험 마감(E1) — 벽시계 기준, 위의 CPU 한도와 다른 장치 ────────────────────────────
-# CI 잡 한도(4분)에 잘리면 junit·느린 시험 목록이 남지 않는다. 잡이 시작할 때 정한 마감 시각(유닉스 초, FLOW_TEST_DEADLINE — 잡 한도보다
+# CI 잡 한도(10분)에 잘리면 junit·느린 시험 목록이 남지 않는다. 잡이 시작할 때 정한 마감 시각(유닉스 초, FLOW_TEST_DEADLINE — 잡 한도보다
 # 20초쯤 앞)을 넘으면 지금 시험을 마치고 멈춘다 — pytest 가 정상으로 끝나 junit·--durations 가 남고, 멈춘 자리가 로그에 보인다. 비었거나 0 이면 끔.
 # 시험 하나가 멈춰 있는 것은 pytest-timeout(pytest.ini 의 timeout)이 맡는다.
 _DEADLINE = float(os.environ.get("FLOW_TEST_DEADLINE") or 0)
