@@ -332,7 +332,7 @@ function EscalationCard({ esc, visitorName, active, many = false, standalone = f
         {isClaimed && !canSend && <p className="text-xs text-muted-foreground">다른 상담원이 맡은 상담</p>}
         {canSend && <div className="flex gap-2">
           <Input ref={inputRef} aria-label={many ? `${visitorName}에게 보낼 답` : '손님에게 보낼 답'} className="flex-1" value={msg} onChange={handleMsgChange}
-            placeholder="손님에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
+            placeholder="손님에게 메시지 전송..." onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSend()} readOnly={sending} aria-busy={sending || undefined} />
           <Button onClick={handleSend} {...busyProps(sending || !msg.trim())}>전송</Button>
         </div>}
         {canSend && sendFailed && <p role="alert" className="text-sm text-destructive">{SEND_FAILED}</p>}

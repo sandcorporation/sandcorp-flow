@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import CreatedNotice from './components/CreatedNotice'
 import { MANY_TENANTS_KEY } from './lib/tenantMark'
 import { useAgentRole } from './lib/useAgentRole'
-import { lazy, Suspense, useState, useEffect, useRef, useMemo, type ComponentProps, type ReactNode } from 'react'
+import { useState, useEffect, useRef, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { FileText, Network, Users, Settings, UserCog, Headphones, Building2, BarChart3, Workflow } from 'lucide-react'
 import OperatorLogin from './pages/OperatorLogin'
 import OperatorTenants from './pages/OperatorTenants'
@@ -31,22 +31,19 @@ import { usePendingEscalationCount } from './lib/usePendingEscalationCount'
 import { operatorLogout, operatorLogoutAll, agentLogout, agentLogoutAll, memberMe, memberLoginUrl, ACCOUNT_URL } from './api'
 
 import { SCREEN } from './lib/screenNames'
+import { Later, lazyScreen } from './lib/lazyScreen'
 
 // 무거운 화면(recharts·xyflow·force-graph·markdown)은 쪽을 열 때만 받는다 — 로그인·표 화면이 번들 전체를 파싱하지 않게 한다.
-const TryPage = lazy(() => import('./pages/TryPage'))
-const TryFlowPage = lazy(() => import('./pages/TryFlowPage'))
-const TryViewRedirect = lazy(() => import('./pages/TryFlowPage').then((m) => ({ default: m.TryViewRedirect })))
-const PublicFlowPage = lazy(() => import('./pages/PublicFlowPage'))
-const SessionDetailPage = lazy(() => import('./components/SessionDetailPage'))
-const HitlTab = lazy(() => import('./components/HitlTab'))
-const FlowEditorPage = lazy(() => import('./components/FlowEditorPage'))
-const TenantUsageTab = lazy(() => import('./components/TenantUsageTab'))
-const OperatorUsageTab = lazy(() => import('./components/OperatorUsageTab'))
-const KnowledgeGraphTab = lazy(() => import('./components/KnowledgeGraphTab'))
-
-function Later({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<div aria-busy="true" />}>{children}</Suspense>
-}
+const TryPage = lazyScreen(() => import('./pages/TryPage'))
+const TryFlowPage = lazyScreen(() => import('./pages/TryFlowPage'))
+const TryViewRedirect = lazyScreen(() => import('./pages/TryFlowPage').then((m) => ({ default: m.TryViewRedirect })))
+const PublicFlowPage = lazyScreen(() => import('./pages/PublicFlowPage'))
+const SessionDetailPage = lazyScreen(() => import('./components/SessionDetailPage'))
+const HitlTab = lazyScreen(() => import('./components/HitlTab'))
+const FlowEditorPage = lazyScreen(() => import('./components/FlowEditorPage'))
+const TenantUsageTab = lazyScreen(() => import('./components/TenantUsageTab'))
+const OperatorUsageTab = lazyScreen(() => import('./components/OperatorUsageTab'))
+const KnowledgeGraphTab = lazyScreen(() => import('./components/KnowledgeGraphTab'))
 
 const ICON = 'h-4 w-4'
 const LOGOUT_FAILED = '서버에서 로그아웃하지 못했습니다.'

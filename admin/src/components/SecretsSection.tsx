@@ -97,7 +97,7 @@ function DomainsPart({ isAdmin, items, reload }: { isAdmin: boolean; items: Allo
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Input ref={patternRef} aria-label="허용 도메인 패턴" className="w-full sm:w-72" value={pattern} placeholder="api.example.com"
-              onChange={e => setPattern(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add() }} />
+              onChange={e => setPattern(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void add() }} />
             <Button size="sm" onClick={e => add(e.currentTarget)} disabled={!pattern.trim()}>도메인 추가</Button>
           </div>
           <InfoTip label="도메인 적는 법">정확한 도메인(api.example.com) 또는 와일드카드 *.example.com(example.com의 하위 도메인 전부)를 쓸 수 있습니다. IP 주소는 넣을 수 없습니다.</InfoTip>

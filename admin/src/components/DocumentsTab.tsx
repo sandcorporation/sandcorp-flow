@@ -230,7 +230,7 @@ export default function DocumentsTab() {
                       <span className="flex items-center gap-2">
                         <Input aria-label="문서 이름 수정" data-testid="edit-label-input" className="h-8 text-sm" value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && void save(d.id)} autoFocus />
+                          onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && void save(d.id)} autoFocus />
                         <Button size="sm" data-testid="save-label" disabled={isRowBusy(d.id)} onClick={() => void save(d.id)}>저장</Button>
                         <Button size="sm" variant="destructive" disabled={isRowBusy(d.id)} onClick={() => cancelEdit(d.id)}>취소</Button>
                       </span>

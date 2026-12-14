@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef } from 'react'
-import { render, act, screen, waitFor, within } from '@testing-library/react'
+import { render, act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ChatWidget from './ChatWidget'
 import type { ChatWidgetHandle } from './ChatWidget'
@@ -44,6 +44,22 @@ function makeTransport() {
 }
 
 describe('ChatWidget (주입 트랜스포트)', () => {
+  it('한글 조합 중 Enter 는 보내지도 막지도 않고, 조합이 끝난 Enter 는 한 번 보낸다(#724)', async () => {
+    const { es, sent, transport } = makeTransport()
+    render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
+    act(() => es.emit('connected', { session_id: 's1' }))
+    const input = screen.getByRole('textbox')
+    await userEvent.type(input, '안녕')
+
+    // fireEvent 는 preventDefault 가 불렸으면 false 를 돌려준다.
+    let passed = false
+    act(() => { passed = fireEvent.keyDown(input, { key: 'Enter', isComposing: true }) })
+    expect(passed).toBe(true)
+    expect(sent).toEqual([])
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter', isComposing: false }) })
+    expect(sent).toEqual([{ sessionId: 's1', content: '안녕' }])
+  })
+
   it('assistant 메시지는 마크다운으로, user 메시지는 평문으로 렌더한다', () => {
     const { es, transport } = makeTransport()
     const { container } = render(<ChatWidget slug="t" visitorId="v" transport={transport} />)
