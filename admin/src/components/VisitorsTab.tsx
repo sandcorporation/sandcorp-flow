@@ -63,7 +63,7 @@ function VisitorList({ found, selectedId, onSelect, narrow, hidden, rootRef }: {
       <div className="mb-3 flex gap-1.5">
         <Input aria-label="손님 ID 검색" className="h-8 flex-1 text-xs" placeholder="ID 검색" value={search}
           onChange={e => setSearch(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && load(e.currentTarget.value)} />
+          onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && load(e.currentTarget.value)} />
         <Button size="sm" variant="outline" onClick={() => load(search)}>검색</Button>
       </div>
       {foundRegion}
